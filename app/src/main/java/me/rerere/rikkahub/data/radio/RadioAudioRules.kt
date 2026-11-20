@@ -54,6 +54,12 @@ object RadioEpisodeRules {
     fun canModifyVisibility(status: String): Boolean = status == RadioEpisodeStatus.PUBLISHED
 
     /**
+     * Agent 写操作所有权判定：只有节目的创作 Agent 本人可以修改文字稿/标题、生成或恢复音频、
+     * 发布、改可见性、删除。系统级拦截，不依赖工具描述约束。
+     */
+    fun isOwnedByAgent(creatorAgentId: String, agentId: String): Boolean = creatorAgentId == agentId
+
+    /**
      * 按创作助手名解析 creator ID 集合（Agent 不知道自身/他人 ID，节目查询按名字过滤；
      * 纯函数供单测）：trim + 忽略大小写的精确匹配，同名助手全部命中（不区分具体是哪一个）。
      * [creators] 为 (助手 ID, 助手名) 快照；名字为空或无匹配返回空列表。

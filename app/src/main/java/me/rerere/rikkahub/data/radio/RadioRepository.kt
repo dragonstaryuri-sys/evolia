@@ -50,6 +50,10 @@ class RadioRepository(
     fun observeEpisodesByChannel(channelId: String): Flow<List<RadioEpisodeEntity>> =
         episodeDao.observeByChannel(channelId)
 
+    /** 栏目下全部节目（不含分页截断；栏目级联删除逐期清理用）。 */
+    suspend fun getAllEpisodesByChannel(channelId: String): List<RadioEpisodeEntity> =
+        episodeDao.getByChannel(channelId)
+
     /** 点赞节目列表（我的喜欢 tab）。 */
     fun observeLiked(): Flow<List<RadioEpisodeEntity>> = episodeDao.observeLiked()
 

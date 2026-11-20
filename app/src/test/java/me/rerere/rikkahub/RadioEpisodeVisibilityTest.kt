@@ -117,4 +117,15 @@ class RadioEpisodeVisibilityTest {
         assertFalse(RadioEpisodeRules.canModifyVisibility(RadioEpisodeStatus.DRAFT))
         assertTrue(RadioEpisodeRules.canModifyVisibility(RadioEpisodeStatus.PUBLISHED))
     }
+
+    // ==================== isOwnedByAgent（写操作所有权） ====================
+
+    @Test
+    fun `only creator agent owns episode write operations`() {
+        // 系统级拦截：删除/改标题/生成音频/发布等写操作只允许创作 Agent 本人
+        assertTrue(RadioEpisodeRules.isOwnedByAgent(creatorAgentId = creator, agentId = creator))
+        assertFalse(RadioEpisodeRules.isOwnedByAgent(creatorAgentId = creator, agentId = other))
+        // 用户创建的节目（creator_id=user）任何 Agent 都不算所有者
+        assertFalse(RadioEpisodeRules.isOwnedByAgent(creatorAgentId = "user", agentId = other))
+    }
 }

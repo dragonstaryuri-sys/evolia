@@ -312,7 +312,7 @@ fun buildRadioToolDefs(
 
 /** 特定工具的调用约束说明（get_radio_tool_schema 随 Schema 一并返回）。 */
 private fun buildRadioToolUsageNotes(toolName: String): String = when (toolName) {
-    "manage_channel" -> "创建栏目需要用户明确授权；删除栏目时若栏目下仍有节目，必须传 delete_episodes=true 或先处理节目。"
+    "manage_channel" -> "删除栏目时若栏目下仍有节目，必须传 delete_episodes=true 或先处理节目。"
     "save_episode" -> "创建新节目时不传 episode_id；更新未发布节目文字稿时传 episode_id。保存前应先在对话中生成文字稿并与用户确认；保存成功后才能生成音频。"
     "update_episode" -> "只允许修改未发布节目；文字稿变化会立即删除该节目的当前音频与备用音频。"
     "delete_episode" -> "用户明确要求删除时传 initiated_by_user=true，无需反复确认；你自主删除时必须给出明确的删除依据(reason)，系统会记录删除审计。"
@@ -412,7 +412,8 @@ private fun defManageChannel(service: RadioService): RadioToolDef = RadioToolDef
                         channelId = channelId,
                         operatorId = ctx.assistantId.toString(),
                         operatorType = RadioOperatorType.AGENT,
-                        deleteEpisodes = args.readBoolean("delete_episodes") ?: false
+                        deleteEpisodes = args.readBoolean("delete_episodes") ?: false,
+                        actingAgentId = ctx.assistantId.toString()
                     )
                     buildJsonObject {
                         put("success", JsonPrimitive(true))
@@ -444,12 +445,16 @@ private fun defSaveEpisode(service: RadioService): RadioToolDef = RadioToolDef(
         if (channelId.isNullOrBlank() || title.isNullOrBlank()) {
             buildJsonObject { put("error", JsonPrimitive("channel_id 与 title 为必填参数")) }
         } else {
+            val existingEpisodeId = args.readString("episode_id")
+            if (existingEpisodeId != null) {
+                service.requireEpisodeOwnedByAgent(existingEpisodeId, ctx.assistantId.toString())
+            }
             val episode = service.saveEpisode(
                 channelId = channelId,
                 title = title,
                 content = args.readString("content").orEmpty(),
                 creatorAgentId = ctx.assistantId.toString(),
-                episodeId = args.readString("episode_id")
+                episodeId = existingEpisodeId
             )
             buildJsonObject {
                 put("success", JsonPrimitive(true))
@@ -475,12 +480,13 @@ private fun defUpdateEpisodeTitle(service: RadioService): RadioToolDef = RadioTo
         "episode_id" to prop("string", "节目 ID"),
         "title" to prop("string", "新标题")
     ),
-    execute = { args, _ ->
+    execute = { args, ctx ->
         val episodeId = args.readString("episode_id")
         val title = args.readString("title")
         if (episodeId.isNullOrBlank() || title.isNullOrBlank()) {
             buildJsonObject { put("error", JsonPrimitive("episode_id 与 title 为必填参数")) }
         } else {
+            service.requireEpisodeOwnedByAgent(episodeId, ctx.assistantId.toString())
             val episode = service.updateEpisodeTitle(episodeId, title)
             buildJsonObject {
                 put("success", JsonPrimitive(true))
@@ -496,11 +502,11 @@ private fun defQueryEpisodes(service: RadioService): RadioToolDef = RadioToolDef
     name = "query_episodes",
     description = "查询你可见的节目列表（默认只返回元数据，不含文字稿正文；需要正文时调用 get_episode_content）。" +
         "支持栏目 / 创作者名字 / 状态 / 标题搜索 / 排序 / 分页。创作者按名字（creator_name）筛选，" +
-        "你不知道任何 Agent 的 ID，请直接传名字；同名 Agent 的节目会全部返回。" +
-        "可见性为 private 的节目只有创作该节目的 Agent 能查到，public 节目所有 Agent 都能查询。",
+        "传你自己的名字可只查自己创建的节目；同名助手全部命中。" +
+        "只有你创建的节目会返回 episode_id，其他节目不含 ID；private 节目仅创作该节目的助手可查询。",
     schema = schemaOf(
         "channel_id" to prop("string", "按栏目筛选"),
-        "creator_name" to prop("string", "按创作 Agent 名字筛选（如查询你自己创建的节目就传你的名字；同名 Agent 全部命中）"),
+        "creator_name" to prop("string", "按创作助手名字筛选（查自己的节目就传你的名字；同名助手全部命中）"),
         "status" to prop("string", "按状态筛选：DRAFT / PUBLISHED；不传时默认 PUBLISHED（查询草稿请显式传 DRAFT）"),
         "title_query" to prop("string", "标题关键词搜索"),
         "sort_by" to prop("string", "排序：created_desc(默认) / created_asc / published_desc / title_asc"),
@@ -545,8 +551,12 @@ private fun defQueryEpisodes(service: RadioService): RadioToolDef = RadioToolDef
                 put("episodes", JsonArray(episodes.map { episode ->
                     val hasAudio = service.getCurrentAudioAsset(episode.id) != null
                     val creatorDisplayName = service.resolveCreatorName(episode.creatorAgentId)
+                    val isOwnedByViewer = RadioEpisodeRules.isOwnedByAgent(episode.creatorAgentId, viewerAgentId)
                     buildJsonObject {
-                        put("episode_id", JsonPrimitive(episode.id))
+                        // 系统级限制：只有自己创建的节目才暴露 ID，他人节目无法被定位操作
+                        if (isOwnedByViewer) {
+                            put("episode_id", JsonPrimitive(episode.id))
+                        }
                         put("title", JsonPrimitive(episode.title))
                         put("channel_id", JsonPrimitive(episode.channelId))
                         put("status", JsonPrimitive(episode.status))
@@ -564,7 +574,7 @@ private fun defQueryEpisodes(service: RadioService): RadioToolDef = RadioToolDef
 
 private fun defGetEpisodeContent(service: RadioService): RadioToolDef = RadioToolDef(
     name = "get_episode_content",
-    description = "获取节目完整文字稿正文。可见性为 private 的节目该节目创作者能读取。",
+    description = "获取节目完整文字稿正文（private 节目仅创作该节目的助手可读取）。",
     schema = schemaOf(
         "episode_id" to prop("string", "节目 ID")
     ),
@@ -599,6 +609,7 @@ private fun defDeleteEpisode(service: RadioService): RadioToolDef = RadioToolDef
         if (episodeId.isNullOrBlank()) {
             buildJsonObject { put("error", JsonPrimitive("episode_id 为必填参数")) }
         } else {
+            service.requireEpisodeOwnedByAgent(episodeId, ctx.assistantId.toString())
             val initiatedByUser = args.readBoolean("initiated_by_user") ?: false
             val reason = args.readString("reason").orEmpty()
             if (!initiatedByUser && reason.isBlank()) {
@@ -652,22 +663,25 @@ private fun defGenerateEpisodeAudio(
         val episodeId = args.readString("episode_id")
         if (episodeId.isNullOrBlank()) {
             buildJsonObject { put("error", JsonPrimitive("episode_id 为必填参数")) }
-        } else if (backgroundTaskManager == null) {
-            // 后台任务管理器不可用：回退同步生成（保持旧行为，保证工具始终可用）
-            val outcome = service.generateEpisodeAudio(
-                episodeId = episodeId,
-                assistantProviderId = ctx.assistantProviderId,
-                assistantVoiceSettingJson = ctx.assistantVoiceSettingJson
-            )
-            buildJsonObject {
-                put("success", JsonPrimitive(true))
-                put("episode_id", JsonPrimitive(episodeId))
-                put("audio_id", JsonPrimitive(outcome.asset.id))
-                put("duration_ms", JsonPrimitive(outcome.asset.durationMs))
-                outcome.fallbackNotice?.let { put("voice_fallback_notice", JsonPrimitive(it)) }
-            }
         } else {
-            createRadioAudioGenerationTask(service, backgroundTaskManager, ctx, episodeId, args)
+            service.requireEpisodeOwnedByAgent(episodeId, ctx.assistantId.toString())
+            if (backgroundTaskManager == null) {
+                // 后台任务管理器不可用：回退同步生成（保持旧行为，保证工具始终可用）
+                val outcome = service.generateEpisodeAudio(
+                    episodeId = episodeId,
+                    assistantProviderId = ctx.assistantProviderId,
+                    assistantVoiceSettingJson = ctx.assistantVoiceSettingJson
+                )
+                buildJsonObject {
+                    put("success", JsonPrimitive(true))
+                    put("episode_id", JsonPrimitive(episodeId))
+                    put("audio_id", JsonPrimitive(outcome.asset.id))
+                    put("duration_ms", JsonPrimitive(outcome.asset.durationMs))
+                    outcome.fallbackNotice?.let { put("voice_fallback_notice", JsonPrimitive(it)) }
+                }
+            } else {
+                createRadioAudioGenerationTask(service, backgroundTaskManager, ctx, episodeId, args)
+            }
         }
     }
 )
@@ -770,11 +784,12 @@ private fun defRestoreEpisodeAudio(service: RadioService): RadioToolDef = RadioT
     schema = schemaOf(
         "episode_id" to prop("string", "节目 ID")
     ),
-    execute = { args, _ ->
+    execute = { args, ctx ->
         val episodeId = args.readString("episode_id")
         if (episodeId.isNullOrBlank()) {
             buildJsonObject { put("error", JsonPrimitive("episode_id 为必填参数")) }
         } else {
+            service.requireEpisodeOwnedByAgent(episodeId, ctx.assistantId.toString())
             val restored = service.restoreBackupAudio(episodeId)
             buildJsonObject {
                 put("success", JsonPrimitive(true))
@@ -790,7 +805,7 @@ private fun defPublishEpisode(service: RadioService): RadioToolDef = RadioToolDe
     name = "publish_episode",
     description = "发布节目。发布前校验：节目存在、文字稿存在、当前音频有效且对应当前文字稿；" +
         "缺少有效音频时发布失败（本工具不负责自动生成音频，请先调用 generate_episode_audio）。" +
-        "必须指定可见性 visibility：public = 所有 Agent 都能查询到该节目；private = 只有你（创作 Agent）与 user 能查询。",
+        "必须指定可见性 visibility。",
     schema = schemaOf(
         "episode_id" to prop("string", "节目 ID"),
         "visibility" to prop(
@@ -798,7 +813,7 @@ private fun defPublishEpisode(service: RadioService): RadioToolDef = RadioToolDe
             "必填：节目可见性。public = 所有人(包含user)均可查询；private = 仅创作者与user可查询（user 始终可见）"
         )
     ),
-    execute = { args, _ ->
+    execute = { args, ctx ->
         val episodeId = args.readString("episode_id")
         val visibilityRaw = args.readString("visibility")
         val visibility = RadioEpisodeRules.normalizeVisibility(visibilityRaw)
@@ -816,6 +831,7 @@ private fun defPublishEpisode(service: RadioService): RadioToolDef = RadioToolDe
                 )
             }
         } else {
+            service.requireEpisodeOwnedByAgent(episodeId, ctx.assistantId.toString())
             val episode = service.publishEpisode(episodeId, visibility)
             buildJsonObject {
                 put("success", JsonPrimitive(true))
@@ -838,16 +854,15 @@ private fun defPublishEpisode(service: RadioService): RadioToolDef = RadioToolDe
 
 private fun defUpdateEpisodeVisibility(service: RadioService): RadioToolDef = RadioToolDef(
     name = "update_episode_visibility",
-    description = "修改已发布节目的可见性：public = 所有人(包含user)都能查询到该节目；private = 只有你和user 能查询。" +
-        "仅已发布节目可修改（草稿的可见性在发布时通过 publish_episode 的 visibility 参数指定）。",
+    description = "修改已发布节目的可见性（草稿的可见性在发布时通过 publish_episode 的 visibility 参数指定）。",
     schema = schemaOf(
         "episode_id" to prop("string", "节目 ID"),
         "visibility" to prop(
             "string",
-            "必填：目标可见性。public = 所有人均可查询；private = 仅你和user可查询"
+            "必填：目标可见性。public = 所有人(包含user)均可查询；private = 仅创作者与user可查询"
         )
     ),
-    execute = { args, _ ->
+    execute = { args, ctx ->
         val episodeId = args.readString("episode_id")
         val visibility = RadioEpisodeRules.normalizeVisibility(args.readString("visibility"))
         val missingParam = episodeId.isNullOrBlank() || visibility == null
@@ -864,6 +879,7 @@ private fun defUpdateEpisodeVisibility(service: RadioService): RadioToolDef = Ra
                 )
             }
         } else {
+            service.requireEpisodeOwnedByAgent(episodeId, ctx.assistantId.toString())
             val episode = service.updateEpisodeVisibility(episodeId, visibility)
             buildJsonObject {
                 put("success", JsonPrimitive(true))

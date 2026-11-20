@@ -239,24 +239,36 @@ class RadioService(
      * 删除栏目。栏目下存在节目时必须显式选择级联删除（先逐期写删除审计），
      * 不允许直接删除后留下无归属节目。
      *
+     * @param actingAgentId 非空表示 Agent 调用：级联删除只允许处理该 Agent 自己创建的节目，
+     * 栏目下存在他人节目时整体拒绝（系统级所有权拦截，不依赖工具描述）
      * @return 实际级联删除的节目数
      */
     suspend fun deleteChannel(
         channelId: String,
         operatorId: String,
         operatorType: String,
-        deleteEpisodes: Boolean
+        deleteEpisodes: Boolean,
+        actingAgentId: String? = null
     ): Int {
         val channel = getChannel(channelId)
-        val episodeCount = repository.countEpisodesByChannel(channelId)
+        val episodes = repository.getAllEpisodesByChannel(channelId)
+        val episodeCount = episodes.size
         if (episodeCount > 0 && !deleteEpisodes) {
             throw RadioServiceException(
                 "栏目「${channel.name}」下还有 $episodeCount 期节目，请先处理节目或明确要求一并删除"
             )
         }
+        if (actingAgentId != null) {
+            val foreignCount = episodes.count { !RadioEpisodeRules.isOwnedByAgent(it.creatorAgentId, actingAgentId) }
+            if (foreignCount > 0) {
+                throw RadioServiceException(
+                    "栏目「${channel.name}」下有 $foreignCount 期节目不是你创建的，无法连同栏目一起删除"
+                )
+            }
+        }
         var deleted = 0
         if (episodeCount > 0) {
-            for (episode in repository.queryEpisodes(EpisodeQuery(channelId = channelId, pageSize = 100, page = 0))) {
+            for (episode in episodes) {
                 deleteEpisode(
                     episodeId = episode.id,
                     operatorId = operatorId,
@@ -522,6 +534,19 @@ class RadioService(
         val isHiddenByVisibility =
             !RadioEpisodeRules.isVisibleToAgent(episode.visibility, episode.creatorAgentId, viewerAgentId)
         if (isHiddenByVisibility) throw RadioServiceException("节目不存在: $episodeId")
+        return episode
+    }
+
+    /**
+     * Agent 写操作的所有权校验（系统级拦截，不依赖工具描述）：
+     * 只有创作该节目的 Agent 本人可以修改文字稿/标题、生成或恢复音频、发布、改可见性、删除。
+     * 对 Agent 不可见的节目（他人 PRIVATE）按「节目不存在」处理，不泄露存在性。
+     */
+    suspend fun requireEpisodeOwnedByAgent(episodeId: String, agentId: String): RadioEpisodeEntity {
+        val episode = getEpisodeForAgent(episodeId, agentId)
+        if (!RadioEpisodeRules.isOwnedByAgent(episode.creatorAgentId, agentId)) {
+            throw RadioServiceException("无权操作该节目：只有创作该节目的助手可以修改或删除")
+        }
         return episode
     }
 
