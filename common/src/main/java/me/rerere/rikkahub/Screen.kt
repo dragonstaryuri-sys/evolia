@@ -13,7 +13,13 @@ sealed interface Screen {
         val text: String? = null,
         val files: List<String> = emptyList(),
         val searchQuery: String? = null,
-        val targetMessageId: String? = null
+        val targetMessageId: String? = null,
+        /**
+         * 新建会话时显式指定的归属助手（HomePage 卡片 / 搜索 / 分享 / 快捷方式入口传入）。
+         * 为 null 且会话已存在时身份来自会话自身；新建会话缺省绑定主智能体。
+         * 2026-11 取消全局当前助手：会话身份唯一依据是 Conversation.assistantId。
+         */
+        val assistantId: String? = null,
     ) : Screen
 
     /**

@@ -33,8 +33,8 @@ import kotlinx.coroutines.launch
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.RouteActivity
 import me.rerere.rikkahub.data.datastore.SettingsStore
-import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import me.rerere.rikkahub.data.datastore.getAssistantById
+import me.rerere.rikkahub.data.datastore.getMainAssistant
 import me.rerere.rikkahub.service.ChatService
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.get
@@ -236,11 +236,16 @@ class WakeWordService : Service(), KoinComponent {
                 }
                 val conversationId = Uuid.random()
                 val settings = settingsStore.settingsFlow.value
-                // 优先使用用户在设置里单独指定的唤醒智能体；否则用当前主智能体
+                // 优先使用用户在设置里单独指定的唤醒智能体；否则用主智能体
+                //（2026-11 取消全局当前助手）
                 val configuredAssistantId = settings.wakeWordAssistantId
                 val targetAssistant = configuredAssistantId
                     ?.let { settings.getAssistantById(it) }
-                    ?: settings.getCurrentAssistant()
+                    ?: settings.getMainAssistant()
+                    ?: run {
+                        Log.w(TAG, "唤醒触发中止：无可用助手")
+                        return@launch
+                    }
                 chatService.initializeConversation(
                     conversationId = conversationId,
                     targetAssistantId = targetAssistant.id,

@@ -58,8 +58,9 @@ import okio.Path.Companion.toOkioPath
 import androidx.compose.animation.AnimatedVisibility
 import me.rerere.rikkahub.ui.components.ui.AppToasterHost
 import me.rerere.rikkahub.ui.components.ui.rememberAppToasterState
+import me.rerere.rikkahub.data.datastore.DEFAULT_ASSISTANTS
 import me.rerere.rikkahub.data.datastore.Settings
-import me.rerere.rikkahub.data.datastore.getCurrentAssistant
+import me.rerere.rikkahub.data.datastore.getMainAssistant
 import me.rerere.rikkahub.service.voice.VoiceCallManager
 import me.rerere.rikkahub.service.voice.launchOverlayPermissionSettings
 import me.rerere.rikkahub.ui.components.chat.CallScreen
@@ -284,7 +285,8 @@ class RouteActivity : AppCompatActivity() {
 
     private fun performAssistantIntentNavigation(assistantId: Uuid, targetScreen: String?) {
         lifecycleScope.launch {
-            settingsStore.updateAssistant(assistantId)
+            // 取消全局当前助手（2026-11）：不再写全局指针，
+            // 会话身份经路由 assistantId 参数显式传递；仅记录最近使用助手
             settingsStore.markAssistantUsed(assistantId)
 
             if (targetScreen == "diary") {
@@ -294,7 +296,12 @@ class RouteActivity : AppCompatActivity() {
                 navStack?.navigate(Screen.Home) {
                     popUpTo(0) { inclusive = true }
                 }
-                navStack?.navigate(Screen.Chat(Uuid.random().toString()))
+                navStack?.navigate(
+                    Screen.Chat(
+                        id = Uuid.random().toString(),
+                        assistantId = assistantId.toString()
+                    )
+                )
             }
         }
     }
@@ -469,7 +476,8 @@ class RouteActivity : AppCompatActivity() {
                             text = route.text,
                             files = route.files.map { it.toUri() },
                             searchQuery = route.searchQuery,
-                            targetMessageId = route.targetMessageId
+                            targetMessageId = route.targetMessageId,
+                            assistantId = route.assistantId
                         )
                     }
 
@@ -739,7 +747,9 @@ private fun GlobalCallOverlay(settings: Settings) {
         )
     }
 
-    val currentAssistant = settings.getCurrentAssistant()
+    // 通话覆盖层兜底助手：按 id 解析失败（助手已删除）时回退主智能体
+    // （2026-11 取消全局当前助手，不再回退任何全局指针）
+    val currentAssistant = settings.getMainAssistant() ?: DEFAULT_ASSISTANTS.first()
 
     // 来电响铃覆盖页：未接通前只显示接听 / 拒绝，绝不显示为已接通
     AnimatedVisibility(

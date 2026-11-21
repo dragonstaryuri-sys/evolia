@@ -66,8 +66,9 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import me.rerere.rikkahub.R
+import me.rerere.rikkahub.data.datastore.DEFAULT_ASSISTANTS
 import me.rerere.rikkahub.data.datastore.DEFAULT_WAKE_WORDS
-import me.rerere.rikkahub.data.datastore.getCurrentAssistant
+import me.rerere.rikkahub.data.datastore.getMainAssistant
 import me.rerere.rikkahub.service.voice.WakeWordModelManager
 import me.rerere.rikkahub.service.voice.WakeWordService
 import me.rerere.rikkahub.ui.components.nav.BackButton
@@ -191,7 +192,8 @@ fun SettingWakeWordPage(vm: SettingVM = koinViewModel()) {
                     var assistantDropdownExpanded by remember { mutableStateOf(false) }
                     val currentAssistant = settings.wakeWordAssistantId
                         ?.let { id -> settings.assistants.find { it.id == id } }
-                    val fallbackAssistant = settings.getCurrentAssistant()
+                    // 未配置唤醒智能体时跟随主智能体（2026-11 取消全局当前助手）
+                    val fallbackAssistant = settings.getMainAssistant() ?: DEFAULT_ASSISTANTS.first()
                     SettingGroupItem(
                         title = stringResource(R.string.setting_wake_word_assistant),
                         subtitle = currentAssistant?.name
@@ -540,7 +542,8 @@ fun SettingWakeWordPage(vm: SettingVM = koinViewModel()) {
                                 val selectedAssistantId = settings.wakeWordAssistantId
                                 val assistant = selectedAssistantId
                                     ?.let { id -> settings.assistants.find { it.id == id } }
-                                    ?: settings.getCurrentAssistant()
+                                    ?: settings.getMainAssistant()
+                                    ?: DEFAULT_ASSISTANTS.first()
                                 triggerLoading = true
                                 scope.launch {
                                     runCatching {

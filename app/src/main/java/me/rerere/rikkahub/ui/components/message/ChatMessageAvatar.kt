@@ -23,6 +23,7 @@ import me.rerere.rikkahub.core.data.model.Assistant
 import me.rerere.rikkahub.core.data.model.Avatar
 import me.rerere.rikkahub.ui.components.ui.UIAvatar
 import me.rerere.rikkahub.data.datastore.getEffectiveDisplaySetting
+import me.rerere.rikkahub.ui.context.LocalAssistant
 import me.rerere.rikkahub.ui.context.LocalSettings
 
 @Composable
@@ -34,7 +35,8 @@ fun ChatMessageUserAvatar(
     modifier: Modifier = Modifier,
 ) {
     val settings = LocalSettings.current
-    val effectiveDisplay = settings.getEffectiveDisplaySetting()
+    // 助手级 UI 覆盖按会话归属助手解析（LocalAssistant 由聊天渲染入口提供）
+    val effectiveDisplay = settings.getEffectiveDisplaySetting(LocalAssistant.current)
     if (message.role == MessageRole.USER && previousRole != MessageRole.USER && !message.parts.isEmptyUIMessage() && effectiveDisplay.showUserAvatar) {
         Row(
             modifier = modifier.padding(vertical = 8.dp),
@@ -78,7 +80,8 @@ fun ChatMessageAssistantAvatar(
     modifier: Modifier = Modifier,
 ) {
     val settings = LocalSettings.current
-    val effectiveDisplay = settings.getEffectiveDisplaySetting()
+    // 助手级 UI 覆盖按会话归属助手解析（LocalAssistant 由聊天渲染入口提供）
+    val effectiveDisplay = settings.getEffectiveDisplaySetting(LocalAssistant.current)
     val showIcon = effectiveDisplay.showModelIcon
     // Show when role is assistant, previous role is different, and we have either model or assistant info
     if (message.role == MessageRole.ASSISTANT && previousRole != message.role && (model != null || assistant != null)) {

@@ -9,6 +9,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import me.rerere.ai.core.InputSchema
 import me.rerere.ai.core.Tool
+import me.rerere.rikkahub.core.data.model.Assistant
 import me.rerere.rikkahub.data.ai.mcp.McpManager
 import me.rerere.rikkahub.data.ai.mcp.McpToolRef
 
@@ -24,13 +25,15 @@ const val TOOL_CALL_MCP_TOOL = "call_mcp_tool"
 
 /**
  * 构建固定 MCP 工具。当前助手没有可用的 MCP 工具时不注册，避免空目录污染上下文。
+ * [assistant] 为本轮生成的会话归属助手（2026-11 取消全局当前助手）：
+ * 目录、Schema 查询与执行期可见性全部按其 mcpServers 判定，闭包捕获后不再回读全局状态。
  */
-fun buildMcpAgentTools(mcpManager: McpManager): List<Tool> {
-    val availableTools = mcpManager.getAllAvailableTools()
+fun buildMcpAgentTools(mcpManager: McpManager, assistant: Assistant): List<Tool> {
+    val availableTools = mcpManager.getAllAvailableTools(assistant)
     if (availableTools.isEmpty()) return emptyList()
     return listOf(
-        buildGetMcpToolSchemaTool(mcpManager),
-        buildCallMcpToolTool(mcpManager)
+        buildGetMcpToolSchemaTool(mcpManager, assistant),
+        buildCallMcpToolTool(mcpManager, assistant)
     )
 }
 
@@ -38,8 +41,8 @@ fun buildMcpAgentTools(mcpManager: McpManager): List<Tool> {
  * 外部服务工具目录（名称 + 有效描述，按服务分组），通过 [Tool.systemPrompt] 注入系统提示。
  * 只在存在可用工具时返回内容；目录出现一次，不随每个工具重复。
  */
-fun getMcpCatalogSystemPrompt(mcpManager: McpManager): String {
-    return buildMcpCatalogPrompt(mcpManager.getAllAvailableToolsWithServer())
+fun getMcpCatalogSystemPrompt(mcpManager: McpManager, assistant: Assistant): String {
+    return buildMcpCatalogPrompt(mcpManager.getAllAvailableToolsWithServer(assistant))
 }
 
 /**
@@ -72,7 +75,7 @@ internal fun buildMcpCatalogPrompt(toolRefs: List<McpToolRef>): String {
     return catalogBuilder.toString().trimEnd()
 }
 
-private fun buildGetMcpToolSchemaTool(mcpManager: McpManager): Tool {
+private fun buildGetMcpToolSchemaTool(mcpManager: McpManager, assistant: Assistant): Tool {
     return Tool(
         name = TOOL_GET_MCP_TOOL_SCHEMA,
         description = "查询指定 MCP 工具的完整定义(原始描述 + 参数 Schema)。在调用任何 MCP 工具之前，" +
@@ -92,7 +95,7 @@ private fun buildGetMcpToolSchemaTool(mcpManager: McpManager): Tool {
                 required = listOf("server_id", "tool_name")
             )
         },
-        systemPrompt = { _, _ -> getMcpCatalogSystemPrompt(mcpManager) },
+        systemPrompt = { _, _ -> getMcpCatalogSystemPrompt(mcpManager, assistant) },
         execute = { args ->
             val argsObj = args as? JsonObject ?: JsonObject(emptyMap())
             val serverId = argsObj.readString("server_id")
@@ -103,7 +106,7 @@ private fun buildGetMcpToolSchemaTool(mcpManager: McpManager): Tool {
                 }
             } else {
                 val serverUuid = parseServerId(serverId)
-                val ref = serverUuid?.let { mcpManager.findTool(it, toolName) }
+                val ref = serverUuid?.let { mcpManager.findTool(it, toolName, assistant) }
                 if (ref == null) {
                     buildJsonObject {
                         put(
@@ -124,7 +127,7 @@ private fun buildGetMcpToolSchemaTool(mcpManager: McpManager): Tool {
     )
 }
 
-private fun buildCallMcpToolTool(mcpManager: McpManager): Tool {
+private fun buildCallMcpToolTool(mcpManager: McpManager, assistant: Assistant): Tool {
     return Tool(
         name = TOOL_CALL_MCP_TOOL,
         description = "执行指定的 MCP 工具。必须先通过 get_mcp_tool_schema 获取参数定义，" +
@@ -167,7 +170,7 @@ private fun buildCallMcpToolTool(mcpManager: McpManager): Tool {
                     put("error", JsonPrimitive("Invalid server_id format: $serverIdRaw"))
                 }
             }
-            mcpManager.callTool(serverUuid, toolName, toolArguments)
+            mcpManager.callTool(serverUuid, toolName, toolArguments, assistant)
                 .truncateLargeJsonText()
         }
     )

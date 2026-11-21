@@ -23,10 +23,13 @@ import me.rerere.ai.ui.isEmptyInputMessage
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.common.jsonPrimitiveOrNull
 import me.rerere.rikkahub.data.datastore.Settings
+import me.rerere.rikkahub.data.datastore.DEFAULT_ASSISTANTS
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.datastore.getSelectedASRProvider
-import me.rerere.rikkahub.data.datastore.getCurrentChatModel
 import me.rerere.rikkahub.data.datastore.getAssistantById
+import me.rerere.rikkahub.data.datastore.getAssistantByIdOrMain
+import me.rerere.rikkahub.data.datastore.getEffectiveChatModel
+import me.rerere.rikkahub.data.datastore.getMainAssistant
 import me.rerere.rikkahub.core.data.model.Assistant
 import me.rerere.rikkahub.core.data.model.AssistantAffectScope
 import me.rerere.rikkahub.core.data.model.Avatar
@@ -73,6 +76,8 @@ private const val TAG = "ChatVM"
 class ChatVM(
     id: String,
     private val targetMessageId: String? = null,
+    /** 路由显式指定的助手（新会话创建入口传入）；为 null 时新会话默认绑定主智能体 */
+    private val routeAssistantId: String? = null,
     private val context: Application,
     private val settingsStore: SettingsStore,
     private val conversationRepo: ConversationRepository,
@@ -476,6 +481,15 @@ class ChatVM(
     }
 
     private val anchorConversationId: Uuid = Uuid.parse(id)
+    private val anchorRouteAssistantId: Uuid? = routeAssistantId
+        ?.let { runCatching { Uuid.parse(it) }.getOrNull() }
+        ?.takeIf { it != Uuid.NIL }
+
+    /**
+     * 占位会话身份提示：切换会话目标时先写 hint 再写 id，保证 getConversationFlow
+     * 缓存未命中创建占位会话时用正确身份（取消全局当前助手，2026-11）。
+     */
+    private val _currentAssistantHint = MutableStateFlow(anchorRouteAssistantId)
     private val _currentActiveId = MutableStateFlow(anchorConversationId)
 
     // --- 未读角标联动（状态唯一事实源在 ChatService，AGENTS.md 未读规则） ---
@@ -619,9 +633,20 @@ class ChatVM(
         }
     }
 
-    val conversation: StateFlow<Conversation> = _currentActiveId
-        .flatMapLatest { chatService.getConversationFlow(it) }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, Conversation.dummy())
+    val conversation: StateFlow<Conversation> = combine(_currentActiveId, _currentAssistantHint) { id, hint ->
+        id to hint
+    }.flatMapLatest { (id, hint) ->
+        chatService.getConversationFlow(id, hint)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, Conversation.dummy())
+
+    /**
+     * 当前会话归属助手（会话级身份唯一来源，2026-11 取消全局当前助手）。
+     * 助手被删除等归属悬空场景回退主智能体/首装默认助手。
+     */
+    val assistant: StateFlow<Assistant> = conversation
+        .combine(settingsStore.settingsFlow) { conv, s ->
+            s.getAssistantByIdOrMain(conv.assistantId) ?: DEFAULT_ASSISTANTS.first()
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, DEFAULT_ASSISTANTS.first())
 
     /**
      * 通话页面显示的「最新一条消息」（USER / ASSISTANT 取有内容的最近一条）。
@@ -710,28 +735,42 @@ class ChatVM(
     init {
         viewModelScope.launch {
             val settings = settingsStore.settingsFlowRaw.first()
-            val currentAssistantId = settings.assistantId
+            // 主智能体 = 新建会话默认身份 + 回退查询键（2026-11 取消全局当前助手）
+            val mainAssistantId = settings.getMainAssistant()?.id ?: DEFAULT_ASSISTANTS.first().id
 
             val jumpConvId = if (!targetMessageId.isNullOrBlank()) {
                 conversationRepo.chatMessageDAO.getConversationIdByMessageId(targetMessageId)?.let { Uuid.parse(it) }
             } else null
 
-            val latestInDb = jumpConvId?.let {
+            val anchorConversation = jumpConvId?.let {
                 conversationRepo.getConversationById(it, targetMessageId)
-            }
-                ?: conversationRepo.getConversationById(anchorConversationId)
-                ?: conversationRepo.getLatestConversation(currentAssistantId)
+            } ?: conversationRepo.getConversationById(anchorConversationId)
+            // anchor 未命中（新建会话 / 已删除会话的通知跳转）时回退该助手最新会话：
+            // 回退键 = 路由助手参数 ?: 主智能体（不再读全局当前助手）
+            val fallbackConversation = if (anchorConversation == null) {
+                conversationRepo.getLatestConversation(anchorRouteAssistantId ?: mainAssistantId)
+            } else null
 
-            val targetId = latestInDb?.id ?: anchorConversationId
-            val assistantId = latestInDb?.assistantId ?: currentAssistantId
+            val resolution = resolveChatTarget(
+                anchorId = anchorConversationId,
+                routeAssistantId = anchorRouteAssistantId,
+                mainAssistantId = mainAssistantId,
+                anchorConversation = anchorConversation,
+                fallbackConversation = fallbackConversation,
+            )
 
-            _currentActiveId.value = targetId
-            trackConversation(targetId)
+            // hint 必须先于 id 写入：conversation flow 经 combine 取 (id, hint)，
+            // 占位会话身份来自 hint（详见 _currentAssistantHint 注释）
+            _currentAssistantHint.value = resolution.assistantId
+            _currentActiveId.value = resolution.conversationId
+            trackConversation(resolution.conversationId)
 
-            initPaginationManager(assistantId, targetMessageId)
+            initPaginationManager(resolution.assistantId, targetMessageId)
 
             chatService.initializeConversation(
-                conversationId = targetId,
+                conversationId = resolution.conversationId,
+                // 仅 DB 未命中的新会话显式传入身份；已存在会话身份来自 DB，禁止覆盖
+                targetAssistantId = if (resolution.isNewConversation) resolution.assistantId else null,
                 skipAutoArchive = !targetMessageId.isNullOrBlank()
             )
 
@@ -797,23 +836,25 @@ class ChatVM(
     val settings: StateFlow<Settings> =
         settingsStore.settingsFlow.stateIn(viewModelScope, SharingStarted.Lazily, Settings.dummy())
 
-    val enableWebSearch = settings.map { settings ->
-        val assistant = settings.assistants.find { it.id == settings.assistantId }
+    // 搜索开关/模式按当前会话归属助手判定（2026-11 取消全局当前助手）
+    val enableWebSearch = combine(conversation, settings) { conv, s ->
+        val assistant = s.getAssistantByIdOrMain(conv.assistantId)
         when (assistant?.searchMode) {
             is me.rerere.rikkahub.core.data.model.AssistantSearchMode.Off -> false
             else -> true
         }
     }.stateIn(viewModelScope, SharingStarted.Lazily, false)
 
-    val currentSearchMode = settings.map { settings ->
-        val assistant = settings.assistants.find { it.id == settings.assistantId }
+    val currentSearchMode = combine(conversation, settings) { conv, s ->
+        val assistant = s.getAssistantByIdOrMain(conv.assistantId)
         assistant?.searchMode ?: me.rerere.rikkahub.core.data.model.AssistantSearchMode.Off
     }.stateIn(viewModelScope, SharingStarted.Lazily, me.rerere.rikkahub.core.data.model.AssistantSearchMode.Off)
 
     fun updateAssistantSearchMode(searchMode: me.rerere.rikkahub.core.data.model.AssistantSearchMode) {
         viewModelScope.launch {
+            // 写入目标 = 当前会话归属助手（而非任何全局指针）
+            val assistantId = conversation.value.assistantId
             settingsStore.update { currentSettings ->
-                val assistantId = currentSettings.assistantId
                 currentSettings.copy(
                     assistants = currentSettings.assistants.map {
                         if (it.id == assistantId) it.copy(searchMode = searchMode) else it
@@ -822,7 +863,11 @@ class ChatVM(
             }
         }
     }
-    val currentChatModel = settings.map { settings -> settings.getCurrentChatModel() }.stateIn(viewModelScope, SharingStarted.Lazily, null)
+
+    // 会话助手的有效聊天模型（助手专属优先，回退全局模型）
+    val currentChatModel = combine(settings, assistant) { s, a ->
+        s.getEffectiveChatModel(a)
+    }.stateIn(viewModelScope, SharingStarted.Lazily, null)
     val errorFlow: SharedFlow<Throwable> = chatService.errorFlow
     val generationDoneFlow: SharedFlow<Uuid> = chatService.generationDoneFlow
     val mcpManager = chatService.mcpManager
@@ -882,8 +927,8 @@ class ChatVM(
                 return@launch
             }
 
-            val assistantId = settings.value.assistantId
-            val assistant = settings.value.assistants.find { it.id == assistantId }
+            // 消息预处理按目标会话归属助手（2026-11 取消全局当前助手）
+            val assistant = settings.value.getAssistantByIdOrMain(conversation.value.assistantId)
             trackConversation(targetId)
 
             val processedContent = if (assistant != null) {
@@ -1096,16 +1141,17 @@ class ChatVM(
 
     fun handleMessageEdit(parts: List<UIMessagePart>, messageId: Uuid) {
         if (parts.isEmptyInputMessage()) return
-        val assistantId = settings.value.assistantId
-        val assistant = settings.value.assistants.find { it.id == assistantId }
-        val processedParts = if (assistant != null) {
-            parts.map { part -> when (part) { is UIMessagePart.Text -> part.copy(text = part.text.replaceRegexes(assistant = assistant, scope = AssistantAffectScope.USER, visual = false)); else -> part } }
-        } else parts
 
         viewModelScope.launch {
             val targetConv = findConversationContainingMessage(messageId) ?: return@launch
+            // 消息预处理按目标会话归属助手（2026-11 取消全局当前助手）
+            val assistant = settings.value.getAssistantByIdOrMain(targetConv.assistantId)
+            val processedParts = if (assistant != null) {
+                parts.map { part -> when (part) { is UIMessagePart.Text -> part.copy(text = part.text.replaceRegexes(assistant = assistant, scope = AssistantAffectScope.USER, visual = false)); else -> part } }
+            } else parts
 
             if (_currentActiveId.value != targetConv.id) {
+                _currentAssistantHint.value = targetConv.assistantId
                 _currentActiveId.value = targetConv.id
                 trackConversation(targetConv.id)
                 initPaginationManager(targetConv.assistantId)
@@ -1138,6 +1184,8 @@ class ChatVM(
             val newId = Uuid.random()
             trackConversation(newId)
             chatService.initializeConversation(newId, targetAssistantId = assistantId)
+            // 新话题沿用当前会话助手：hint 先于 id 写入（占位会话身份）
+            _currentAssistantHint.value = assistantId
             _currentActiveId.value = newId
             initPaginationManager(assistantId)
         }
@@ -1266,6 +1314,7 @@ class ChatVM(
             val targetConv = findConversationContainingMessage(message.id) ?: return@launch
 
             if (_currentActiveId.value != targetConv.id) {
+                _currentAssistantHint.value = targetConv.assistantId
                 _currentActiveId.value = targetConv.id
                 trackConversation(targetConv.id)
                 initPaginationManager(targetConv.assistantId)
@@ -1373,4 +1422,36 @@ class ChatVM(
         val yesterday = today.minusDays(1)
         return when (date) { today -> context.getString(R.string.chat_page_today); yesterday -> context.getString(R.string.chat_page_yesterday); else -> date.toLocalString(date.year != today.year) }
     }
+}
+
+/** 聊天页目标解析结果：目标会话 id、会话助手 id、是否需要新建会话 */
+internal data class ChatTargetResolution(
+    val conversationId: Uuid,
+    val assistantId: Uuid,
+    val isNewConversation: Boolean,
+)
+
+/**
+ * 聊天页目标会话与身份解析（纯函数，可单测；2026-11 取消全局当前助手）。
+ * 优先级：DB 命中的会话（身份取其自身 assistantId，禁止覆盖）→ 回退最新会话 →
+ * 全部未命中时新建会话（身份 = 路由助手参数 ?: 主智能体）。
+ */
+internal fun resolveChatTarget(
+    anchorId: Uuid,
+    routeAssistantId: Uuid?,
+    mainAssistantId: Uuid,
+    anchorConversation: Conversation?,
+    fallbackConversation: Conversation?,
+): ChatTargetResolution {
+    val hitConversation = anchorConversation ?: fallbackConversation
+    val isNewConversation = hitConversation == null
+    val assistantId = hitConversation?.assistantId
+        ?: routeAssistantId
+        ?: mainAssistantId
+    val conversationId = hitConversation?.id ?: anchorId
+    return ChatTargetResolution(
+        conversationId = conversationId,
+        assistantId = assistantId,
+        isNewConversation = isNewConversation,
+    )
 }

@@ -38,6 +38,17 @@ Evolia is an AI companion focused on "Personal Growth" and "Soul Resonance". It 
 -   **Room Database**: `data/db/AppDatabase.kt`（`version = 49`；新增 schema 变更必须新增 `MIGRATION_n_n` 并在 `di/DataSourceModule.kt` 的 `addMigrations` 中注册，禁止依赖 fallbackToDestructiveMigration）。
 -   **备份恢复**: `data/sync/WebdavSync.kt`（整库 zip 打包/覆盖 + `DatabaseSanitizer` 白名单重建）。**新增 Room 表必须同步登记进 `DatabaseSanitizer.kt` 的白名单（写蛇形物理表名，驼峰类名匹配不上），否则备份恢复时该表数据被静默丢弃**（曾致 `call_records` 通话记录恢复后消失；白名单匹配规则有单测固化）。录音目录 `call_recordings/` 有意不在 FILES 备份名单（体积大 + 7 天过期策略），恢复后详情页优雅降级为「无通话录音」。
 
+### 多智能体身份架构（2026-11-21 取消全局当前助手，强制）
+
+-   **会话身份唯一依据是 `Conversation.assistantId`**。全局当前助手概念（旧 `Settings.assistantId` / `getCurrentAssistant()` / `updateAssistant()` / `SELECT_ASSISTANT` key）已整体删除，**禁止以任何形式恢复全局当前助手字段、方法或等价全局指针**。主智能体仅承担两个角色：普通新建会话的默认智能体（`isMain`）+ 全链路身份缺失时的唯一兜底。
+-   **兜底链（唯一规则）**：`Settings.getAssistantByIdOrMain(id)`（byId → main）→ 仍为 null 时 `DEFAULT_ASSISTANTS.first()`，兜底发生必须记 warning 日志（见 `ChatService.resolveConversationAssistant`）。禁止静默吞掉悬空归属。
+-   **新建会话**：`Screen.Chat` 路由带可选 `assistantId` 参数显式传递身份（HomePage 智能体卡片 / 助手搜索 / 分享 / 快捷方式 intent 入口传入）；无路由参数且 DB 未命中时默认绑定主智能体（解析纯函数 `resolveChatTarget` 有单测）。聊天页内「新建话题/新建会话」沿用当前会话助手。打开历史会话一律用其自身 assistantId，禁止覆盖。
+-   **占位会话**：`ChatService.getConversationFlow(conversationId, expectedAssistantId)`——缓存未命中创建占位时身份必须来自调用方显式传入的 `expectedAssistantId`（ChatVM 经 `_currentAssistantHint` 先于 id 写入），无法确定时回退主智能体并记日志；禁止从全局状态推断。
+-   **全局回写已移除**：`initializeConversation` 打开会话不再写任何全局指针，只调 `settingsStore.markAssistantUsed(conv.assistantId)` 维护最近使用（桌面快捷方式数据源）。`triggerAIResponse` 的 wechatMode、`McpManager` 工具可见性（`getAllAvailableTools / getAllAvailableToolsWithServer / findTool / callTool` 均带 `assistant` 参数）、消息正则、搜索模式、模型切换等一律按会话归属助手判定。
+-   **助手级 UI 覆盖**：消息组件（头像/操作按钮/代码块）经 `LocalAssistant`（`ui/context/LocalAssistant.kt`）取会话助手解析 `getEffectiveDisplaySetting(assistant)`；聊天页/临时会话页/导出页必须提供该 CompositionLocal。输入组件（`ChatInput` / `MinimalChatInput`）显式接收 `assistant: Assistant` 参数，禁止内部读全局。
+-   **主智能体选举**：流级纯函数 `electMainAssistant`（PreferencesStore.kt，有单测）保证 isMain 有且仅有一个——零个时列表首位当选、多个时保留列表顺序第一个；用户在助手详情页显式设置 isMain 仍为准。
+-   **数据兼容**：旧 DataStore 残留 `select_assistant` key 不读不写（无需清理）；旧备份 Settings JSON 中的 assistantId 未知 key 由 JsonInstant 忽略；不迁移、不修改任何 `Conversation.assistantId`。无 Room 迁移。
+
 ## 4. Coding Standards & Best Practices
 
 ### Performance & Concurrency

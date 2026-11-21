@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import me.rerere.rikkahub.data.datastore.SettingsStore
-import me.rerere.rikkahub.data.datastore.getCurrentAssistant
+import me.rerere.rikkahub.data.datastore.getMainAssistant
 import me.rerere.rikkahub.core.data.repository.ConversationRepository
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -35,8 +35,9 @@ class MenuVM(
     private val weekStartDate = LocalDate.now().minusDays(6)
         .format(DateTimeFormatter.ISO_LOCAL_DATE)
 
+    // 侧边菜单展示用助手：固定取主智能体（2026-11 取消全局当前助手）
     val currentAssistant = settingsStore.settingsFlow
-        .map { it.getCurrentAssistant() }
+        .map { it.getMainAssistant() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     val stats: StateFlow<MenuStats> = combine(

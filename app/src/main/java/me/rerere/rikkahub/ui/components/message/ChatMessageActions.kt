@@ -56,6 +56,7 @@ import me.rerere.ai.ui.UsedLorebookEntry
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.datastore.getEffectiveDisplaySetting
 import me.rerere.rikkahub.core.data.model.MessageNode
+import me.rerere.rikkahub.ui.context.LocalAssistant
 import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.ui.theme.AppShapes
 import me.rerere.rikkahub.ui.context.LocalTTSState
@@ -78,7 +79,8 @@ fun ChatMessageActionButtons(
 ) {
     val context = LocalContext.current
     val settings = LocalSettings.current
-    val effectiveDisplay = settings.getEffectiveDisplaySetting()
+    // 助手级 UI 覆盖按会话归属助手解析（LocalAssistant 由聊天渲染入口提供）
+    val effectiveDisplay = settings.getEffectiveDisplaySetting(LocalAssistant.current)
     val wechatMode = effectiveDisplay.wechatMode
     var isPendingDelete by remember { mutableStateOf(false) }
     var showContextSheet by remember { mutableStateOf(false) }
@@ -223,7 +225,8 @@ fun ChatMessageActionsSheet(
 ) {
     val settings = LocalSettings.current
     val context = LocalContext.current
-    val wechatMode = settings.getEffectiveDisplaySetting().wechatMode
+    // 微信模式判定按会话归属助手（LocalAssistant 由聊天渲染入口提供）
+    val wechatMode = settings.getEffectiveDisplaySetting(LocalAssistant.current).wechatMode
 
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,

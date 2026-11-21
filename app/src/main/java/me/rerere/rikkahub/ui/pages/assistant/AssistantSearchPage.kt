@@ -96,11 +96,13 @@ fun AssistantSearchPage() {
                         lastMessage = lastMessages[assistant.id] ?: "",
                         onClick = {
                             scope.launch {
-                                chatVm.selectAssistant(assistant.id)
                                 // 轻量取默认会话 ID（置顶优先），避免点击时全量水合该助手全部会话
                                 val chatId = repo.getFirstConversationMetaIdOfAssistant(assistant.id)
                                     ?: Uuid.random()
-                                navController.navigate(Screen.Chat(id = chatId.toString()))
+                                // 会话身份经路由参数显式传递（2026-11 取消全局当前助手）
+                                navController.navigate(
+                                    Screen.Chat(id = chatId.toString(), assistantId = assistant.id.toString())
+                                )
                             }
                         }
                     )

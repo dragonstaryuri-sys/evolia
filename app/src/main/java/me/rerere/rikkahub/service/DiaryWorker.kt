@@ -44,7 +44,7 @@ import me.rerere.rikkahub.data.ai.GenerationChunk
 import me.rerere.rikkahub.data.ai.GenerationHandler
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.datastore.findModelById
-import me.rerere.rikkahub.data.datastore.getCurrentAssistant
+import me.rerere.rikkahub.data.datastore.getMainAssistant
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import java.time.Instant
@@ -140,7 +140,8 @@ class DiaryWorker(
             val assistant = if (assistantId != null) {
                 currentSettings.assistants.find { it.id == assistantId }
             } else {
-                currentSettings.getCurrentAssistant()
+                // inputData 缺失时兜底主智能体（2026-11 取消全局当前助手）
+                currentSettings.getMainAssistant()
             } ?: return Result.failure()
 
             if (!isManual && !assistant.enableAutoDiary) {

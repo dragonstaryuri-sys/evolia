@@ -105,9 +105,11 @@ import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.datastore.findModelById
 import me.rerere.rikkahub.data.datastore.findProvider
+import me.rerere.rikkahub.data.datastore.DEFAULT_ASSISTANTS
 import me.rerere.rikkahub.data.datastore.getAssistantById
-import me.rerere.rikkahub.data.datastore.getCurrentAssistant
-import me.rerere.rikkahub.data.datastore.getCurrentChatModel
+import me.rerere.rikkahub.data.datastore.getAssistantByIdOrMain
+import me.rerere.rikkahub.data.datastore.getEffectiveChatModel
+import me.rerere.rikkahub.data.datastore.getMainAssistant
 import me.rerere.rikkahub.utils.applyPlaceholders
 import me.rerere.rikkahub.utils.deleteChatFiles
 import me.rerere.search.SearchService
@@ -974,20 +976,39 @@ class ChatService(
         }
     }
 
-    fun getConversationFlow(conversationId: Uuid): StateFlow<Conversation> {
-        val settings = settingsStore.settingsFlow.value
-        val currentAssistant = settings.getCurrentAssistant()
-
+    /**
+     * 获取会话状态流。会话不在内存缓存时创建占位会话：
+     * 占位身份必须来自调用方显式传入的期望助手（新会话创建入口），不得从任何全局状态推断
+     * （2026-11 取消全局当前助手）；未传入或该助手已不存在时以主智能体兜底并记日志，
+     * 后续 initializeConversation 会以 DB 真实数据覆盖占位。
+     */
+    fun getConversationFlow(
+        conversationId: Uuid,
+        expectedAssistantId: Uuid? = null,
+    ): StateFlow<Conversation> {
         if (!conversations.containsKey(conversationId) && conversations.size >= 5) {
             val toRemove = conversations.keys.firstOrNull { !hasReference(it) && !temporarySessions.isTemporary(it) }
             toRemove?.let { cleanupConversation(it) }
         }
 
         return conversations.computeIfAbsent(conversationId) {
+            val settings = settingsStore.settingsFlow.value
+            val expectedAssistant = expectedAssistantId?.let { settings.getAssistantById(it) }
+            val fallbackAssistant = expectedAssistant
+                ?: settings.getMainAssistant()
+                ?: DEFAULT_ASSISTANTS.first()
+            val isPlaceholderFallback = expectedAssistant == null
+            if (isPlaceholderFallback) {
+                Log.w(
+                    TAG,
+                    "getConversationFlow 占位会话 $conversationId 未传入期望助手或该助手不存在，" +
+                        "以「${fallbackAssistant.name}」兜底（后续 DB 加载将覆盖）"
+                )
+            }
             MutableStateFlow(
                 Conversation.ofId(
                     id = conversationId,
-                    assistantId = currentAssistant.id,
+                    assistantId = fallbackAssistant.id,
                 )
             )
         }
@@ -996,13 +1017,34 @@ class ChatService(
     /**
      * 只读快照：内存中该会话当前归属的 Assistant。
      * 统一语音选择（TtsVoiceResolver）按此解析 Agent 专属音色；
-     * 会话不在内存（极少：语音调用路径必然活跃）时回退当前选中助手。
+     * 会话不在内存或归属助手已删除时回退主智能体（2026-11 取消全局当前助手）。
      */
-    fun getConversationAssistant(conversationId: Uuid?): Assistant? {
+    fun getConversationAssistant(conversationId: Uuid?): Assistant {
         val settings = settingsStore.settingsFlow.value
         val assistantId = conversationId?.let { conversations[it]?.value?.assistantId }
         val assistant = assistantId?.let { settings.getAssistantById(it) }
-        return assistant ?: settings.getCurrentAssistant()
+        if (assistant != null) return assistant
+        val fallbackAssistant = settings.getMainAssistant() ?: DEFAULT_ASSISTANTS.first()
+        Log.w(TAG, "getConversationAssistant($conversationId) 未命中会话归属助手，回退「${fallbackAssistant.name}」")
+        return fallbackAssistant
+    }
+
+    /**
+     * 会话身份解析（取消全局当前助手后的唯一兜底规则）：
+     * 会话归属助手 → 主智能体 → 首装默认助手。兜底发生时记 warning，便于排查悬空归属
+     * （如助手被删除后的历史会话）。禁止以任何全局当前助手状态参与兜底。
+     */
+    private fun resolveConversationAssistant(settings: Settings, assistantId: Uuid?): Assistant {
+        val byId = assistantId?.let { settings.getAssistantById(it) }
+        val resolved = byId ?: settings.getMainAssistant()
+        if (resolved == null) {
+            Log.w(TAG, "助手 $assistantId 不存在且无主智能体可用，回退首装默认助手")
+            return DEFAULT_ASSISTANTS.first()
+        }
+        if (byId == null) {
+            Log.w(TAG, "会话归属助手 $assistantId 已不存在，回退主智能体「${resolved.name}」")
+        }
+        return resolved
     }
 
     /**
@@ -1072,9 +1114,11 @@ class ChatService(
         // 仅确保内存会话存在（缓存被逐出时以注册表中的助手身份重建空会话）。
         if (temporarySessions.isTemporary(conversationId)) {
             if (!conversations.containsKey(conversationId)) {
+                val settings = settingsStore.settingsFlow.value
                 val sessionAssistantId = targetAssistantId
                     ?: temporarySessions.get(conversationId)?.assistantId
-                    ?: settingsStore.settingsFlow.value.getCurrentAssistant().id
+                    ?: settings.getMainAssistant()?.id
+                    ?: DEFAULT_ASSISTANTS.first().id
                 conversations.computeIfAbsent(conversationId) {
                     MutableStateFlow(Conversation.ofId(conversationId, sessionAssistantId))
                 }
@@ -1091,7 +1135,8 @@ class ChatService(
 
         val currentAssistantId = targetAssistantId
             ?: currentConv?.assistantId
-            ?: settingsStore.settingsFlow.value.getCurrentAssistant().id
+            ?: settingsStore.settingsFlow.value.getMainAssistant()?.id
+            ?: DEFAULT_ASSISTANTS.first().id
 
         lastConversationId?.let { oldId ->
             if (oldId != conversationId && !skipAutoArchive) { // ✨ 在跳转搜索消息时不执行重归档逻辑
@@ -1103,7 +1148,7 @@ class ChatService(
 
                     if (oldConv != null && oldConv.assistantId == currentAssistantId) {
                         val settings = settingsStore.settingsFlow.first()
-                        val assistant = settings.getAssistantById(oldConv.assistantId) ?: settings.getCurrentAssistant()
+                        val assistant = resolveConversationAssistant(settings, oldConv.assistantId)
 
                         if (assistant.enableMemory) {
                             appScope.launch {
@@ -1164,12 +1209,12 @@ class ChatService(
             } else {
                 updateConversation(conversationId) { currentConvInDb }
             }
-            if (targetAssistantId == null) {
-                settingsStore.updateAssistant(currentConvInDb.assistantId)
-            }
+            // 取消全局当前助手（2026-11）：打开会话不再回写全局指针，
+            // 仅记录「最近使用助手」供桌面快捷方式/推荐排序使用
+            settingsStore.markAssistantUsed(currentConvInDb.assistantId)
         } else {
             val settings = settingsStore.settingsFlow.value
-            val assistant = settings.getAssistantById(currentAssistantId) ?: settings.getCurrentAssistant()
+            val assistant = resolveConversationAssistant(settings, currentAssistantId)
             val newConversation = Conversation.ofId(
                 id = conversationId, assistantId = assistant.id
             ).updateCurrentMessages(assistant.presetMessages)
@@ -1203,7 +1248,7 @@ class ChatService(
             }
 
             val settings = settingsStore.settingsFlow.first()
-            val assistant = settings.getAssistantById(conv.assistantId) ?: settings.getCurrentAssistant()
+            val assistant = resolveConversationAssistant(settings, conv.assistantId)
 
             if (!assistant.enableMemoryConsolidation && !force) return null
 
@@ -1223,8 +1268,7 @@ class ChatService(
 
             val modelId = assistant.summarizerModelId ?: settings.summarizerModelId
             val model = settings.findModelById(modelId)
-                ?: assistant.chatModelId?.let { settings.findModelById(it) }
-                ?: settings.getCurrentChatModel()
+                ?: settings.getEffectiveChatModel(assistant)
                 ?: return null
             val provider = model.findProvider(settings.providers) ?: return null
             val handler = providerManager.getProviderByType(provider)
@@ -1352,7 +1396,7 @@ class ChatService(
                     conversationId, EpisodeArchiveStatus.SKIPPED, 0, null, EpisodeArchiveReasons.CONVERSATION_MISSING
                 )
             val settings = settingsStore.settingsFlow.first()
-            val assistant = settings.getAssistantById(conv.assistantId) ?: settings.getCurrentAssistant()
+            val assistant = resolveConversationAssistant(settings, conv.assistantId)
             val existingEpisode = chatEpisodeDAO.getEpisodeByConversationId(conversationId.toString())
             val anchorTime = existingEpisode?.endTime ?: 0L
 
@@ -1378,8 +1422,7 @@ class ChatService(
 
             val modelId = assistant.summarizerModelId ?: settings.summarizerModelId
             val model = settings.findModelById(modelId)
-                ?: assistant.chatModelId?.let { settings.findModelById(it) }
-                ?: settings.getCurrentChatModel()
+                ?: settings.getEffectiveChatModel(assistant)
                 ?: return EpisodeArchiveResult(conversationId, EpisodeArchiveStatus.FAILED, 0, "没有找到可用模型")
             val provider = model.findProvider(settings.providers)
                 ?: return EpisodeArchiveResult(conversationId, EpisodeArchiveStatus.FAILED, 0, "没有找到可用服务商")
@@ -1586,7 +1629,12 @@ class ChatService(
         wechatDebounceJobs[conversationId]?.cancel()
 
         val settings = settingsStore.settingsFlow.value
-        val wechatMode = settings.getEffectiveDisplaySetting(settings.getCurrentAssistant()).wechatMode
+        // wechatMode 按目标会话归属助手判定（2026-11 取消全局当前助手；修复旧实现读全局指针的错位）
+        val conversationAssistant = resolveConversationAssistant(
+            settings,
+            getConversationFlow(conversationId).value.assistantId
+        )
+        val wechatMode = settings.getEffectiveDisplaySetting(conversationAssistant).wechatMode
 
         // 普通模式下不清除 typing 状态，避免 true→false→true 闪烁导致终止按钮短暂消失
         // 微信模式下需要清除，因为要 5 秒延迟后才重新设置（前 5 秒不显示终止按钮）
@@ -1873,16 +1921,18 @@ class ChatService(
                 updateConversation(conversationId) { old ->
                     old.copy(chatSuggestions = emptyList()).also { currentConversation = it }
                 }
-                val assistant = assistantOverride ?: settings.getAssistantById(currentConversation.assistantId)
-                ?: settings.getCurrentAssistant()
+                val assistant = assistantOverride
+                    ?: resolveConversationAssistant(settings, currentConversation.assistantId)
                 val modelId = chatModelOverrideId ?: assistant.chatModelId ?: settings.chatModelId
-                val model = settings.findModelById(modelId) ?: settings.getCurrentChatModel() ?: return@runCatching
+                val model = settings.findModelById(modelId)
+                    ?: settings.getEffectiveChatModel(assistant)
+                    ?: return@runCatching
                 var firstTokenTime: Long? = null
                 // 增量节流落库计时（新节点/工具边界立即落库，纯文本流按间隔节流）
                 var lastIncrementalSaveAt = 0L
                 if (!model.abilities.contains(ModelAbility.TOOL)) {
                     val hasExternalTools =
-                        (assistant.searchMode !is AssistantSearchMode.Off) || mcpManager.getAllAvailableTools()
+                        (assistant.searchMode !is AssistantSearchMode.Off) || mcpManager.getAllAvailableTools(assistant)
                             .isNotEmpty()
                     if (hasExternalTools) _errorFlow.emit(IllegalStateException(context.getString(R.string.tools_warning)))
                 }
@@ -2073,7 +2123,7 @@ class ChatService(
                             // MCP 工具按需加载：不逐工具注入完整 Schema，只注册两个固定函数
                             // （查询 Schema + 执行工具），工具目录（名称+有效描述）由
                             // get_mcp_tool_schema 的 systemPrompt 注入系统提示
-                            addAll(buildMcpAgentTools(mcpManager))
+                            addAll(buildMcpAgentTools(mcpManager, assistant))
 
                             // 通用后台任务工具（常驻注册，Schema 极小）：主动查询是回调机制的兜底能力
                             addAll(buildBackgroundTaskTools(backgroundTaskManager, assistant.id, currentConversation.id))
@@ -2543,8 +2593,7 @@ class ChatService(
                         .takeIf { it.id == conversationId } ?: currentConversation
                     currentConversation = latestConvSnapshot
                     val latestAssistant = assistantOverride
-                        ?: latestSettings.getAssistantById(currentConversation.assistantId)
-                        ?: latestSettings.getCurrentAssistant()
+                        ?: resolveConversationAssistant(latestSettings, currentConversation.assistantId)
                     val wechatModeNow = latestSettings.getEffectiveDisplaySetting(latestAssistant).wechatMode
 
                     // 微信模式：usage / 上下文来源迁移（若 generateText 的 onCompletion 已在
@@ -3109,7 +3158,7 @@ class ChatService(
     private suspend fun checkAndAutoSummarize(id: Uuid, conv: Conversation, settings: Settings) {
         // 临时会话禁止进入自动总结（执行层守卫：除调用入口外，真正执行处再次校验）
         if (temporarySessions.isTemporary(id)) return
-        val assistant = settings.getAssistantById(conv.assistantId) ?: settings.getCurrentAssistant()
+        val assistant = resolveConversationAssistant(settings, conv.assistantId)
         if (!assistant.enableMemory || !assistant.enableDetailMemory) return
         // 熔断检查：连续失败次数达到阈值后，停止自动触发，避免无限重试循环。
         // 用户手动调用 summarizeAndRefresh 成功后会自动重置计数（在 try 块末尾）。
@@ -3181,7 +3230,7 @@ class ChatService(
             while (true) {
                 val settings = settingsStore.settingsFlow.first()
                 val conv = conversationRepo.getConversationById(id) ?: break
-                val assistant = settings.getAssistantById(conv.assistantId) ?: settings.getCurrentAssistant()
+                val assistant = resolveConversationAssistant(settings, conv.assistantId)
                 // 【问题1 修复】使用「时间戳 + 消息 ID」复合游标分页，避免同毫秒 created_at 组边界遗漏
                 // 【版本污染修复】DAO 层 JOIN 节点表按 order_index = select_index 只取当前选中版本
                 // 【归档范围修复】excludeLatestMessage=true 时传入 upperTime/upperId 排除最后一条
@@ -3199,8 +3248,7 @@ class ChatService(
                 val lastMsgId = lastMsg.id
                 val modelId = assistant.summarizerModelId ?: settings.summarizerModelId
                 val model = settings.findModelById(modelId)
-                    ?: assistant.chatModelId?.let { settings.findModelById(it) }
-                    ?: settings.getCurrentChatModel()
+                    ?: settings.getEffectiveChatModel(assistant)
                     ?: return@withContext ContextRefreshResult(false, errorMessage = "没有找到可用模型")
                 val provider = model.findProvider(settings.providers) ?: return@withContext ContextRefreshResult(false)
                 val handler = providerManager.getProviderByType(provider)
@@ -3637,7 +3685,7 @@ class ChatService(
     fun createTemporarySession(assistantId: Uuid): Uuid {
         val sessionId = Uuid.random()
         val settings = settingsStore.settingsFlow.value
-        val assistant = settings.getAssistantById(assistantId) ?: settings.getCurrentAssistant()
+        val assistant = resolveConversationAssistant(settings, assistantId)
         destroyedTemporaryIds.remove(sessionId)
         temporarySessions.create(sessionId, assistant.id)
         // 预置消息仅作展示（与正式新会话一致），不入库
@@ -3714,7 +3762,7 @@ class ChatService(
         runCatching {
             val responseAnchorId = conversation.currentMessages.lastOrNull()?.id ?: return
             val settings = settingsStore.settingsFlow.first()
-            val assistant = settings.getAssistantById(conversation.assistantId) ?: settings.getCurrentAssistant()
+            val assistant = resolveConversationAssistant(settings, conversation.assistantId)
             // Uuid.NIL 作为 sentinel：该智能体明确禁用聊天建议，不回退全局
             val modelId: Uuid = when {
                 assistant.suggestionModelId == Uuid.NIL -> return
@@ -3782,7 +3830,7 @@ class ChatService(
         val settings = settingsStore.settingsFlow.value
         // AI 回复通知开关（SET）：关闭则不再推送
         if (!settings.notificationAiReplyEnabled) return
-        val assistant = settings.getAssistantById(conversation.assistantId) ?: settings.getCurrentAssistant()
+        val assistant = resolveConversationAssistant(settings, conversation.assistantId)
         val lastMsg = conversation.currentMessages.lastOrNull()
         // skipContext=true 的消息是隐形对话（日记评论、agent_task 等），不推送系统通知避免泄露内容
         if (lastMsg == null || lastMsg.skipContext) return

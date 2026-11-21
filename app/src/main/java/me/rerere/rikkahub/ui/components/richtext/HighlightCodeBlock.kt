@@ -127,7 +127,8 @@ fun HighlightCodeBlock(
     val navController = LocalNavController.current
     val context = LocalContext.current
     val settings = LocalSettings.current
-    val effectiveDisplay = settings.getEffectiveDisplaySetting()
+    // 助手级 UI 覆盖按会话归属助手解析（LocalAssistant 由聊天渲染入口提供）
+    val effectiveDisplay = settings.getEffectiveDisplaySetting(me.rerere.rikkahub.ui.context.LocalAssistant.current)
 
     // Get code font from settings
     val codeFontFamily = me.rerere.rikkahub.ui.theme.rememberFontFamilyFromConfig(effectiveDisplay.fontSettings.codeFont)

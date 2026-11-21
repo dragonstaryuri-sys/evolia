@@ -119,8 +119,7 @@ import me.rerere.rikkahub.data.ai.mcp.McpManager
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.findModelById
 import me.rerere.rikkahub.data.datastore.findProvider
-import me.rerere.rikkahub.data.datastore.getCurrentAssistant
-import me.rerere.rikkahub.data.datastore.getCurrentChatModel
+import me.rerere.rikkahub.data.datastore.getEffectiveChatModel
 import me.rerere.rikkahub.data.datastore.getEffectiveDisplaySetting
 import me.rerere.rikkahub.core.data.model.Assistant
 import me.rerere.rikkahub.core.data.model.Conversation
@@ -162,6 +161,8 @@ fun MinimalChatInput(
     state: ChatInputState,
     conversation: Conversation,
     settings: Settings,
+    /** 当前会话归属助手（2026-11 取消全局当前助手：助手配置读写均以此为准） */
+    assistant: Assistant,
     isAiTyping: Boolean = false,
     mcpManager: McpManager,
     enableSearch: Boolean,
@@ -196,7 +197,6 @@ fun MinimalChatInput(
 ) {
     val context = LocalContext.current
     val toaster = LocalToaster.current
-    val assistant = settings.getCurrentAssistant()
     val haptics = rememberPremiumHaptics(enabled = settings.displaySetting.enableUIHaptics)
     val keyboardController = LocalSoftwareKeyboardController.current
     val localSettings = LocalSettings.current
@@ -1154,7 +1154,7 @@ private fun MinimalPickerContent(
 
     // Search picker sheet (same as floating toolbar) - direct content, no intermediate button
     if (showSearchPicker) {
-        val chatModel = settings.getCurrentChatModel()
+        val chatModel = settings.getEffectiveChatModel(assistant)
 
         ModalBottomSheet(
             onDismissRequest = { showSearchPicker = false },

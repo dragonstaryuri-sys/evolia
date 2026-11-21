@@ -100,7 +100,6 @@ class SettingsStore(
         val DIARY_MODEL = stringPreferencesKey("diary_model")
         val DIARY_PROMPT = stringPreferencesKey("diary_prompt")
         val PROVIDERS = stringPreferencesKey("providers")
-        val SELECT_ASSISTANT = stringPreferencesKey("select_assistant")
         val ASSISTANTS = stringPreferencesKey("assistants")
         val ASSISTANT_TAGS = stringPreferencesKey("assistant_tags")
         val PROVIDER_TAGS = stringPreferencesKey("provider_tags")
@@ -181,8 +180,6 @@ class SettingsStore(
                 memoryModelId = preferences[MEMORY_MODEL].toUuidOrNull() ?: Uuid.NIL,
                 diaryModelId = preferences[DIARY_MODEL].toUuidOrNull() ?: Uuid.NIL,
                 diaryPrompt = preferences[DIARY_PROMPT] ?: DEFAULT_DIARY_PROMPT,
-                assistantId = preferences[SELECT_ASSISTANT].toUuidOrNull()
-                    ?: DEFAULT_ASSISTANT_ID,
                 assistantTags = preferences[ASSISTANT_TAGS]?.let {
                     JsonInstant.decodeFromString(it)
                 } ?: emptyList(),
@@ -271,32 +268,8 @@ class SettingsStore(
             }.toMutableList()
             var assistants = it.assistants.ifEmpty { DEFAULT_ASSISTANTS }.toMutableList()
 
-            val mainCount = assistants.count { a -> a.isMain }
-            if (assistants.isNotEmpty() && mainCount != 1) {
-                val currentSelectedId = it.assistantId
-                var masterAlreadyEnforced = false
-
-                assistants = assistants.map { a ->
-                    val shouldBeMain = if (!masterAlreadyEnforced) {
-                        if (mainCount > 1) {
-                            a.isMain
-                        } else {
-                            a.id == currentSelectedId || currentSelectedId == Uuid.NIL
-                        }
-                    } else false
-
-                    if (shouldBeMain) {
-                        masterAlreadyEnforced = true
-                        a.copy(isMain = true)
-                    } else {
-                        a.copy(isMain = false)
-                    }
-                }.toMutableList()
-
-                if (!masterAlreadyEnforced && assistants.isNotEmpty()) {
-                    assistants[0] = assistants[0].copy(isMain = true)
-                }
-            }
+            // 主智能体选举：不依赖任何全局指针，纯函数保证有且仅有一个 isMain
+            assistants = electMainAssistant(assistants).toMutableList()
 
             val ttsProviders = it.ttsProviders.ifEmpty { DEFAULT_TTS_PROVIDERS }.toMutableList()
             DEFAULT_TTS_PROVIDERS.forEach { defaultTTSProvider ->
@@ -330,7 +303,7 @@ class SettingsStore(
             val firstEmbeddingModel = allModels.firstOrNull { it.type == ModelType.EMBEDDING }?.id
 
             // 【构建阶段不抛异常】返回 Uuid.NIL 表示"没有可用的该类型模型"
-            // 真实的异常在具体功能使用时（如 getCurrentChatModel 返回 null）抛出，避免 App 刚安装 DataStore 空时 settingsFlow 直接炸掉导致白屏
+            // 真实的异常在具体功能使用时（如 getEffectiveChatModel 返回 null）抛出，避免 App 刚安装 DataStore 空时 settingsFlow 直接炸掉导致白屏
             fun resolveModelId(configured: Uuid, fallbackType: ModelType): Uuid {
                 return if (configured != Uuid.NIL && allModels.any { it.id == configured }) configured
                 else allModels.firstOrNull { it.type == fallbackType }?.id ?: Uuid.NIL
@@ -486,13 +459,7 @@ class SettingsStore(
 
     private suspend fun persistLocked(settings: Settings) {
         if (settings.init) return
-        val settingsToSave =
-            if (settings.assistantId != settingsFlow.value.assistantId && !settingsFlow.value.init && settings.assistants.any { it.id == settings.assistantId }) {
-                settings.copy(recentlyUsedAssistants = buildList {
-                    add(settings.assistantId)
-                    settings.recentlyUsedAssistants.filter { it != settings.assistantId }.take(2).forEach { add(it) }
-                })
-            } else settings
+        val settingsToSave = settings
         secretKeyManager.handleExplicitSecretDeletions(settingsFlow.value, settingsToSave)
         val migratedSettings = secretKeyManager.migrateSecretsFromSettings(settingsToSave)
         settingsFlow.value = secretKeyManager.populateSecretsForExport(migratedSettings)
@@ -521,7 +488,6 @@ class SettingsStore(
             preferences[DIARY_PROMPT] = settingsToSave.diaryPrompt
             preferences[PROVIDERS] = JsonInstant.encodeToString(migratedSettings.providers)
             preferences[ASSISTANTS] = JsonInstant.encodeToString(settingsToSave.assistants)
-            preferences[SELECT_ASSISTANT] = settingsToSave.assistantId.toString()
             preferences[ASSISTANT_TAGS] = JsonInstant.encodeToString(settingsToSave.assistantTags)
             preferences[PROVIDER_TAGS] = JsonInstant.encodeToString(settingsToSave.providerTags)
             preferences[RECENTLY_USED_ASSISTANTS] = JsonInstant.encodeToString(settingsToSave.recentlyUsedAssistants)
@@ -558,30 +524,6 @@ class SettingsStore(
             preferences[CALL_RINGTONE_CUSTOM_PATH] = settingsToSave.callRingtoneCustomPath
             preferences[PRINT_CONFIG] = JsonInstant.encodeToString(settingsToSave.printerConfig)
             preferences[RADIO_PLAYLIST] = JsonInstant.encodeToString(settingsToSave.radioPlaylist)
-        }
-    }
-
-    suspend fun updateAssistant(assistantId: Uuid) {
-        // 外层快照仅用于选择分支，实际写回走原子事务（禁止锁外改 settingsFlow.value：
-        // 与 persistLocked 的整对象回填并发时会互相覆盖，当前助手切换随机回退）
-        val current = settingsFlow.value
-        val shouldUpdateFlow = !current.init && current.assistants.any { it.id == assistantId }
-        if (shouldUpdateFlow) {
-            update { settings ->
-                if (!settings.init && settings.assistants.any { it.id == assistantId }) {
-                    settings.copy(
-                        assistantId = assistantId,
-                        recentlyUsedAssistants = buildList {
-                            add(assistantId)
-                            settings.recentlyUsedAssistants.filter { it != assistantId }.take(2).forEach { add(it) }
-                        }
-                    )
-                } else {
-                    settings
-                }
-            }
-        } else {
-            dataStore.edit { it[SELECT_ASSISTANT] = assistantId.toString() }
         }
     }
 
@@ -636,7 +578,6 @@ data class Settings(
     val memoryModelPrompt: String = "",
     val diaryModelId: Uuid = Uuid.NIL,
     val diaryPrompt: String = DEFAULT_DIARY_PROMPT,
-    val assistantId: Uuid = DEFAULT_ASSISTANT_ID,
     val providers: List<ProviderSetting> = emptyList(),
     val assistants: List<Assistant> = emptyList(),
     val assistantTags: List<Tag> = emptyList(),
@@ -837,36 +778,67 @@ fun List<ProviderSetting>.findModelById(uuid: Uuid): Model? {
     forEach { s -> s.models.forEach { if (it.id == uuid) return it } }; return null
 }
 
-fun Settings.getCurrentChatModel(): Model? = findModelById(this.getCurrentAssistant().chatModelId ?: this.chatModelId)
-fun Settings.getCurrentAssistant(): Assistant =
-    assistants.find { it.id == assistantId } ?: assistants.find { it.isMain } ?: assistants.firstOrNull()
-    ?: DEFAULT_ASSISTANTS.first()
+/**
+ * 给定助手的有效聊天模型：助手专属模型优先，未配置时回退全局模型。
+ * （取消全局当前助手后，取代原 getCurrentChatModel 的模型解析链。）
+ */
+fun Settings.getEffectiveChatModel(assistant: Assistant?): Model? =
+    findModelById(assistant?.chatModelId ?: this.chatModelId)
 
 /**
- * 主智能体（isMain）：全局动态颜色只读取它的聊天背景图。
- * 注意与 [getCurrentAssistant] 区分——后者是当前聊天选中的智能体。
+ * 主智能体（isMain）：全局动态颜色只读取它的聊天背景图；
+ * 也是新会话的默认智能体与各链路身份缺失时的唯一兜底（2026-11 取消全局当前助手）。
  */
 fun Settings.getMainAssistant(): Assistant? = assistants.find { it.isMain }
 
 fun Settings.getAssistantById(id: Uuid): Assistant? = assistants.find { it.id == id }
-fun Settings.getEffectiveDisplaySetting(assistant: Assistant? = null): DisplaySetting {
-    val ui = (assistant ?: getCurrentAssistant()).uiSettings
+
+/**
+ * 会话身份缺失时的唯一兜底链：按 id 查找 → 回退主智能体。
+ * 仍为 null（assistants 整体为空）时调用方需再兜底 DEFAULT_ASSISTANTS 并记日志。
+ * 禁止以任何「全局当前助手」状态参与兜底。
+ */
+fun Settings.getAssistantByIdOrMain(id: Uuid): Assistant? =
+    getAssistantById(id) ?: getMainAssistant()
+
+fun Settings.getEffectiveDisplaySetting(assistant: Assistant?): DisplaySetting {
+    val ui = assistant?.uiSettings
     return displaySetting.copy(
-        chatInputStyle = ui.chatInputStyle?.let { runCatching { ChatInputStyle.valueOf(it) }.getOrNull() }
+        chatInputStyle = ui?.chatInputStyle?.let { runCatching { ChatInputStyle.valueOf(it) }.getOrNull() }
             ?: displaySetting.chatInputStyle,
-        showUserAvatar = ui.showUserAvatar ?: displaySetting.showUserAvatar,
-        showModelIcon = ui.showAssistantAvatar ?: displaySetting.showModelIcon,
-        showAssistantBubbles = ui.showAssistantBubbles ?: displaySetting.showAssistantBubbles,
-        showTokenUsage = ui.showTokenUsage ?: displaySetting.showTokenUsage,
-        autoCloseThinking = ui.autoCloseThinking ?: displaySetting.autoCloseThinking,
-        showMessageJumper = ui.showMessageJumper ?: displaySetting.showMessageJumper,
-        messageJumperOnLeft = ui.messageJumperOnLeft ?: displaySetting.messageJumperOnLeft,
-        fontSizeRatio = ui.fontSizeRatio ?: displaySetting.fontSizeRatio,
-        codeBlockAutoWrap = ui.codeBlockAutoWrap ?: displaySetting.codeBlockAutoWrap,
-        codeBlockAutoCollapse = ui.codeBlockAutoCollapse ?: displaySetting.codeBlockAutoCollapse,
-        showContextStacks = ui.showContextStacks ?: displaySetting.showContextStacks,
-        wechatMode = ui.wechatMode ?: displaySetting.wechatMode,
+        showUserAvatar = ui?.showUserAvatar ?: displaySetting.showUserAvatar,
+        showModelIcon = ui?.showAssistantAvatar ?: displaySetting.showModelIcon,
+        showAssistantBubbles = ui?.showAssistantBubbles ?: displaySetting.showAssistantBubbles,
+        showTokenUsage = ui?.showTokenUsage ?: displaySetting.showTokenUsage,
+        autoCloseThinking = ui?.autoCloseThinking ?: displaySetting.autoCloseThinking,
+        showMessageJumper = ui?.showMessageJumper ?: displaySetting.showMessageJumper,
+        messageJumperOnLeft = ui?.messageJumperOnLeft ?: displaySetting.messageJumperOnLeft,
+        fontSizeRatio = ui?.fontSizeRatio ?: displaySetting.fontSizeRatio,
+        codeBlockAutoWrap = ui?.codeBlockAutoWrap ?: displaySetting.codeBlockAutoWrap,
+        codeBlockAutoCollapse = ui?.codeBlockAutoCollapse ?: displaySetting.codeBlockAutoCollapse,
+        showContextStacks = ui?.showContextStacks ?: displaySetting.showContextStacks,
+        wechatMode = ui?.wechatMode ?: displaySetting.wechatMode,
     )
+}
+
+/**
+ * 主智能体选举（纯函数，可单测）：保证 assistants 中有且仅有一个 isMain。
+ * - 恰好一个：原样返回。
+ * - 多个：保留列表顺序第一个 isMain，其余清除。
+ * - 零个：列表首位设为主智能体（2026-11 取消全局当前助手后，不再有「当前选中」参与选举）。
+ */
+internal fun electMainAssistant(assistants: List<Assistant>): List<Assistant> {
+    if (assistants.isEmpty()) return assistants
+    val mainCount = assistants.count { it.isMain }
+    if (mainCount == 1) return assistants
+    val firstMainIndex = assistants.indexOfFirst { it.isMain }
+    return assistants.mapIndexed { index, assistant ->
+        val shouldBeMain = when {
+            mainCount == 0 -> index == 0
+            else -> index == firstMainIndex
+        }
+        if (shouldBeMain) assistant.copy(isMain = true) else assistant.copy(isMain = false)
+    }
 }
 
 fun Settings.getSelectedTTSProvider(): TTSProviderSetting? =

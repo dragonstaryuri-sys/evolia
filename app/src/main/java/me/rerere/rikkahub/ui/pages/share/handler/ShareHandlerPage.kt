@@ -21,7 +21,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -29,7 +28,6 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
-import kotlinx.coroutines.launch
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.utils.base64UrlEncode
@@ -42,7 +40,6 @@ import org.koin.core.parameter.parametersOf
 fun ShareHandlerPage(text: String, image: String?) {
     val vm: ShareHandlerVM = koinViewModel(parameters = { parametersOf(text) })
     val settings by vm.settings.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
     val navController = LocalNavController.current
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
@@ -88,14 +85,13 @@ fun ShareHandlerPage(text: String, image: String?) {
             items(settings.assistants) { assistant ->
                 Surface(
                     onClick = {
-                        scope.launch {
-                            vm.updateAssistant(assistant.id)
-                            navigateToChatPage(
-                                navController = navController,
-                                initText = vm.shareText.base64UrlEncode(),
-                                initFiles = image?.let { listOf(it.toUri()) } ?: emptyList()
-                            )
-                        }
+                        // 会话身份经路由参数显式传递（2026-11 取消全局当前助手）
+                        navigateToChatPage(
+                            navController = navController,
+                            initText = vm.shareText.base64UrlEncode(),
+                            initFiles = image?.let { listOf(it.toUri()) } ?: emptyList(),
+                            assistantId = assistant.id
+                        )
                     },
                     tonalElevation = 4.dp,
                     shape = MaterialTheme.shapes.medium

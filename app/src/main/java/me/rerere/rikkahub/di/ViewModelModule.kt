@@ -36,12 +36,19 @@ import org.koin.dsl.module
 
 val viewModelModule = module {
     viewModel<ChatVM> { params ->
-        val id: String = params.get()
-        val targetMessageId: String? = params.getOrNull()
+        // 注意：Koin 4.1 的 params.get()/getOrNull() 无索引调用是「按类型找第一个匹配值」，
+        // null 参数会导致后取的 String 参数错拿前位的值（曾致路由 assistantId 拿到会话 id，
+        // 新会话被错误绑定到主智能体）。多参数必须用 elementAt 按索引精确取值。
+        val id: String = params.elementAt(0, String::class)
+        val targetMessageId: String? = params.elementAt(1, String::class)
+        // 路由显式指定的助手（新会话身份来源，2026-11 取消全局当前助手）：
+        // 缺失时 ChatVM 内部按主智能体兜底
+        val routeAssistantId: String? = params.elementAt(2, String::class)
 
         ChatVM(
             id = id,
             targetMessageId = targetMessageId,
+            routeAssistantId = routeAssistantId,
             context = get(),
             settingsStore = get(),
             conversationRepo = get(),

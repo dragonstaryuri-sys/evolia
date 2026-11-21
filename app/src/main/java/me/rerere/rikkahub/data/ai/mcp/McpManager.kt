@@ -25,8 +25,8 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.serializer
 import me.rerere.ai.core.InputSchema
 import me.rerere.rikkahub.AppScope
+import me.rerere.rikkahub.core.data.model.Assistant
 import me.rerere.rikkahub.data.datastore.SettingsStore
-import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import me.rerere.rikkahub.data.ai.mcp.transport.SseClientTransport
 import me.rerere.rikkahub.data.ai.mcp.transport.StreamableHttpClientTransport
 import me.rerere.rikkahub.utils.checkDifferent
@@ -90,12 +90,17 @@ class McpManager(
         return clients.entries.find { it.key.id == config.id }?.value
     }
 
-    fun getAllAvailableTools(): List<McpTool> {
+    /**
+     * 指定助手可见的 MCP 工具列表。可见性由该助手配置的 mcpServers 决定，
+     * assistant 由调用方（生成链路）传入当前会话归属助手（2026-11 取消全局当前助手）；
+     * assistant 为 null 表示无助手上下文，视为不可见。
+     */
+    fun getAllAvailableTools(assistant: Assistant?): List<McpTool> {
         val settings = settingsStore.settingsFlow.value
-        val assistant = settings.getCurrentAssistant()
+        val allowedServerIds = assistant?.mcpServers ?: emptyList()
         val mcpServers = settings.mcpServers
             .filter {
-                it.commonOptions.enable && it.id in assistant.mcpServers
+                it.commonOptions.enable && it.id in allowedServerIds
             }
             .flatMap {
                 it.commonOptions.tools.filter { tool -> tool.enable }
@@ -107,12 +112,12 @@ class McpManager(
      * 与 [getAllAvailableTools] 相同的可见性规则，但保留工具所属服务的标识信息，
      * 供 Agent 工具目录区分不同 MCP 服务中的同名工具。
      */
-    fun getAllAvailableToolsWithServer(): List<McpToolRef> {
+    fun getAllAvailableToolsWithServer(assistant: Assistant?): List<McpToolRef> {
         val settings = settingsStore.settingsFlow.value
-        val assistant = settings.getCurrentAssistant()
+        val allowedServerIds = assistant?.mcpServers ?: emptyList()
         return settings.mcpServers
             .filter {
-                it.commonOptions.enable && it.id in assistant.mcpServers
+                it.commonOptions.enable && it.id in allowedServerIds
             }
             .flatMap { serverConfig ->
                 serverConfig.commonOptions.tools
@@ -130,12 +135,13 @@ class McpManager(
     /**
      * 按 server_id + tool_name 精确查找工具，区分不同 MCP 服务中的同名工具。
      * 工具定义来自 DataStore 缓存（sync 时写入），服务短暂离线仍可查询 Schema。
+     * 可见性按调用方传入的会话助手判定，assistant 为 null 视为不可见。
      */
-    fun findTool(serverId: Uuid, toolName: String): McpToolRef? {
+    fun findTool(serverId: Uuid, toolName: String, assistant: Assistant?): McpToolRef? {
         val settings = settingsStore.settingsFlow.value
-        val assistant = settings.getCurrentAssistant()
+        val allowedServerIds = assistant?.mcpServers ?: emptyList()
         val serverConfig = settings.mcpServers.firstOrNull {
-            it.commonOptions.enable && it.id == serverId && it.id in assistant.mcpServers
+            it.commonOptions.enable && it.id == serverId && it.id in allowedServerIds
         } ?: return null
         val tool = serverConfig.commonOptions.tools.firstOrNull {
             it.name == toolName && it.enable
@@ -152,8 +158,8 @@ class McpManager(
      * 返回结构化结果：执行层错误（找不到服务/工具、连接失败）返回带 error 字段的对象；
      * 工具自身的执行错误通过 MCP 协议的 isError 标记后原样透传给 Agent 自行纠正。
      */
-    suspend fun callTool(serverId: Uuid, toolName: String, args: JsonObject): JsonElement {
-        val ref = findTool(serverId, toolName)
+    suspend fun callTool(serverId: Uuid, toolName: String, args: JsonObject, assistant: Assistant?): JsonElement {
+        val ref = findTool(serverId, toolName, assistant)
             ?: return buildJsonObject {
                 put("error", JsonPrimitive("MCP tool not found or not enabled for the current assistant: server_id=$serverId, tool_name=$toolName"))
             }

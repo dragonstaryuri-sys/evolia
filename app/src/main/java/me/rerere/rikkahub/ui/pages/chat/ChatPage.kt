@@ -50,7 +50,7 @@ import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.datastore.Settings
-import me.rerere.rikkahub.data.datastore.getCurrentAssistant
+import me.rerere.rikkahub.core.data.model.Assistant
 import me.rerere.rikkahub.core.data.model.Conversation
 import me.rerere.rikkahub.core.data.repository.ConversationRepository
 import me.rerere.rikkahub.data.datastore.ChatInputStyle
@@ -58,6 +58,7 @@ import me.rerere.rikkahub.ui.components.ai.ChatInput
 import me.rerere.rikkahub.ui.components.ai.MinimalChatInput
 import me.rerere.rikkahub.common.ui.components.FullscreenLoadingOverlay
 import me.rerere.rikkahub.data.datastore.isMuteTime
+import me.rerere.rikkahub.ui.context.LocalAssistant
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalTTSState
 import me.rerere.rikkahub.ui.context.LocalToaster
@@ -92,11 +93,12 @@ fun ChatPage(
     text: String?,
     files: List<Uri>,
     searchQuery: String? = null,
-    targetMessageId: String? = null
+    targetMessageId: String? = null,
+    assistantId: String? = null
 ) {
     val vm: ChatVM = koinViewModel(
         parameters = {
-            parametersOf(id.toString(), targetMessageId)
+            parametersOf(id.toString(), targetMessageId, assistantId)
         }
     )
     val navController = LocalNavController.current
@@ -137,7 +139,12 @@ fun ChatPage(
                     if (navController.previousBackStackEntry != null) {
                         navController.popBackStack()
                     } else {
-                        navigateToChatPage(navController, Uuid.random())
+                        // 会话被删后兜底新建：沿用当前会话助手（会话级身份，不写全局指针）
+                        navigateToChatPage(
+                            navController,
+                            Uuid.random(),
+                            assistantId = vm.assistant.value.id
+                        )
                     }
                 }
             }
@@ -668,7 +675,8 @@ private fun ChatPageContent(
     var pendingRegenerateRequirement by remember { mutableStateOf<String?>(null) }
     var pendingDeleteCallRecord by remember { mutableStateOf<me.rerere.rikkahub.core.data.db.entity.CallRecordEntity?>(null) }
 
-    val currentAssistant = setting.getCurrentAssistant()
+    // 当前会话归属助手（会话级身份唯一来源，2026-11 取消全局当前助手）
+    val currentAssistant by vm.assistant.collectAsStateWithLifecycle()
     val topMessagePadding = 72.dp
 
     val isSyncingContext by vm.isSyncingContext.collectAsStateWithLifecycle()
@@ -696,16 +704,19 @@ private fun ChatPageContent(
         }
     }
 
+    // 会话归属助手提供给消息组件（助手级 UI 覆盖解析），2026-11 取消全局当前助手
+    CompositionLocalProvider(LocalAssistant provides currentAssistant) {
     AssistantChatTheme(assistant = currentAssistant) {
         Surface(
             color = MaterialTheme.colorScheme.background,
             modifier = Modifier.fillMaxSize()
         ) {
-            AssistantBackground(setting = setting)
+            AssistantBackground(assistant = currentAssistant)
             Scaffold(
                 topBar = {
                     TopBar(
                         settings = setting,
+                        assistant = currentAssistant,
                         conversationId = conversation.id,
                         hasUserMessages = remember(conversation.messageNodes) {
                             conversation.messageNodes.any { it.role == MessageRole.USER }
@@ -1002,6 +1013,7 @@ private fun ChatPageContent(
                                     state = inputState,
                                     settings = setting,
                                     conversation = conversation,
+                                    assistant = currentAssistant,
                                     mcpManager = vm.mcpManager,
                                     isAiTyping = isAiTyping,
                                     chatSuggestions = conversation.chatSuggestions,
@@ -1066,7 +1078,7 @@ private fun ChatPageContent(
                                     },
                                     onUpdateChatModel = {
                                         vm.setChatModel(
-                                            assistant = setting.getCurrentAssistant(),
+                                            assistant = currentAssistant,
                                             model = it
                                         )
                                     },
@@ -1111,6 +1123,7 @@ private fun ChatPageContent(
                                     state = inputState,
                                     settings = setting,
                                     conversation = conversation,
+                                    assistant = currentAssistant,
                                     mcpManager = vm.mcpManager,
                                     isAiTyping = isAiTyping,
                                     chatSuggestions = conversation.chatSuggestions,
@@ -1169,7 +1182,7 @@ private fun ChatPageContent(
                                     },
                                     onUpdateChatModel = {
                                         vm.setChatModel(
-                                            assistant = setting.getCurrentAssistant(),
+                                            assistant = currentAssistant,
                                             model = it
                                         )
                                     },
@@ -1249,6 +1262,7 @@ private fun ChatPageContent(
             }
         }
     }
+    } // CompositionLocalProvider(LocalAssistant)
 }
 
 private data class TopBarActionState(
@@ -1262,6 +1276,8 @@ private data class TopBarActionState(
 @Composable
 private fun TopBar(
     settings: Settings,
+    /** 当前会话归属助手（会话级身份，2026-11 取消全局当前助手） */
+    assistant: Assistant,
     conversationId: Uuid,
     hasUserMessages: Boolean,
     bigScreen: Boolean,
@@ -1279,8 +1295,7 @@ private fun TopBar(
     val topContainerBorder = BorderStroke(1.dp, MaterialTheme.colorScheme.background)
     val buttonShape = AppShapes.ButtonPill
     val topPillSize = 48.dp
-    var showAssistantPicker by remember { mutableStateOf(false) }
-    val currentAssistant = settings.getCurrentAssistant()
+    val currentAssistant = assistant
     val isEmpty = !hasUserMessages
     var animateTopPillIn by remember { mutableStateOf(false) }
     // 右上「更多」展开态：搜索 + 临时会话按钮的展开/收起（收起时保持左右各 2 的对称布局）
@@ -1486,13 +1501,6 @@ private fun TopBar(
                                         ) {
                                             Icon(Icons.Rounded.HistoryToggleOff, "Temporary Chat")
                                         }
-                                        Box(modifier = Modifier.size(topPillSize), contentAlignment = Alignment.Center) {
-                                            me.rerere.rikkahub.ui.components.ui.UIAvatar(
-                                                name = currentAssistant.name.ifBlank { "Character" },
-                                                value = currentAssistant.avatar,
-                                                modifier = Modifier.size(30.dp),
-                                                onClick = { showAssistantPicker = true })
-                                        }
                                     }
 
                                     else -> {
@@ -1557,17 +1565,4 @@ private fun TopBar(
             }
         }
     }
-
-    if (showAssistantPicker) {
-        val assistantState = me.rerere.rikkahub.ui.hooks.rememberAssistantState(settings, onUpdateSettings)
-        me.rerere.rikkahub.ui.components.ai.AssistantPickerSheet(
-            settings = settings,
-            currentAssistant = currentAssistant,
-            onAssistantSelected = { selectedAssistant ->
-                assistantState.setSelectAssistant(selectedAssistant)
-            },
-            onDismiss = { showAssistantPicker = false }
-        )
-    }
-
 }

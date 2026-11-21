@@ -135,8 +135,7 @@ import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.ai.mcp.McpManager
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.findProvider
-import me.rerere.rikkahub.data.datastore.getCurrentAssistant
-import me.rerere.rikkahub.data.datastore.getCurrentChatModel
+import me.rerere.rikkahub.data.datastore.getEffectiveChatModel
 import me.rerere.rikkahub.core.data.model.Assistant
 import me.rerere.rikkahub.core.data.model.Conversation
 import me.rerere.rikkahub.ui.components.ui.KeepScreenOn
@@ -183,6 +182,8 @@ fun ChatInput(
     state: ChatInputState,
     conversation: Conversation,
     settings: Settings,
+    /** 当前会话归属助手（2026-11 取消全局当前助手：助手配置读写均以此为准） */
+    assistant: Assistant,
     mcpManager: McpManager,
     enableSearch: Boolean,
     onToggleSearch: (Boolean) -> Unit,
@@ -222,7 +223,6 @@ fun ChatInput(
 ) {
     val context = LocalContext.current
     val toaster = LocalToaster.current
-    val assistant = settings.getCurrentAssistant()
     val haptics = rememberPremiumHaptics(enabled = settings.displaySetting.enableUIHaptics)
     val scope = rememberCoroutineScope()
 
@@ -488,7 +488,7 @@ fun ChatInput(
                                 // Search
                                 val enableSearchMsg = stringResource(R.string.web_search_enabled)
                                 val disableSearchMsg = stringResource(R.string.web_search_disabled)
-                                val chatModel = settings.getCurrentChatModel()
+                                val chatModel = settings.getEffectiveChatModel(assistant)
 
                                 SearchPickerButton(
                                     enableSearch = enableSearch,
@@ -745,7 +745,6 @@ private fun TextInputRow(
     onFocusChange: (Boolean) -> Unit,
     trailingIcon: @Composable (() -> Unit)? = null
 ) {
-    val assistant = LocalSettings.current.getCurrentAssistant()
     val scope = rememberCoroutineScope()
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -1357,7 +1356,7 @@ internal fun FilesPicker(
 ) {
     val toaster = LocalToaster.current
     val amoledMode by rememberAmoledDarkMode()
-    val provider = settings.getCurrentChatModel()?.findProvider(providers = settings.providers)
+    val provider = settings.getEffectiveChatModel(assistant)?.findProvider(providers = settings.providers)
 
     val isDarkMode = LocalDarkMode.current
     val isKeyboardVisible = WindowInsets.isImeVisible
@@ -1533,7 +1532,7 @@ internal fun FilesPicker(
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 // Reasoning picker
-                val chatModel = settings.getCurrentChatModel()
+                val chatModel = settings.getEffectiveChatModel(assistant)
                 val reasoningTokens = assistant.thinkingBudget ?: -1
                 val reasoningLevel = ReasoningLevel.fromBudgetTokens(reasoningTokens)
                 val reasoningActive = reasoningLevel.isEnabled

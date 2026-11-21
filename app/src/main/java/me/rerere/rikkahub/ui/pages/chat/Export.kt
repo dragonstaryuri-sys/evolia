@@ -102,6 +102,7 @@ import me.rerere.rikkahub.ui.components.richtext.MarkdownBlock
 import me.rerere.rikkahub.ui.components.ui.AutoAIIcon
 import me.rerere.rikkahub.ui.components.ui.BitmapComposer
 import me.rerere.rikkahub.ui.context.LocalNavController
+import me.rerere.rikkahub.ui.context.LocalAssistant
 import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.theme.RikkahubTheme
@@ -357,7 +358,11 @@ private suspend fun exportToImage(
         width = 540.dp,
         screenDensity = density,
         content = {
-            CompositionLocalProvider(LocalSettings provides settings) {
+            CompositionLocalProvider(
+                LocalSettings provides settings,
+                // 导出图按会话归属助手解析助手级 UI 覆盖（2026-11 取消全局当前助手）
+                LocalAssistant provides assistant
+            ) {
                 ExportedChatImage(
                     conversation = conversation,
                     messages = messages,

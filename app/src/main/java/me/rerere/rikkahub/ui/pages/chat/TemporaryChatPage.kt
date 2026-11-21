@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -68,6 +69,7 @@ import me.rerere.rikkahub.ui.components.ai.MinimalChatInput
 import me.rerere.rikkahub.ui.components.chat.groupIntoTurns
 import me.rerere.rikkahub.ui.components.ui.ToastType
 import me.rerere.rikkahub.ui.components.ui.UIAvatar
+import me.rerere.rikkahub.ui.context.LocalAssistant
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.context.LocalTTSState
@@ -266,12 +268,12 @@ fun TemporaryChatPage(assistantId: Uuid) {
         return
     }
 
-    // 临时会话内 ChatInput/ChatList 必须以进入时固定的助手为当前角色：
-    // 覆盖 settings.assistantId 指针，并把会话内覆盖的助手配置拼接进助手列表
-    // （世界书/推理/UI模式/搜索的会话内修改实时反映到 UI，但不写回正式配置）
+    // 临时会话内 ChatList 以进入时固定的助手解析气泡头像/通话卡片：
+    // 把会话内覆盖的助手配置拼接进助手列表（世界书/推理/UI模式/搜索的会话内
+    // 修改实时反映到 UI，但不写回正式配置）。2026-11 取消全局当前助手后
+    // 输入组件改为显式 assistant 参数，不再需要覆盖 settings.assistantId 指针。
     val settingsForInput = remember(setting, assistantForTheme) {
         setting.copy(
-            assistantId = assistantForTheme.id,
             assistants = setting.assistants.map {
                 if (it.id == assistantForTheme.id) assistantForTheme else it
             }
@@ -292,6 +294,8 @@ fun TemporaryChatPage(assistantId: Uuid) {
         if (mode is AssistantSearchMode.Provider) lastSearchProviderIndex = mode.index
     }
 
+    // 会话归属助手提供给消息组件（助手级 UI 覆盖解析），2026-11 取消全局当前助手
+    CompositionLocalProvider(LocalAssistant provides assistantForTheme) {
     AssistantChatTheme(assistant = assistantForTheme) {
         Surface(
             color = MaterialTheme.colorScheme.background,
@@ -461,6 +465,7 @@ fun TemporaryChatPage(assistantId: Uuid) {
                                     modifier = Modifier.fillMaxWidth(),
                                     state = inputState,
                                     settings = settingsForInput,
+                                    assistant = assistantForTheme,
                                     conversation = conversation,
                                     mcpManager = vm.mcpManager,
                                     isAiTyping = isAiTyping,
@@ -518,6 +523,7 @@ fun TemporaryChatPage(assistantId: Uuid) {
                                     modifier = Modifier.fillMaxWidth(),
                                     state = inputState,
                                     settings = settingsForInput,
+                                    assistant = assistantForTheme,
                                     conversation = conversation,
                                     mcpManager = vm.mcpManager,
                                     isAiTyping = isAiTyping,
@@ -647,4 +653,5 @@ fun TemporaryChatPage(assistantId: Uuid) {
             }
         }
     }
+    } // CompositionLocalProvider(LocalAssistant)
 }
