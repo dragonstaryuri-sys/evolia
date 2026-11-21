@@ -19,8 +19,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -74,7 +72,6 @@ fun SettingMiniAppsPage(
     val scope = rememberCoroutineScope()
     val toaster = LocalToaster.current
     val context = LocalContext.current
-    val snackbarHostState = remember { SnackbarHostState() }
 
     val extensions by registry.installedExtensions.collectAsState()
 
@@ -102,7 +99,7 @@ fun SettingMiniAppsPage(
                 simplifyPreviewText = simplified
             }.onFailure { e ->
                 simplifyingToolId = null
-                snackbarHostState.showSnackbar("简化失败：${e.message}")
+                toaster.show("简化失败：${e.message}", type = ToastType.Error)
             }
         }
     }
@@ -115,7 +112,6 @@ fun SettingMiniAppsPage(
                 navigationIcon = { BackButton() },
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         if (extensions.isEmpty()) {
             Column(

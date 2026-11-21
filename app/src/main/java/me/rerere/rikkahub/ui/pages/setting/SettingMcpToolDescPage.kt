@@ -25,6 +25,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.ui.platform.LocalContext
 import me.rerere.rikkahub.common.ui.components.InlineSpinner
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -57,6 +58,8 @@ import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.nav.OneUITopAppBar
 import me.rerere.rikkahub.ui.components.ui.Tag
 import me.rerere.rikkahub.ui.components.ui.TagType
+import me.rerere.rikkahub.ui.components.ui.ToastType
+import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.theme.AppShapes
 import org.koin.androidx.compose.koinViewModel
 
@@ -64,7 +67,8 @@ import org.koin.androidx.compose.koinViewModel
 fun SettingMcpToolDescPage(vm: McpToolDescVM = koinViewModel()) {
     val uiState by vm.uiState.collectAsStateWithLifecycle()
     val errorEvent by vm.errorEvent.collectAsStateWithLifecycle()
-    val snackbarHostState = remember { SnackbarHostState() }
+    val toaster = LocalToaster.current
+    val context = LocalContext.current
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     // 重置确认弹窗目标（工具 key）
@@ -72,7 +76,7 @@ fun SettingMcpToolDescPage(vm: McpToolDescVM = koinViewModel()) {
 
     LaunchedEffect(errorEvent) {
         errorEvent?.let {
-            snackbarHostState.showSnackbar(it)
+            toaster.show(it, type = ToastType.Error)
             vm.consumeError()
         }
     }
@@ -107,7 +111,6 @@ fun SettingMcpToolDescPage(vm: McpToolDescVM = koinViewModel()) {
                 }
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
         // imePadding：edge-to-edge 下 adjustResize 不生效，需显式消费 IME insets，
         // 键盘弹出时收缩内容区，避免列表底部输入框被键盘遮挡
         modifier = Modifier

@@ -95,6 +95,11 @@ data class Toast(
 /**
  * State holder for the app toaster
  */
+/** 提示时长分档（AGENTS 规范）：SHORT=轻量确认 2500ms / MEDIUM=一般结果 4000ms / LONG=错误与需行动提示 6000ms */
+const val TOAST_DURATION_SHORT = 2500L
+const val TOAST_DURATION_MEDIUM = 4000L
+const val TOAST_DURATION_LONG = 6000L
+
 @Stable
 class AppToasterState {
     private val _toasts = mutableStateListOf<Toast>()

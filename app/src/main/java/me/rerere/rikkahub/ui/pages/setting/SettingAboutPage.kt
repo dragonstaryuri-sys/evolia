@@ -1,5 +1,9 @@
 package me.rerere.rikkahub.ui.pages.setting
 
+import me.rerere.rikkahub.ui.components.ui.TOAST_DURATION_MEDIUM
+import me.rerere.rikkahub.ui.components.ui.TOAST_DURATION_SHORT
+import me.rerere.rikkahub.ui.components.ui.ToastType
+import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.theme.AppShapes
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
 import me.rerere.rikkahub.ui.theme.groupContainerColor
@@ -77,6 +81,7 @@ import androidx.core.net.toUri
 @Composable
 fun SettingAboutPage() {
     val context = LocalContext.current
+    val toaster = LocalToaster.current
     val scope = rememberCoroutineScope()
     val okHttpClient = koinInject<OkHttpClient>()
     val updateChecker = remember { UpdateChecker(okHttpClient) }
@@ -244,7 +249,7 @@ fun SettingAboutPage() {
                             updateChecker.checkUpdate().collect { state ->
                                 when (state) {
                                     is UiState.Loading -> {
-                                        Toast.makeText(context, context.getString(R.string.update_checking), Toast.LENGTH_SHORT).show()
+                                        toaster.show(context.getString(R.string.update_checking), duration = TOAST_DURATION_SHORT)
                                     }
                                     is UiState.Success -> {
                                         val updateInfo = state.data
@@ -252,11 +257,11 @@ fun SettingAboutPage() {
                                             // 发现新版本，弹出详细说明框
                                             updateInfoToShow = updateInfo
                                         } else {
-                                            Toast.makeText(context, context.getString(R.string.update_is_latest), Toast.LENGTH_SHORT).show()
+                                            toaster.show(context.getString(R.string.update_is_latest), type = ToastType.Success, duration = TOAST_DURATION_SHORT)
                                         }
                                     }
                                     is UiState.Error -> {
-                                        Toast.makeText(context, "检查更新失败: ${state.error.message}", Toast.LENGTH_SHORT).show()
+                                        toaster.show("检查更新失败: ${state.error.message}", type = ToastType.Error)
                                     }
                                     else -> {}
                                 }

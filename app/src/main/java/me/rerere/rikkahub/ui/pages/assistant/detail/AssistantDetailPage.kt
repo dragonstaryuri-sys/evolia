@@ -196,11 +196,10 @@ fun AssistantDetailPage(
         }
     }
 
-    val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(snackbarMessage) {
         snackbarMessage?.let {
-            snackbarHostState.showSnackbar(it)
+            toaster.show(it)
             vm.clearSnackbarMessage()
         }
     }
@@ -224,7 +223,6 @@ fun AssistantDetailPage(
     }
 
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {

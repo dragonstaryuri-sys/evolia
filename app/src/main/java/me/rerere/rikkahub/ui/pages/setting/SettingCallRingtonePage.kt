@@ -63,6 +63,10 @@ import me.rerere.rikkahub.R
 import me.rerere.rikkahub.service.notification.NotificationSoundManager
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.nav.OneUITopAppBar
+import me.rerere.rikkahub.ui.components.ui.TOAST_DURATION_MEDIUM
+import me.rerere.rikkahub.ui.components.ui.TOAST_DURATION_SHORT
+import me.rerere.rikkahub.ui.components.ui.ToastType
+import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.pages.setting.components.SettingGroupItem
 import me.rerere.rikkahub.ui.pages.setting.components.SettingsGroup
 import org.koin.androidx.compose.koinViewModel
@@ -104,6 +108,7 @@ private sealed interface RingtoneImportResult {
 fun SettingCallRingtonePage(vm: SettingVM = koinViewModel()) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val toaster = LocalToaster.current
     val soundManager = remember { NotificationSoundManager(context) }
     val scope = rememberCoroutineScope()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -144,7 +149,7 @@ fun SettingCallRingtonePage(vm: SettingVM = koinViewModel()) {
                     )
                     val customFile = File(context.filesDir, "$RINGTONE_DIR/${result.relativePath}")
                     soundManager.playRingtonePreview(Uri.fromFile(customFile))
-                    Toast.makeText(context, importSuccessMsg, Toast.LENGTH_SHORT).show()
+                    toaster.show(importSuccessMsg, type = ToastType.Success, duration = TOAST_DURATION_MEDIUM)
                 }
             }
 
@@ -155,7 +160,7 @@ fun SettingCallRingtonePage(vm: SettingVM = koinViewModel()) {
                     RingtoneImportError.INVALID -> errorInvalid
                     RingtoneImportError.IO -> errorInvalid
                 }
-                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                toaster.show(message, type = ToastType.Error)
             }
         }
     }

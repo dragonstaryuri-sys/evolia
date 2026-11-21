@@ -43,6 +43,10 @@ import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.nav.OneUITopAppBar
 import me.rerere.rikkahub.ui.components.ui.HapticSwitch
 import me.rerere.rikkahub.ui.components.ui.Select
+import me.rerere.rikkahub.ui.components.ui.TOAST_DURATION_MEDIUM
+import me.rerere.rikkahub.ui.components.ui.TOAST_DURATION_SHORT
+import me.rerere.rikkahub.ui.components.ui.ToastType
+import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.pages.setting.components.SettingGroupItem
 import me.rerere.rikkahub.ui.pages.setting.components.SettingsGroup
 import org.koin.androidx.compose.koinViewModel
@@ -58,9 +62,9 @@ fun SettingPrinterPage(vm: PrinterVM = koinViewModel()) {
     val scanning by vm.scanning.collectAsStateWithLifecycle()
     val scanResults by vm.scanResults.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
+    val toaster = LocalToaster.current
     val resultMessage by vm.resultMessage.collectAsStateWithLifecycle()
 
-    val snackbarHostState = remember { SnackbarHostState() }
     var showAutoPrintDialog by remember { mutableStateOf(false) }
     var showEnergyDialog by remember { mutableStateOf(false) }
 
@@ -91,7 +95,7 @@ fun SettingPrinterPage(vm: PrinterVM = koinViewModel()) {
 
     LaunchedEffect(resultMessage) {
         resultMessage?.let {
-            snackbarHostState.showSnackbar(it)
+            toaster.show(it, type = ToastType.Success, duration = TOAST_DURATION_MEDIUM)
             vm.clearResult()
         }
     }
@@ -104,7 +108,6 @@ fun SettingPrinterPage(vm: PrinterVM = koinViewModel()) {
                 navigationIcon = { BackButton() }
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)
     ) { innerPadding ->
         LazyColumn(

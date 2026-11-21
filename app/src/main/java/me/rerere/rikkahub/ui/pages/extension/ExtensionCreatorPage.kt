@@ -42,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -69,6 +70,8 @@ import me.rerere.rikkahub.ui.components.ime.DialogImeResizeEffect
 import me.rerere.rikkahub.ui.components.ime.ImeAwareEditorColumn
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.nav.OneUITopAppBar
+import me.rerere.rikkahub.ui.components.ui.TOAST_DURATION_MEDIUM
+import me.rerere.rikkahub.ui.components.ui.TOAST_DURATION_SHORT
 import me.rerere.rikkahub.ui.components.ui.ToastType
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.theme.AppShapes
@@ -178,7 +181,6 @@ private fun DraftEditorScreen(
     val application = koinInject<android.app.Application>()
     val appScope = koinInject<AppScope>()
     val scope = rememberCoroutineScope()
-    val snackbarHostState = remember { SnackbarHostState() }
 
     var draftMeta by remember { mutableStateOf(creator.getDraft(draftId)) }
     var files by remember { mutableStateOf(creator.listFiles(draftId)) }
@@ -381,7 +383,7 @@ private fun DraftEditorScreen(
                         onClick = {
                             scope.launch {
                                 val saved = saveCurrentFile()
-                                if (saved != null) snackbarHostState.showSnackbar("已保存 $selectedFile")
+                                if (saved != null) toaster.show("已保存 $selectedFile", type = ToastType.Success, duration = TOAST_DURATION_MEDIUM)
                             }
                         },
                         enabled = dirty && selectedFile != null,
@@ -391,7 +393,6 @@ private fun DraftEditorScreen(
                 },
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         ImeAwareEditorColumn(modifier = Modifier.fillMaxSize().padding(padding)) {
             // 版本信息（受管只读）：开发版本 + 基于版本（如有）
@@ -579,7 +580,7 @@ private fun DraftEditorScreen(
             onDismiss = { dismissed ->
                 pendingPermissionRequest = null
                 scope.launch {
-                    snackbarHostState.showSnackbar("需要授予权限才能安装，已取消")
+                    toaster.show("需要授予权限才能安装，已取消")
                 }
             },
         )
