@@ -256,7 +256,6 @@ fun ChatPage(
         enableWebSearch = enableWebSearch,
         currentSearchMode = currentSearchMode,
         currentChatModel = currentChatModel,
-        initialSearchQuery = searchQuery,
         targetMessageId = targetMessageId,
     )
 }
@@ -275,7 +274,6 @@ private fun ChatPageContent(
     enableWebSearch: Boolean,
     currentSearchMode: me.rerere.rikkahub.core.data.model.AssistantSearchMode,
     currentChatModel: Model?,
-    initialSearchQuery: String? = null,
     targetMessageId: String? = null,
 ) {
     val scope = rememberCoroutineScope()
@@ -633,7 +631,6 @@ private fun ChatPageContent(
 
     // Combined typing status
     val effectiveTypingIndicator = isAiTyping || isAnyMessageAnimating
-    var previewMode by rememberSaveable { mutableStateOf(false) }
 
     // 通话激活状态：仅用于「返回键优先缩小通话」；通话 UI 已上移到 RouteActivity 全局遮罩
     val isCallActive by vm.isCallActive.collectAsStateWithLifecycle()
@@ -646,10 +643,6 @@ private fun ChatPageContent(
             // 已缩小（迷你窗）时不再受通话影响，放行正常返回逻辑。
             isCallActive && !isCallMinimized -> {
                 vm.minimizeCall()
-            }
-
-            previewMode -> {
-                previewMode = false
             }
 
             else -> {
@@ -722,13 +715,9 @@ private fun ChatPageContent(
                             conversation.messageNodes.any { it.role == MessageRole.USER }
                         },
                         bigScreen = bigScreen,
-                        previewMode = previewMode,
                         onBack = handleBack,
                         onNewChat = {
                             vm.startNewTopic()
-                        },
-                        onClickMenu = {
-                            previewMode = !previewMode
                         },
                         onUpdateSettings = { newSettings ->
                             vm.updateSettings(newSettings)
@@ -762,15 +751,10 @@ private fun ChatPageContent(
                         isHistoryLoading = isHistoryLoading,
                         state = chatListState,
                         loading = loadingJob != null,
-                        previewMode = previewMode,
                         settings = setting,
                         isSyncing = isSyncingContext || isConsolidating,
                         recentlyRestoredNodeIds = vm.recentlyRestoredNodeIds.collectAsStateWithLifecycle().value,
-                        initialSearchQuery = initialSearchQuery,
                         targetMessageId = targetMessageId,
-                        onJumpToMessage = { targetNode ->
-                            previewMode = false
-                        },
                         onRegenerate = { message ->
                             pendingRegenerateMessage = message
                             showRegenerateRequirementDialog = true
@@ -1281,9 +1265,7 @@ private fun TopBar(
     conversationId: Uuid,
     hasUserMessages: Boolean,
     bigScreen: Boolean,
-    previewMode: Boolean,
     onBack: () -> Unit,
-    onClickMenu: () -> Unit,
     onNewChat: () -> Unit,
     onUpdateSettings: (Settings) -> Unit,
     onEnterTemporaryChat: () -> Unit,

@@ -103,18 +103,15 @@ fun ChatList(
     isHistoryLoading: Boolean,
     state: LazyListState,
     loading: Boolean,
-    previewMode: Boolean,
     settings: Settings,
     isSyncing: Boolean = false,
     recentlyRestoredNodeIds: Set<Uuid> = emptySet(),
-    initialSearchQuery: String? = null,
     targetMessageId: String? = null,
     onRegenerate: (UIMessage) -> Unit = {},
     onEdit: (UIMessage) -> Unit = {},
     onQuote: (UIMessage) -> Unit = {},
     onDelete: (UIMessage) -> Unit = {},
     onUpdateMessage: (MessageNode) -> Unit = {},
-    onJumpToMessage: (MessageNode) -> Unit = {},
     onGetFullMemoryContent: suspend (Int, Int) -> String? = { _, _ -> null },
     onAddFavorite: (List<UIMessage>) -> Unit = {},
     onDeleteMessages: (List<UIMessage>) -> Unit = {},
@@ -128,7 +125,6 @@ fun ChatList(
     onRedialCall: () -> Unit = {},
     onLongPressCallRecord: (me.rerere.rikkahub.core.data.db.entity.CallRecordEntity) -> Unit = {},
 ) {
-    val previewState = rememberLazyListState()
     var scrollToNodeId by remember { mutableStateOf<Uuid?>(null) }
     var instantScroll by remember { mutableStateOf(false) }
 
@@ -165,85 +161,63 @@ fun ChatList(
     }
 
     SharedTransitionLayout {
-        AnimatedContent(
-            targetState = previewMode,
-            label = "ChatListMode",
-            transitionSpec = {
-                (fadeIn() + scaleIn(initialScale = 0.8f) togetherWith fadeOut() + scaleOut(targetScale = 0.8f))
-            }
-        ) { target ->
-            if (target) {
-                ChatListPreview(
-                    innerPadding = innerPadding,
-                    conversation = conversation,
-                    settings = settings,
-                    animatedVisibilityScope = this@AnimatedContent,
-                    initialSearchQuery = initialSearchQuery,
-                    state = previewState,
-                    onJumpToMessage = { node ->
-                        instantScroll = true
-                        scrollToNodeId = node.id
-                        onJumpToMessage(node)
-                    },
-                )
-            } else {
-                // 搜索跳转期间仍保持当前窗口可见。目标消息加载完成后再执行定位，
-                // 避免目标不存在/分页失败时整个详情页永久透明而显示为空白。
-                Box(modifier = Modifier.fillMaxSize()) {
-                    // ✨ 更新：使用 paginationState 判断初始加载
-                    val isInitialLoading = paginationState is ConversationRepository.ChatPaginationState.Loading && items.isEmpty()
+        AnimatedVisibility(visible = true) {
+            // 搜索跳转期间仍保持当前窗口可见。目标消息加载完成后再执行定位，
+            // 避免目标不存在/分页失败时整个详情页永久透明而显示为空白。
+            Box(modifier = Modifier.fillMaxSize()) {
+                // ✨ 更新：使用 paginationState 判断初始加载
+                val isInitialLoading = paginationState is ConversationRepository.ChatPaginationState.Loading && items.isEmpty()
 
-                    val initialError = paginationState as? ConversationRepository.ChatPaginationState.Error
-                    if (isInitialLoading) {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            InlineSpinner()
-                        }
-                    } else if (initialError != null && items.isEmpty()) {
-                        Column(
-                            modifier = Modifier.fillMaxSize(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            Text(text = initialError.cause.message ?: "加载消息失败")
-                            TextButton(onClick = onRetryPagination) { Text("重试") }
-                        }
-                    } else {
-                        this@SharedTransitionLayout.ChatListNormal(
-                            innerPadding = innerPadding,
-                            conversation = conversation,
-                            items = items, // 传递新列表
-                            paginationState = paginationState, // 传递状态
-                            isHistoryLoading = isHistoryLoading,
-                            state = state,
-                            scrollToNodeId = scrollToNodeId,
-                            instantScroll = instantScroll,
-                            onScrolledToNode = {
-                                scrollToNodeId = null
-                                instantScroll = false
-                            },
-                            loading = loading,
-                            settings = settings,
-                            recentlyRestoredNodeIds = recentlyRestoredNodeIds,
-                            onRegenerate = onRegenerate,
-                            onEdit = onEdit,
-                            onQuote = onQuote,
-                            onDelete = onDelete,
-                            onUpdateMessage = onUpdateMessage,
-                            onGetFullMemoryContent = onGetFullMemoryContent,
-                            onAddFavorite = onAddFavorite,
-                            onDeleteMessages = onDeleteMessages,
-                            onTypingStateChange = onTypingStateChange,
-                            onUserScroll = onUserScroll,
-                            onRetryPagination = onRetryPagination,
-                            animatedVisibilityScope = this@AnimatedContent,
-                            voiceMessagePlayer = voiceMessagePlayer,
-                            shownTranscriptions = shownTranscriptions,
-                            onManualTranscribe = onManualTranscribe,
-                            onCallRecordClick = onCallRecordClick,
-                            onRedialCall = onRedialCall,
-                            onLongPressCallRecord = onLongPressCallRecord,
-                        )
+                val initialError = paginationState as? ConversationRepository.ChatPaginationState.Error
+                if (isInitialLoading) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        InlineSpinner()
                     }
+                } else if (initialError != null && items.isEmpty()) {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(text = initialError.cause.message ?: "加载消息失败")
+                        TextButton(onClick = onRetryPagination) { Text("重试") }
+                    }
+                } else {
+                    this@SharedTransitionLayout.ChatListNormal(
+                        innerPadding = innerPadding,
+                        conversation = conversation,
+                        items = items, // 传递新列表
+                        paginationState = paginationState, // 传递状态
+                        isHistoryLoading = isHistoryLoading,
+                        state = state,
+                        scrollToNodeId = scrollToNodeId,
+                        instantScroll = instantScroll,
+                        onScrolledToNode = {
+                            scrollToNodeId = null
+                            instantScroll = false
+                        },
+                        loading = loading,
+                        settings = settings,
+                        recentlyRestoredNodeIds = recentlyRestoredNodeIds,
+                        onRegenerate = onRegenerate,
+                        onEdit = onEdit,
+                        onQuote = onQuote,
+                        onDelete = onDelete,
+                        onUpdateMessage = onUpdateMessage,
+                        onGetFullMemoryContent = onGetFullMemoryContent,
+                        onAddFavorite = onAddFavorite,
+                        onDeleteMessages = onDeleteMessages,
+                        onTypingStateChange = onTypingStateChange,
+                        onUserScroll = onUserScroll,
+                        onRetryPagination = onRetryPagination,
+                        animatedVisibilityScope = this@AnimatedVisibility,
+                        voiceMessagePlayer = voiceMessagePlayer,
+                        shownTranscriptions = shownTranscriptions,
+                        onManualTranscribe = onManualTranscribe,
+                        onCallRecordClick = onCallRecordClick,
+                        onRedialCall = onRedialCall,
+                        onLongPressCallRecord = onLongPressCallRecord,
+                    )
                 }
             }
         }
@@ -682,65 +656,6 @@ private fun formatTime(dateTime: LocalDateTime): String {
         date.year == nowDate.year -> "${date.month.number}月${date.day}日 $timeStr"
         else -> "${date.year}年${date.month.number}月${date.day}日 $timeStr"
     }
-}
-
-@Composable
-private fun SharedTransitionScope.ChatListPreview(
-    innerPadding: PaddingValues, conversation: Conversation, settings: Settings, animatedVisibilityScope: AnimatedVisibilityScope,
-    onJumpToMessage: (MessageNode) -> Unit, initialSearchQuery: String? = null, state: LazyListState,
-) {
-    var searchQuery by remember { mutableStateOf(initialSearchQuery ?: "") }
-    val highlightColor = MaterialTheme.colorScheme.tertiaryContainer
-    val highlightTextColor = MaterialTheme.colorScheme.onTertiaryContainer
-    val filteredMessages = remember(conversation.messageNodes, searchQuery) {
-        val visibleNodes = conversation.messageNodes.filter { !it.currentMessage.skipContext }
-        if (searchQuery.isBlank()) conversation.messageNodes
-        else visibleNodes.filter { it.currentMessage.toContentText().contains(searchQuery, ignoreCase = true) }
-    }
-    Column(modifier = Modifier.padding(innerPadding).padding(top = 20.dp).fillMaxSize()) {
-        OutlinedTextField(
-            value = searchQuery, onValueChange = { searchQuery = it }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            placeholder = { Text(stringResource(R.string.chat_page_search_placeholder)) }, leadingIcon = { Icon(Icons.Rounded.Search, null, modifier = Modifier.size(20.dp)) },
-            trailingIcon = { if (searchQuery.isNotEmpty()) IconButton(onClick = { searchQuery = "" }) { Icon(Icons.Rounded.Close, null, modifier = Modifier.size(20.dp)) } },
-            singleLine = true, shape = CircleShape, maxLines = 1,
-        )
-        LazyColumn(state = state, contentPadding = PaddingValues(16.dp) + PaddingValues(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().weight(1f)) {
-            itemsIndexed(items = filteredMessages, key = { _, item -> item.id }) { _, node ->
-                val message = node.currentMessage
-                val isUser = message.role == MessageRole.USER
-                Column(modifier = Modifier.fillMaxWidth().then(if (!isUser) Modifier.padding(end = 24.dp) else Modifier), horizontalAlignment = if (isUser) Alignment.End else Alignment.Start) {
-                    Surface(shape = MaterialTheme.shapes.medium, color = if (isUser) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer) {
-                        val highlightedText = remember(searchQuery, message, highlightColor, highlightTextColor) { buildHighlightedText(extractMatchingSnippet(message.toContentText().trim().ifBlank { "[...]" }, searchQuery), searchQuery, highlightColor, highlightTextColor) }
-                        Text(text = highlightedText, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable { onJumpToMessage(node) }.padding(horizontal = 8.dp, vertical = 6.dp))
-                    }
-                }
-            }
-        }
-    }
-}
-
-private fun buildHighlightedText(text: String, query: String, highlightColor: Color, highlightTextColor: Color): AnnotatedString {
-    if (query.isBlank()) return AnnotatedString(text)
-    return buildAnnotatedString {
-        var startIndex = 0
-        var index = text.indexOf(query, startIndex, ignoreCase = true)
-        while (index >= 0) {
-            append(text.substring(startIndex, index))
-            // P0-3: 高亮文字色改用容器的配套 on 色（原 Color.Black 在深色下不可读）
-            withStyle(style = SpanStyle(background = highlightColor, color = highlightTextColor)) { append(text.substring(index, index + query.length)) }
-            startIndex = index + query.length
-            index = text.indexOf(query, startIndex, ignoreCase = true)
-        }
-        if (startIndex < text.length) append(text.substring(startIndex))
-    }
-}
-
-private fun extractMatchingSnippet(text: String, query: String): String {
-    if (query.isBlank()) return text
-    val matchIndex = text.indexOf(query, ignoreCase = true)
-    if (matchIndex == -1) return text
-    val snippet = text.substring(matchIndex)
-    return if (matchIndex > 0) "...$snippet" else snippet
 }
 
 @Composable

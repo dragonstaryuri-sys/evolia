@@ -17,6 +17,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -143,6 +147,7 @@ fun ChatHistorySearchPage(assistantId: String) {
                 SearchItem(
                     entity = entity,
                     assistantName = assistant?.name ?: stringResource(R.string.assistant_page_default_assistant),
+                    query = query,
                     onClick = {
                         // 2. 传递 targetMessageId 以实现秒开精准定位
                         navController.navigate(
@@ -168,13 +173,20 @@ fun ChatHistorySearchPage(assistantId: String) {
 }
 
 @Composable
-private fun SearchItem(entity: ChatMessageEntity, assistantName: String, onClick: () -> Unit) {
+private fun SearchItem(entity: ChatMessageEntity, assistantName: String, query: String, onClick: () -> Unit) {
     val message = remember(entity.contentJson) {
         entity.decodeUIMessageSafely()
             ?: UIMessage(
                 role = MessageRole.ASSISTANT,
                 parts = listOf(UIMessagePart.Text(text = "[此消息已损坏，无法显示]\n预览：${entity.contentJson.take(120)}…"))
             )
+    }
+    // 命中词高亮（产品拍板：历史搜索结果加高亮；配色与聊天气泡体系一致）
+    val highlightColor = MaterialTheme.colorScheme.tertiaryContainer
+    val highlightTextColor = MaterialTheme.colorScheme.onTertiaryContainer
+    val contentText = message.toContentText()
+    val highlightedText = remember(contentText, query, highlightColor, highlightTextColor) {
+        buildHighlightedText(contentText, query, highlightColor, highlightTextColor)
     }
 
     Surface(
@@ -202,11 +214,26 @@ private fun SearchItem(entity: ChatMessageEntity, assistantName: String, onClick
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                text = message.toContentText(),
+                text = highlightedText,
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
+    }
+}
+
+private fun buildHighlightedText(text: String, query: String, highlightColor: Color, highlightTextColor: Color): AnnotatedString {
+    if (query.isBlank()) return AnnotatedString(text)
+    return buildAnnotatedString {
+        var startIndex = 0
+        var index = text.indexOf(query, startIndex, ignoreCase = true)
+        while (index >= 0) {
+            append(text.substring(startIndex, index))
+            withStyle(style = SpanStyle(background = highlightColor, color = highlightTextColor)) { append(text.substring(index, index + query.length)) }
+            startIndex = index + query.length
+            index = text.indexOf(query, startIndex, ignoreCase = true)
+        }
+        if (startIndex < text.length) append(text.substring(startIndex))
     }
 }
