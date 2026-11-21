@@ -467,6 +467,16 @@ Export.kt:339,404 推迟至 Phase 2 穿参改造（成功 MEDIUM / 失败 LONG�
 | V-11 | HapticSwitch 异步场景手工行为验证（SettingMiniAppsPage 开关） | Q13 严格态生效 | 无（行为验证非截图） | 模拟写入失败（如断网/异常注入）：滑块回弹 + 出现失败提示；成功路径滑块即时翻转 | Phase 1 |
 | V-12 | K2 迁移后 HistoryCallPage 列表 | §4 卡片分类落地 | 迁移前（CardMedium+High） | 通话列表卡=CardLarge+surfaceContainerLow；CallDetailPage 播放器卡保持 High 强调 | Phase 3 |
 
+### 5.5a 验收结果登记（2026-11-21，模拟器实测）
+
+| 卡号 | 结果 | 证据 |
+|---|---|---|
+| V-01 | **修订后通过**：实测发现原修复路径（ChatListPreview）运行时不可达（previewMode 死状态，onClickMenu 从未被调用）；按产品拍板方案 a 实施了新功能——ChatHistorySearchPage 结果命中词高亮（tertiaryContainer/onTertiaryContainer）+ 删除死预览链。实测 DARK 模式命中词高亮清晰可读 | chat-history-search-nohighlight.png（旧证据）/ chat-history-search-highlight-NEW.png（新功能生效） |
+| V-02 | **通过（用户实测）**：删除弹出「删除云端备份」dangerous 确认弹窗，取消保留、确认删除 | 用户手工实测确认 |
+| V-03 | **通过（用户实测）**：删除记忆弹出「删除记忆？」dangerous 确认弹窗 | 用户手工实测确认 |
+| V-04 | **通过**：TTS 添加弹层预设项纯黑→Lowest，与容器层级过渡自然 | tts-add-sheet-prefix/postfix.png 前后对比 |
+| V-05 | **通过（部分）**：迁移页 DARK 抽样观感一致；全矩阵留 Phase V | settings-home / tts-tab DARK 前后对照 |
+
 ### 5.6 基线建立时机
 
 - **Phase 0 之前**先建立基线集（问题态截图，即「修复前证据」）；
