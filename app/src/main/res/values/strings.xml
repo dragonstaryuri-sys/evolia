@@ -159,6 +159,8 @@
   <string name="backup_page_connection_failed">Connection Failed: %s</string>
   <string name="backup_page_connection_success">Connection Success</string>
   <string name="backup_page_delete">Delete</string>
+  <string name="backup_page_delete_confirm_title">Delete Remote Backup</string>
+  <string name="backup_page_delete_confirm_text">The remote backup "%s" will be permanently deleted. This action cannot be undone.</string>
   <string name="backup_page_delete_failed">Delete Failed: %s</string>
   <string name="backup_page_delete_success">Delete Success</string>
   <string name="backup_page_export_desc">Export App Data to File</string>

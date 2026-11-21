@@ -151,6 +151,8 @@
   <string name="backup_page_connection_failed">连接失败: %s</string>
   <string name="backup_page_connection_success">连接成功</string>
   <string name="backup_page_delete">删除</string>
+  <string name="backup_page_delete_confirm_title">删除云端备份</string>
+  <string name="backup_page_delete_confirm_text">云端备份「%s」将被永久删除，且无法恢复。</string>
   <string name="backup_page_delete_failed">删除失败: %s</string>
   <string name="backup_page_delete_success">删除成功</string>
   <string name="backup_page_export_desc">导出APP数据为文件</string>

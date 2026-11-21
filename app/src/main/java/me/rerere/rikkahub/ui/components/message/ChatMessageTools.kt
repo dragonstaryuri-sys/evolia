@@ -60,6 +60,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import me.rerere.highlight.HighlightText
 import me.rerere.rikkahub.R
+import me.rerere.rikkahub.common.ui.components.ConfirmDialog
 import me.rerere.rikkahub.common.ui.components.InlineSpinner
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.core.data.repository.MemoryRepository
@@ -305,6 +306,8 @@ private fun ToolCallPreviewSheet(
     // Check if this is a memory creation/update operation
     val isMemoryOperation = toolName in listOf("create_memory", "edit_memory")
     val memoryId = (content as? JsonObject)?.get("id")?.jsonPrimitiveOrNull?.intOrNull
+    // P0-2: 记忆删除必须二次确认（误触即删核心数据）
+    var showDeleteMemoryConfirm by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -811,18 +814,11 @@ private fun ToolCallPreviewSheet(
                                 textAlign = TextAlign.Center
                             )
 
-                            // 如果是memory操作，允许用户快速删除
+                            // 如果是memory操作，允许用户快速删除（P0-2: 经确认弹窗后执行）
                             if (isMemoryOperation && memoryId != null) {
                                 IconButton(
                                     onClick = {
-                                        scope.launch {
-                                            try {
-                                                memoryRepo.deleteMemory(memoryId)
-                                                onDismissRequest()
-                                            } catch (e: Exception) {
-                                                // Handle error if needed
-                                            }
-                                        }
+                                        showDeleteMemoryConfirm = true
                                     }
                                 ) {
                                     Icon(
@@ -935,4 +931,28 @@ private fun ToolCallPreviewSheet(
             }
         },
     )
+
+    // P0-2: 删除确认弹窗（dangerous=true；确认后执行删除并关闭预览 sheet，
+    // 保留既有语义：删除失败时静默且外层 sheet 不关闭）
+    if (showDeleteMemoryConfirm && memoryId != null) {
+        ConfirmDialog(
+            onDismissRequest = { showDeleteMemoryConfirm = false },
+            onConfirm = {
+                showDeleteMemoryConfirm = false
+                scope.launch {
+                    try {
+                        memoryRepo.deleteMemory(memoryId)
+                        onDismissRequest()
+                    } catch (e: Exception) {
+                        // 保留既有语义：失败静默，外层 sheet 不关闭
+                    }
+                }
+            },
+            title = stringResource(R.string.chat_timeline_delete_title),
+            text = stringResource(R.string.delete_memory_confirmation),
+            confirmText = stringResource(R.string.delete),
+            dismissText = stringResource(R.string.cancel),
+            dangerous = true
+        )
+    }
 }

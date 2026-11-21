@@ -87,6 +87,7 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import me.rerere.rikkahub.ui.components.ui.ToastType
 import kotlinx.coroutines.launch
 import me.rerere.rikkahub.R
+import me.rerere.rikkahub.common.ui.components.ConfirmDialog
 import me.rerere.rikkahub.data.datastore.WebDavConfig
 import me.rerere.rikkahub.data.datastore.WebDavConfig.BackupItem.*
 import me.rerere.rikkahub.data.sync.WebDavBackupItem
@@ -210,6 +211,8 @@ private fun WebDavPage(
     var showRestartDialog by remember { mutableStateOf(false) }
     var restoreResult by remember { mutableStateOf<me.rerere.rikkahub.data.sync.WebdavSync.RestoreResult?>(null) }
     var restoringItemId by remember { mutableStateOf<String?>(null) }
+    // P0-1: 远端备份删除必须二次确认（删除是破坏性且不可逆操作）
+    var backupFileToDelete by remember { mutableStateOf<WebDavBackupItem?>(null) }
 
     // Permission handling after restore
     var pendingPermissions by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -575,25 +578,8 @@ private fun WebDavPage(
                                 item = item,
                                 isRestoring = restoringItemId == item.displayName,
                                 onDelete = {
-                                    scope.launch {
-                                        runCatching {
-                                            vm.deleteWebDavBackupFile(item)
-                                            toaster.show(
-                                                context.getString(R.string.backup_page_delete_success),
-                                                type = ToastType.Success
-                                            )
-                                            vm.loadBackupFileItems()
-                                        }.onFailure { err ->
-                                            err.printStackTrace()
-                                            toaster.show(
-                                                context.getString(
-                                                    R.string.backup_page_delete_failed,
-                                                    err.message ?: ""
-                                                ),
-                                                type = ToastType.Error
-                                            )
-                                        }
-                                    }
+                                    // P0-1: 只登记待删除项，确认弹窗通过后才执行删除
+                                    backupFileToDelete = item
                                 },
                                 onRestore = { item ->
                                     scope.launch {
@@ -652,6 +638,40 @@ private fun WebDavPage(
                 }
             }
         }
+    }
+
+    // P0-1: 远端备份删除二次确认（dangerous=true，确认按钮 error 色）
+    backupFileToDelete?.let { target ->
+        ConfirmDialog(
+            onDismissRequest = { backupFileToDelete = null },
+            onConfirm = {
+                backupFileToDelete = null
+                scope.launch {
+                    runCatching {
+                        vm.deleteWebDavBackupFile(target)
+                        toaster.show(
+                            context.getString(R.string.backup_page_delete_success),
+                            type = ToastType.Success
+                        )
+                        vm.loadBackupFileItems()
+                    }.onFailure { err ->
+                        err.printStackTrace()
+                        toaster.show(
+                            context.getString(
+                                R.string.backup_page_delete_failed,
+                                err.message ?: ""
+                            ),
+                            type = ToastType.Error
+                        )
+                    }
+                }
+            },
+            title = stringResource(R.string.backup_page_delete_confirm_title),
+            text = stringResource(R.string.backup_page_delete_confirm_text, target.displayName),
+            confirmText = stringResource(R.string.backup_page_delete),
+            dismissText = stringResource(R.string.cancel),
+            dangerous = true
+        )
     }
 
     // Permission explanation dialog

@@ -691,6 +691,7 @@ private fun SharedTransitionScope.ChatListPreview(
 ) {
     var searchQuery by remember { mutableStateOf(initialSearchQuery ?: "") }
     val highlightColor = MaterialTheme.colorScheme.tertiaryContainer
+    val highlightTextColor = MaterialTheme.colorScheme.onTertiaryContainer
     val filteredMessages = remember(conversation.messageNodes, searchQuery) {
         val visibleNodes = conversation.messageNodes.filter { !it.currentMessage.skipContext }
         if (searchQuery.isBlank()) conversation.messageNodes
@@ -709,7 +710,7 @@ private fun SharedTransitionScope.ChatListPreview(
                 val isUser = message.role == MessageRole.USER
                 Column(modifier = Modifier.fillMaxWidth().then(if (!isUser) Modifier.padding(end = 24.dp) else Modifier), horizontalAlignment = if (isUser) Alignment.End else Alignment.Start) {
                     Surface(shape = MaterialTheme.shapes.medium, color = if (isUser) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer) {
-                        val highlightedText = remember(searchQuery, message, highlightColor) { buildHighlightedText(extractMatchingSnippet(message.toContentText().trim().ifBlank { "[...]" }, searchQuery), searchQuery, highlightColor) }
+                        val highlightedText = remember(searchQuery, message, highlightColor, highlightTextColor) { buildHighlightedText(extractMatchingSnippet(message.toContentText().trim().ifBlank { "[...]" }, searchQuery), searchQuery, highlightColor, highlightTextColor) }
                         Text(text = highlightedText, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable { onJumpToMessage(node) }.padding(horizontal = 8.dp, vertical = 6.dp))
                     }
                 }
@@ -718,14 +719,15 @@ private fun SharedTransitionScope.ChatListPreview(
     }
 }
 
-private fun buildHighlightedText(text: String, query: String, highlightColor: Color): AnnotatedString {
+private fun buildHighlightedText(text: String, query: String, highlightColor: Color, highlightTextColor: Color): AnnotatedString {
     if (query.isBlank()) return AnnotatedString(text)
     return buildAnnotatedString {
         var startIndex = 0
         var index = text.indexOf(query, startIndex, ignoreCase = true)
         while (index >= 0) {
             append(text.substring(startIndex, index))
-            withStyle(style = SpanStyle(background = highlightColor, color = Color.Black)) { append(text.substring(index, index + query.length)) }
+            // P0-3: 高亮文字色改用容器的配套 on 色（原 Color.Black 在深色下不可读）
+            withStyle(style = SpanStyle(background = highlightColor, color = highlightTextColor)) { append(text.substring(index, index + query.length)) }
             startIndex = index + query.length
             index = text.indexOf(query, startIndex, ignoreCase = true)
         }
