@@ -59,6 +59,7 @@ import androidx.navigation.NavController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.common.ui.components.AppFab
 import me.rerere.rikkahub.common.ui.components.ConfirmDialog
@@ -75,6 +76,7 @@ import me.rerere.rikkahub.ui.components.extension.ExtensionPermissionDialog
 import me.rerere.rikkahub.ui.components.extension.PendingExtensionPermissionRequest
 import me.rerere.rikkahub.ui.components.extension.permissionDisplayName
 import me.rerere.rikkahub.ui.components.ui.ToastType
+import me.rerere.rikkahub.ui.components.ui.HapticSwitch
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.nav.OneUITopAppBar
 import me.rerere.rikkahub.ui.context.LocalToaster
@@ -407,11 +409,17 @@ fun ExtensionWorkshopPage(
                                         style = MaterialTheme.typography.bodyMedium,
                                         modifier = Modifier.weight(1f),
                                     )
-                                    Switch(
+                                    HapticSwitch(
                                         checked = enable,
+                                        // 异步持久化：严格受控（optimistic=false），写入失败提示并由真实状态回弹
+                                        optimistic = false,
                                         onCheckedChange = { checked ->
                                             scope.launch {
-                                                registry.setToolEnable(extension.appId, tool.toolId, checked)
+                                                runCatching {
+                                                    registry.setToolEnable(extension.appId, tool.toolId, checked)
+                                                }.onFailure {
+                                                    toaster.show(context.getString(R.string.operation_failed), type = ToastType.Error)
+                                                }
                                             }
                                         },
                                     )
@@ -573,7 +581,7 @@ fun ExtensionWorkshopPage(
                     Text("是否卸载「${target?.name.orEmpty()}」？")
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Switch(
+                        HapticSwitch(
                             checked = uninstallDeleteData,
                             onCheckedChange = { uninstallDeleteData = it },
                         )

@@ -196,6 +196,7 @@
   <string name="built_in_search_description">Enable model built-in search capability</string>
   <string name="built_in_search_title">Built-in Search</string>
   <string name="calculating">Calculating...</string>
+  <string name="operation_failed">Operation failed</string>
   <string name="cancel">Cancel</string>
   <string name="cancel_edit">Cancel Edit</string>
   <string name="chat_input_placeholder">Message</string>

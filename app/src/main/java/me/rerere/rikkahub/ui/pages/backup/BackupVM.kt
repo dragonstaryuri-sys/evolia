@@ -15,6 +15,9 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import me.rerere.ai.provider.Modality
 import me.rerere.ai.provider.Model
 import me.rerere.ai.provider.ModelAbility
@@ -61,9 +64,17 @@ class BackupVM(
         loadBackupFileItems()
     }
 
+    // Phase 1.3: 写入失败经 updateError 通知页面（严格受控开关依赖真实状态回弹 + 错误提示）
+    private val _updateError = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val updateError: SharedFlow<Unit> = _updateError.asSharedFlow()
+
     fun updateSettings(settings: Settings) {
         viewModelScope.launch {
-            settingsStore.update(settings)
+            runCatching {
+                settingsStore.update(settings)
+            }.onFailure {
+                _updateError.tryEmit(Unit)
+            }
         }
     }
 

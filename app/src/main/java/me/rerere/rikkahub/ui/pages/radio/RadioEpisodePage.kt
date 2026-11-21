@@ -77,6 +77,7 @@ import me.rerere.rikkahub.ui.components.ui.Tag
 import me.rerere.rikkahub.ui.components.ui.TagType
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.components.ui.ToastType
+import me.rerere.rikkahub.ui.components.ui.HapticSwitch
 import me.rerere.rikkahub.ui.theme.AppShapes
 import org.koin.compose.koinInject
 import org.koin.androidx.compose.koinViewModel
@@ -551,7 +552,7 @@ private fun PlayerSettingsSheet(
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.weight(1f)
                         )
-                        Switch(
+                        HapticSwitch(
                             checked = speedOnlyCurrent,
                             onCheckedChange = onSpeedOnlyCurrentChange
                         )
@@ -615,7 +616,7 @@ private fun PlayerSettingsSheet(
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.weight(1f)
                         )
-                        Switch(
+                        HapticSwitch(
                             checked = sleepTimer.endOfEpisode,
                             onCheckedChange = onSleepTimerEndOfEpisode
                         )

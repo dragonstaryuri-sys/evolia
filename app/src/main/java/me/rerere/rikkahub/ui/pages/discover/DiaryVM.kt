@@ -1074,19 +1074,18 @@ class DiaryVM(
         }
     }
 
-    fun toggleAutoDiary(assistantId: String, enabled: Boolean) {
-        viewModelScope.launch {
-            val exists = settingsStore.settingsFlow.value.assistants.any { it.id.toString() == assistantId }
-            if (!exists) return@launch
-            settingsStore.update { currentSettings ->
-                currentSettings.copy(
-                    assistants = currentSettings.assistants.map {
-                        if (it.id.toString() == assistantId) it.copy(enableAutoDiary = enabled) else it
-                    }
-                )
+suspend fun toggleAutoDiary(assistantId: String, enabled: Boolean) {
+    // Phase 1.3: suspend for strict-controlled switch; caller wraps with runCatching for failure feedback
+    val exists = settingsStore.settingsFlow.value.assistants.any { it.id.toString() == assistantId }
+    if (!exists) return
+    settingsStore.update { currentSettings ->
+        currentSettings.copy(
+            assistants = currentSettings.assistants.map {
+                if (it.id.toString() == assistantId) it.copy(enableAutoDiary = enabled) else it
             }
-        }
+        )
     }
+}
 
     private val notifiedTaskIds = mutableSetOf<java.util.UUID>()
     private var observationJob: kotlinx.coroutines.Job? = null

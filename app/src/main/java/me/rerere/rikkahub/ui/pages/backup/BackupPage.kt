@@ -86,6 +86,7 @@ import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import me.rerere.rikkahub.ui.components.ui.ToastType
+import me.rerere.rikkahub.ui.components.ui.HapticSwitch
 import kotlinx.coroutines.launch
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.common.ui.components.ConfirmDialog
@@ -210,6 +211,12 @@ private fun WebDavPage(
 
     var showBackupFiles by remember { mutableStateOf(false) }
     var showRestartDialog by remember { mutableStateOf(false) }
+    // Phase 1.3: 设置写入失败提示（严格受控开关依赖真实状态回弹）
+    LaunchedEffect(Unit) {
+        vm.updateError.collect {
+            toaster.show(context.getString(R.string.operation_failed), type = ToastType.Error)
+        }
+    }
     var restoreResult by remember { mutableStateOf<me.rerere.rikkahub.data.sync.WebdavSync.RestoreResult?>(null) }
     var restoringItemId by remember { mutableStateOf<String?>(null) }
     // P0-1: 远端备份删除必须二次确认（删除是破坏性且不可逆操作）
@@ -455,8 +462,10 @@ private fun WebDavPage(
                         Text(stringResource(R.string.backup_page_auto_backup_on_start_desc))
                     },
                     trailingContent = {
-                        Switch(
+                        HapticSwitch(
                             checked = settings.autoBackupOnStart,
+                            // 异步持久化（DataStore 写入）：严格受控，写入失败经 vm.updateError 提示并回弹
+                            optimistic = false,
                             onCheckedChange = {
                                 vm.updateSettings(settings.copy(autoBackupOnStart = it))
                             }

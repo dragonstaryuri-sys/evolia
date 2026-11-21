@@ -74,6 +74,7 @@ import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.core.data.model.Conversation
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.nav.OneUITopAppBar
+import me.rerere.rikkahub.ui.components.ui.HapticSwitch
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.theme.AppShapes
@@ -232,7 +233,7 @@ fun AssistantImportDoubaoPage(
                                 headlineContent = { Text(stringResource(R.string.import_doubao_set_main)) },
                                 supportingContent = { Text(stringResource(R.string.import_doubao_set_main_desc)) },
                                 trailingContent = {
-                                    Switch(checked = vm.isMainAgent, onCheckedChange = { vm.isMainAgent = it })
+                                    HapticSwitch(checked = vm.isMainAgent, onCheckedChange = { vm.isMainAgent = it })
                                 },
                                 modifier = Modifier.clip(AppShapes.CardSmall)
                             )

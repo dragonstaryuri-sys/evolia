@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.discover
 
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.launch
 import me.rerere.rikkahub.common.ui.components.EmptyPlaceholder
 import me.rerere.rikkahub.common.ui.components.InlineSpinner
 import me.rerere.rikkahub.common.ui.components.ConfirmDialog
@@ -41,6 +43,8 @@ import me.rerere.rikkahub.core.data.db.entity.AgentDiaryEntity
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.nav.OneUITopAppBar
 import me.rerere.rikkahub.ui.components.richtext.MarkdownBlock
+import me.rerere.rikkahub.ui.components.ui.HapticSwitch
+import me.rerere.rikkahub.ui.components.ui.ToastType
 import me.rerere.rikkahub.ui.components.ui.UIAvatar
 import me.rerere.rikkahub.ui.components.ui.icons.HeartIcon
 import me.rerere.rikkahub.ui.context.LocalNavController
@@ -64,6 +68,8 @@ fun DiaryListPage(
     val navController = LocalNavController.current
     val haptics = rememberPremiumHaptics()
     val toaster = LocalToaster.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     val viewMode by vm.viewMode.collectAsStateWithLifecycle()
     val isCalendarMode = viewMode == DiaryViewMode.CALENDAR
@@ -147,8 +153,13 @@ fun DiaryListPage(
             AutoDiarySettingsContent(
                 assistants = settings.assistants,
                 onToggle = { assistantId, enabled ->
-                    haptics.perform(HapticPattern.Pop)
-                    vm.toggleAutoDiary(assistantId, enabled)
+                    scope.launch {
+                        runCatching {
+                            vm.toggleAutoDiary(assistantId, enabled)
+                        }.onFailure {
+                            toaster.show(context.getString(R.string.operation_failed), type = ToastType.Error)
+                        }
+                    }
                 }
             )
             Spacer(modifier = Modifier.height(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()))
@@ -983,8 +994,10 @@ private fun AutoDiarySettingsContent(
                                 )
                             }
                         }
-                        Switch(
+                        HapticSwitch(
                             checked = assistant.enableAutoDiary,
+                            // 异步持久化（DataStore 写入）：严格受控，失败经 onToggle 的 runCatching 提示
+                            optimistic = false,
                             onCheckedChange = { enabled ->
                                 onToggle(assistantId, enabled)
                             }

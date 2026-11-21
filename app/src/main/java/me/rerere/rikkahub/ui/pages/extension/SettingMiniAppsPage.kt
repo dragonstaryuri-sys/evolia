@@ -35,10 +35,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import kotlinx.coroutines.launch
 import me.rerere.ai.provider.ProviderManager
+import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.ai.tools.ToolDescriptionService
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.extensions.ExtensionRegistry
@@ -49,7 +51,10 @@ import me.rerere.rikkahub.data.extensions.ResolvedTool
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.nav.OneUITopAppBar
 import me.rerere.rikkahub.ui.components.ui.Tag
+import me.rerere.rikkahub.ui.components.ui.ToastType
+import me.rerere.rikkahub.ui.components.ui.HapticSwitch
 import me.rerere.rikkahub.ui.components.ui.TagType
+import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.theme.AppShapes
 import org.koin.compose.koinInject
 
@@ -67,6 +72,8 @@ fun SettingMiniAppsPage(
     val settingsStore = koinInject<SettingsStore>()
     val providerManager = koinInject<ProviderManager>()
     val scope = rememberCoroutineScope()
+    val toaster = LocalToaster.current
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
     val extensions by registry.installedExtensions.collectAsState()
@@ -172,11 +179,17 @@ fun SettingMiniAppsPage(
                                     modifier = Modifier.padding(top = 4.dp),
                                 )
                             }
-                            Switch(
+                            HapticSwitch(
                                 checked = extension.isEnabled,
+                                // 异步持久化：严格受控（optimistic=false），写入失败提示并由真实状态回弹
+                                optimistic = false,
                                 onCheckedChange = { enabled ->
                                     scope.launch {
-                                        registry.setExtensionEnabled(extension.appId, enabled)
+                                        runCatching {
+                                            registry.setExtensionEnabled(extension.appId, enabled)
+                                        }.onFailure {
+                                            toaster.show(context.getString(R.string.operation_failed), type = ToastType.Error)
+                                        }
                                     }
                                 },
                             )
@@ -208,11 +221,17 @@ fun SettingMiniAppsPage(
                         style = MaterialTheme.typography.titleLarge,
                         modifier = Modifier.weight(1f),
                     )
-                    Switch(
+                    HapticSwitch(
                         checked = extension.isEnabled,
+                        // 异步持久化：严格受控（optimistic=false），写入失败提示并由真实状态回弹
+                        optimistic = false,
                         onCheckedChange = { enabled ->
                             scope.launch {
-                                registry.setExtensionEnabled(extension.appId, enabled)
+                                runCatching {
+                                    registry.setExtensionEnabled(extension.appId, enabled)
+                                }.onFailure {
+                                    toaster.show(context.getString(R.string.operation_failed), type = ToastType.Error)
+                                }
                             }
                         },
                     )
@@ -258,11 +277,17 @@ fun SettingMiniAppsPage(
                                             )
                                         }
                                     }
-                                    Switch(
+                                    HapticSwitch(
                                         checked = enabled,
+                                        // 异步持久化：严格受控（optimistic=false），写入失败提示并由真实状态回弹
+                                        optimistic = false,
                                         onCheckedChange = { value ->
                                             scope.launch {
-                                                registry.setToolEnable(extension.appId, tool.toolId, value)
+                                                runCatching {
+                                                    registry.setToolEnable(extension.appId, tool.toolId, value)
+                                                }.onFailure {
+                                                    toaster.show(context.getString(R.string.operation_failed), type = ToastType.Error)
+                                                }
                                             }
                                         },
                                     )

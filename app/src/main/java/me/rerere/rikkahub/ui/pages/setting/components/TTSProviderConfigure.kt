@@ -82,6 +82,7 @@ import me.rerere.rikkahub.R
 import me.rerere.rikkahub.ui.components.ui.FormItem
 import me.rerere.rikkahub.ui.theme.AppShapes
 import me.rerere.rikkahub.ui.components.ui.OutlinedNumberInput
+import me.rerere.rikkahub.ui.components.ui.HapticSwitch
 import me.rerere.rikkahub.ui.context.LocalTTSState
 import me.rerere.rikkahub.ui.hooks.HapticPattern
 import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
@@ -550,7 +551,7 @@ private fun MimoTTSConfiguration(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
             ) {
-                Switch(
+                HapticSwitch(
                     checked = localOptimizeTextPreview,
                     onCheckedChange = { localOptimizeTextPreview = it }
                 )
@@ -1868,7 +1869,7 @@ private fun MiniMaxTTSConfiguration(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)
                 ) {
-                    Switch(
+                    HapticSwitch(
                         checked = localCloneNoiseReduction,
                         onCheckedChange = { localCloneNoiseReduction = it }
                     )
@@ -1889,7 +1890,7 @@ private fun MiniMaxTTSConfiguration(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)
                 ) {
-                    Switch(
+                    HapticSwitch(
                         checked = localCloneVolumeNorm,
                         onCheckedChange = { localCloneVolumeNorm = it }
                     )
