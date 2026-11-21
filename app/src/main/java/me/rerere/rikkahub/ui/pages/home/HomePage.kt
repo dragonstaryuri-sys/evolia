@@ -318,12 +318,10 @@ fun AgentListPage() {
                                 unreadCount = unreadCounts[assistant.id] ?: 0,
                                 onClick = {
                                     scope.launch {
-                                        val lastConv = repo.getConversationsOfAssistant(
-                                            assistant.id
-                                        )
-                                            .firstOrNull()
-                                            ?.firstOrNull()
-                                        val chatId = lastConv?.id ?: Uuid.random()
+                                        // 轻量单列查询定位默认会话（置顶优先，与 getConversationsOfAssistant 列表序一致），
+                                        // 禁止为取一条 ID 全量水合该助手全部会话（AGENTS.md 8.7 红线，与主智能体分支同规则）
+                                        val chatId = repo.getFirstConversationMetaIdOfAssistant(assistant.id)
+                                            ?: Uuid.random()
                                         // 会话身份经路由参数显式传递（2026-11 取消全局当前助手）
                                         navController.navigate(
                                             Screen.Chat(id = chatId.toString(), assistantId = assistant.id.toString())
