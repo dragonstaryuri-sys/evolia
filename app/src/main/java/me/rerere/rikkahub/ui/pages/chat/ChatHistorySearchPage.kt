@@ -30,6 +30,7 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.*
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
+import me.rerere.rikkahub.common.ui.components.EmptyPlaceholder
 import me.rerere.rikkahub.core.data.db.entity.ChatMessageEntity
 import me.rerere.rikkahub.core.data.repository.ConversationRepository
 import me.rerere.rikkahub.data.datastore.SettingsStore
@@ -163,9 +164,10 @@ fun ChatHistorySearchPage(assistantId: String) {
 
             if (results.isEmpty() && query.isNotBlank()) {
                 item {
-                    Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                        Text(stringResource(R.string.chat_history_search_empty), color = MaterialTheme.colorScheme.outline)
-                    }
+                    EmptyPlaceholder(
+                        text = stringResource(R.string.chat_history_search_empty),
+                        modifier = Modifier.fillMaxWidth().padding(32.dp)
+                    )
                 }
             }
         }

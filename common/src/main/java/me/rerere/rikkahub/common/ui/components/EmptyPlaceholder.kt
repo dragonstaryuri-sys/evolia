@@ -20,12 +20,14 @@ import androidx.compose.ui.unit.dp
  *
  * 收敛自各页面手写的 5+ 套空态（图标 40/64dp、透明度、tint 各异）。
  * 尺寸由调用方通过 [modifier] 控制（如 Modifier.fillMaxSize()）。
+ * [subText] 为可选的引导/说明行（弱化样式，主文案下方）。
  */
 @Composable
 fun EmptyPlaceholder(
     text: String,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
+    subText: String? = null,
 ) {
     Column(
         modifier = modifier,
@@ -47,5 +49,14 @@ fun EmptyPlaceholder(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
         )
+        if (subText != null) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = subText,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                textAlign = TextAlign.Center
+            )
+        }
     }
 }

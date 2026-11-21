@@ -39,6 +39,7 @@ import androidx.navigation.NavController
 import kotlinx.coroutines.launch
 import me.rerere.ai.provider.ProviderManager
 import me.rerere.rikkahub.R
+import me.rerere.rikkahub.common.ui.components.EmptyPlaceholder
 import me.rerere.rikkahub.data.ai.tools.ToolDescriptionService
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.extensions.ExtensionRegistry
@@ -114,19 +115,11 @@ fun SettingMiniAppsPage(
         },
     ) { padding ->
         if (extensions.isEmpty()) {
-            Column(
-                modifier = Modifier.fillMaxSize().padding(padding).padding(32.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Spacer(Modifier.height(80.dp))
-                Text("暂无已安装扩展", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "前往 发现 → 拓展中心 创建或导入扩展",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            EmptyPlaceholder(
+                text = "暂无已安装扩展",
+                modifier = Modifier.fillMaxSize().padding(padding),
+                subText = "前往 发现 → 拓展中心 创建或导入扩展"
+            )
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(padding),

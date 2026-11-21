@@ -1,6 +1,7 @@
 package me.rerere.rikkahub.ui.pages.setting
 
 import androidx.compose.ui.graphics.RectangleShape
+import me.rerere.rikkahub.common.ui.components.EmptyPlaceholder
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
 import me.rerere.rikkahub.ui.pages.setting.components.SettingsGroup
 import me.rerere.rikkahub.ui.pages.setting.components.SettingGroupItem
@@ -684,18 +685,10 @@ private fun TtsTextFilterSettingsDialog(
                     ),
                     shape = AppShapes.CardLarge
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(32.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = stringResource(R.string.tts_filter_rules_no_rules),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    EmptyPlaceholder(
+                        text = stringResource(R.string.tts_filter_rules_no_rules),
+                        modifier = Modifier.fillMaxWidth().padding(32.dp)
+                    )
                 }
             } else {
                 Column(

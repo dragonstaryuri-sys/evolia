@@ -349,27 +349,11 @@ fun SettingModesPage(
                         ),
                         shape = AppShapes.CardLarge
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(32.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.modes_page_empty_title),
-                                    style = MaterialTheme.typography.titleMedium
-                                )
-                                Text(
-                                    text = stringResource(R.string.modes_page_empty_desc),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
+                        EmptyPlaceholder(
+                            text = stringResource(R.string.modes_page_empty_title),
+                            modifier = Modifier.fillMaxWidth().padding(32.dp),
+                            subText = stringResource(R.string.modes_page_empty_desc)
+                        )
                     }
                 }
             } else {

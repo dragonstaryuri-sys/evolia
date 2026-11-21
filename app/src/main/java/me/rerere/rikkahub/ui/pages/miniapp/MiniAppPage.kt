@@ -29,6 +29,7 @@ import androidx.navigation.NavController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import me.rerere.rikkahub.common.ui.components.EmptyPlaceholder
 import me.rerere.rikkahub.data.extensions.ExtensionRegistry
 import me.rerere.rikkahub.data.extensions.MiniAppBridgeSession
 import me.rerere.rikkahub.data.extensions.MiniAppStorageService
@@ -116,14 +117,10 @@ fun MiniAppPage(
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
             if (extension == null) {
                 // 扩展已卸载 / manifest 缺失
-                Surface(modifier = Modifier.fillMaxSize()) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(32.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text("小应用不存在或已被卸载")
-                    }
-                }
+EmptyPlaceholder(
+                    text = "小应用不存在或已被卸载",
+                    modifier = Modifier.fillMaxSize().padding(32.dp)
+                )
             } else {
                 MiniAppWebView(
                     appId = appId,

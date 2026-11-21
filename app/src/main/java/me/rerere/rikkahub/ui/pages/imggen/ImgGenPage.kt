@@ -722,28 +722,11 @@ private fun ImageGalleryScreen(
         modifier = Modifier.fillMaxSize()
     ) {
         if (generatedImages.itemCount == 0) {
-            Box(
+            EmptyPlaceholder(
+                text = stringResource(R.string.imggen_page_no_generated_images),
                 modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Collections,
-                        contentDescription = null,
-                        modifier = Modifier.size(64.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text(
-                        text = stringResource(R.string.imggen_page_no_generated_images),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
-                }
-            }
+                icon = Icons.Rounded.Collections
+            )
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),

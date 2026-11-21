@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import me.rerere.rikkahub.common.ui.components.EmptyPlaceholder
 import me.rerere.rikkahub.data.extensions.ExtensionCreator
 import me.rerere.rikkahub.data.extensions.InMemoryMiniAppStorage
 import me.rerere.rikkahub.data.extensions.ManifestValidator
@@ -132,14 +133,10 @@ fun MiniAppPreviewPage(
     ) { padding ->
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
             if (manifest == null || session == null) {
-                Surface(modifier = Modifier.fillMaxSize()) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(32.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text("草稿不存在或 Manifest 解析失败，无法预览")
-                    }
-                }
+EmptyPlaceholder(
+                    text = "草稿不存在或 Manifest 解析失败，无法预览",
+                    modifier = Modifier.fillMaxSize().padding(32.dp)
+                )
             } else {
                 Column(modifier = Modifier.fillMaxSize()) {
                     // 预览隔离说明横幅

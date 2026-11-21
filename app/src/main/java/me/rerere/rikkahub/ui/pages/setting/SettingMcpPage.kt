@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.ui.pages.setting
 
+import me.rerere.rikkahub.common.ui.components.EmptyPlaceholder
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
 
@@ -278,17 +279,11 @@ fun SettingMcpPage(vm: SettingVM = koinViewModel()) {
             }
 
             if (mcpConfigs.isEmpty()) {
-                Column(
+                EmptyPlaceholder(
+                    text = stringResource(R.string.setting_mcp_page_no_mcp_servers_found),
                     modifier = Modifier.align(Alignment.Center),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(text = stringResource(R.string.setting_mcp_page_no_mcp_servers_found))
-                    Text(
-                        text = stringResource(R.string.setting_mcp_page_add_one_to_get_started),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
+                    subText = stringResource(R.string.setting_mcp_page_add_one_to_get_started)
+                )
             }
         }
     }

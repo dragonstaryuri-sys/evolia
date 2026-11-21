@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.ui.pages.setting
 
+import me.rerere.rikkahub.common.ui.components.EmptyPlaceholder
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
 
 import androidx.compose.foundation.background
@@ -193,18 +194,10 @@ fun SettingRpOptimizationsPage(vm: SettingVM = koinViewModel()) {
                         ),
                         shape = AppShapes.CardLarge
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(32.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = stringResource(R.string.rp_opt_no_rules_yet),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        EmptyPlaceholder(
+                            text = stringResource(R.string.rp_opt_no_rules_yet),
+                            modifier = Modifier.fillMaxWidth().padding(32.dp)
+                        )
                     }
                 }
             } else {

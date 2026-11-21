@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.ui.pages.favorites
 
+import me.rerere.rikkahub.common.ui.components.EmptyPlaceholder
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import me.rerere.rikkahub.ui.components.nav.OneUITopAppBar
@@ -54,9 +55,10 @@ fun FavoritesPage() {
         }
     ) { padding ->
         if (favorites.itemCount == 0) {
-            Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                Text(stringResource(R.string.favorites_empty), color = MaterialTheme.colorScheme.outline)
-            }
+            EmptyPlaceholder(
+                text = stringResource(R.string.favorites_empty),
+                modifier = Modifier.fillMaxSize().padding(padding)
+            )
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(padding),

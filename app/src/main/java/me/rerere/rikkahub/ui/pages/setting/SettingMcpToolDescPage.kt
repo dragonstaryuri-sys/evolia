@@ -26,6 +26,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.ui.platform.LocalContext
+import me.rerere.rikkahub.common.ui.components.EmptyPlaceholder
 import me.rerere.rikkahub.common.ui.components.InlineSpinner
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -118,16 +119,12 @@ fun SettingMcpToolDescPage(vm: McpToolDescVM = koinViewModel()) {
             .nestedScroll(scrollBehavior.nestedScrollConnection)
     ) { innerPadding ->
         if (uiState.items.isEmpty()) {
-            Column(
+            EmptyPlaceholder(
+                text = stringResource(R.string.mcp_tool_desc_empty),
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-                    .padding(32.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(stringResource(R.string.mcp_tool_desc_empty))
-            }
+            )
         } else {
             Column(
                 modifier = Modifier
