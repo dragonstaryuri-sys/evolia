@@ -57,6 +57,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.rerere.rikkahub.AppScope
 import me.rerere.rikkahub.Screen
+import me.rerere.rikkahub.common.ui.components.InputDialog
 import me.rerere.rikkahub.data.extensions.ExtensionCreator
 import me.rerere.rikkahub.data.extensions.ExtensionDraftValidator
 import me.rerere.rikkahub.data.extensions.ExtensionImportExport
@@ -121,7 +122,9 @@ internal fun CreateDraftDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = AppShapes.CardMedium,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        shape = AppShapes.Dialog,
         title = { Text("新建扩展草稿") },
         text = {
             // 内容可滚动：窗口 RESIZE 后高度不足时仍可完整看到输入框
@@ -481,7 +484,9 @@ private fun DraftEditorScreen(
         AlertDialog(
             onDismissRequest = { validationUi = null },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shape = AppShapes.CardMedium,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            shape = AppShapes.Dialog,
             title = {
                 Text(
                     when {
@@ -557,7 +562,9 @@ private fun DraftEditorScreen(
         AlertDialog(
             onDismissRequest = { installError = null },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shape = AppShapes.CardMedium,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            shape = AppShapes.Dialog,
             title = { Text("无法安装") },
             text = { Text(error) },
             confirmButton = {
@@ -588,37 +595,29 @@ private fun DraftEditorScreen(
 
     // 新建文件弹窗
     if (showNewFileDialog) {
-        AlertDialog(
+        // Phase 1.7: 迁移共享 InputDialog（内置 DialogImeResizeEffect）
+        InputDialog(
             onDismissRequest = { showNewFileDialog = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shape = AppShapes.CardMedium,
-            title = { Text("新建文件") },
-            text = {
-                OutlinedTextField(
-                    value = newFilePath,
-                    onValueChange = { newFilePath = it },
-                    label = { Text("相对路径（如 web/app.js）") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val path = newFilePath.trim()
-                    scope.launch {
-                        val created = withContext(Dispatchers.IO) { creator.createFile(draftId, path) }
-                        if (created) {
-                            files = withContext(Dispatchers.IO) { creator.listFiles(draftId) }
-                            loadSelectedFile(path)
-                        }
+            onConfirm = {
+                val path = newFilePath.trim()
+                scope.launch {
+                    val created = withContext(Dispatchers.IO) { creator.createFile(draftId, path) }
+                    if (created) {
+                        files = withContext(Dispatchers.IO) { creator.listFiles(draftId) }
+                        loadSelectedFile(path)
                     }
-                    showNewFileDialog = false
-                    newFilePath = ""
-                }, enabled = newFilePath.isNotBlank()) { Text("创建") }
+                }
+                showNewFileDialog = false
+                newFilePath = ""
             },
-            dismissButton = {
-                TextButton(onClick = { showNewFileDialog = false; newFilePath = "" }) { Text("取消") }
-            },
+            title = "新建文件",
+            value = newFilePath,
+            onValueChange = { newFilePath = it },
+            confirmText = "创建",
+            confirmEnabled = newFilePath.isNotBlank(),
+            label = "相对路径（如 web/app.js）",
+            singleLine = true,
+            dismissText = "取消",
         )
     }
 }

@@ -40,6 +40,7 @@ import kotlinx.coroutines.launch
 import me.rerere.ai.provider.ProviderManager
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.common.ui.components.EmptyPlaceholder
+import me.rerere.rikkahub.common.ui.components.InputDialog
 import me.rerere.rikkahub.data.ai.tools.ToolDescriptionService
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.extensions.ExtensionRegistry
@@ -314,67 +315,45 @@ fun SettingMiniAppsPage(
 
     // ---------- 描述编辑弹窗 ----------
     editingTool?.let { tool ->
-        AlertDialog(
+        // Phase 1.7: 迁移共享 InputDialog（内置 DialogImeResizeEffect）
+        InputDialog(
             onDismissRequest = { editingTool = null },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shape = AppShapes.CardMedium,
-            title = { Text("自定义描述：${tool.name}") },
-            text = {
-                OutlinedTextField(
-                    value = editingDescription,
-                    onValueChange = { editingDescription = it },
-                    minLines = 3,
-                    maxLines = 8,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+            onConfirm = {
+                val newDesc = editingDescription.trim()
+                scope.launch {
+                    val appId = sheetExtension?.appId ?: return@launch
+                    registry.setToolCustomDescription(
+                        appId, tool.toolId,
+                        newDesc.takeIf { it.isNotBlank() && it != tool.description },
+                    )
+                }
+                editingTool = null
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    val newDesc = editingDescription.trim()
-                    scope.launch {
-                        val appId = sheetExtension?.appId ?: return@launch
-                        registry.setToolCustomDescription(
-                            appId, tool.toolId,
-                            newDesc.takeIf { it.isNotBlank() && it != tool.description },
-                        )
-                    }
-                    editingTool = null
-                }) { Text("保存") }
-            },
-            dismissButton = {
-                TextButton(onClick = { editingTool = null }) { Text("取消") }
-            },
+            title = "自定义描述：${tool.name}",
+            value = editingDescription,
+            onValueChange = { editingDescription = it },
+            confirmText = "保存",
+            dismissText = "取消",
         )
     }
 
     // ---------- AI 简化预览弹窗 ----------
     simplifyPreview?.let { tool ->
-        AlertDialog(
+        // Phase 1.7: 迁移共享 InputDialog（内置 DialogImeResizeEffect）
+        InputDialog(
             onDismissRequest = { simplifyPreview = null },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shape = AppShapes.CardMedium,
-            title = { Text("简化描述：${tool.name}") },
-            text = {
-                OutlinedTextField(
-                    value = simplifyPreviewText,
-                    onValueChange = { simplifyPreviewText = it },
-                    minLines = 3,
-                    maxLines = 8,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+            onConfirm = {
+                scope.launch {
+                    val appId = sheetExtension?.appId ?: return@launch
+                    registry.setToolCustomDescription(appId, tool.toolId, simplifyPreviewText.trim())
+                }
+                simplifyPreview = null
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    scope.launch {
-                        val appId = sheetExtension?.appId ?: return@launch
-                        registry.setToolCustomDescription(appId, tool.toolId, simplifyPreviewText.trim())
-                    }
-                    simplifyPreview = null
-                }) { Text("应用") }
-            },
-            dismissButton = {
-                TextButton(onClick = { simplifyPreview = null }) { Text("取消") }
-            },
+            title = "简化描述：${tool.name}",
+            value = simplifyPreviewText,
+            onValueChange = { simplifyPreviewText = it },
+            confirmText = "应用",
+            dismissText = "取消",
         )
     }
 }

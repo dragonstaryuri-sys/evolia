@@ -35,6 +35,7 @@ fun InputDialog(
     label: String? = null,
     singleLine: Boolean = false,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    confirmEnabled: Boolean = true,
 ) {
     DialogImeResizeEffect()
     AlertDialog(

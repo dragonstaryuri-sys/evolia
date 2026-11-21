@@ -171,7 +171,9 @@ EmptyPlaceholder(
                 dialogRequest = null
             },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shape = AppShapes.CardMedium,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            shape = AppShapes.Dialog,
             title = { Text(request.title) },
             text = { Text(request.message) },
             confirmButton = {

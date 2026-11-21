@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.common.ui.components
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +27,8 @@ fun ConfirmDialog(
     text: String? = null,
     dismissText: String? = null,
     dangerous: Boolean = false,
+    // 自定义正文槽（如内嵌开关的复合确认），渲染在 [text] 下方
+    content: (@Composable () -> Unit)? = null,
 ) {
     val confirmColor = if (dangerous) {
         MaterialTheme.colorScheme.error
@@ -42,9 +45,14 @@ fun ConfirmDialog(
         title = {
             Text(text = title)
         },
-        text = if (text != null) {
+        text = if (text != null || content != null) {
             {
-                Text(text = text)
+                Column {
+                    if (text != null) {
+                        Text(text = text)
+                    }
+                    content?.invoke()
+                }
             }
         } else null,
         confirmButton = {

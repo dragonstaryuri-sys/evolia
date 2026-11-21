@@ -467,7 +467,9 @@ fun ExtensionWorkshopPage(
         AlertDialog(
             onDismissRequest = { showExportDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shape = AppShapes.CardMedium,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            shape = AppShapes.Dialog,
             title = { Text("导出扩展包") },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
@@ -568,63 +570,53 @@ fun ExtensionWorkshopPage(
     // ---------- 卸载确认（数据保留选择，详设 14.5；卡片与详情抽屉共用） ----------
     if (showUninstallDialog) {
         val target = uninstallTarget ?: sheetExtension
-        AlertDialog(
+        // Phase 1.7: 迁移共享 ConfirmDialog（dangerous=true，内嵌「同时删除数据」开关走 content 槽）
+        ConfirmDialog(
             onDismissRequest = {
                 uninstallTarget = null
                 showUninstallDialog = false
             },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shape = AppShapes.CardMedium,
-            title = { Text("卸载扩展") },
-            text = {
-                Column {
-                    Text("是否卸载「${target?.name.orEmpty()}」？")
-                    Spacer(Modifier.height(8.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        HapticSwitch(
-                            checked = uninstallDeleteData,
-                            onCheckedChange = { uninstallDeleteData = it },
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            "同时删除应用数据（默认保留）",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (uninstallDeleteData) MaterialTheme.colorScheme.error
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+            onConfirm = {
+                val appId = target?.appId ?: return@ConfirmDialog
+                // 确认后立即收起确认弹窗与详情抽屉，再异步执行卸载，
+                // 结果用顶部 Toast（toolbar 形式）提示
+                showUninstallDialog = false
+                sheetExtension = null
+                uninstallTarget = null
+                val deleteData = uninstallDeleteData
+                scope.launch {
+                    runCatching { installer.uninstall(appId, deleteMiniAppData = deleteData) }
+                        .onSuccess {
+                            toaster.show(message = "已卸载", type = ToastType.Success)
+                        }
+                        .onFailure { e ->
+                            toaster.show(
+                                message = "卸载失败：${e.message}",
+                                type = ToastType.Error,
+                            )
+                        }
                 }
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    val appId = target?.appId ?: return@TextButton
-                    // 确认后立即收起确认弹窗与详情抽屉，再异步执行卸载，
-                    // 结果用顶部 Toast（toolbar 形式）提示
-                    showUninstallDialog = false
-                    sheetExtension = null
-                    uninstallTarget = null
-                    val deleteData = uninstallDeleteData
-                    scope.launch {
-                        runCatching { installer.uninstall(appId, deleteMiniAppData = deleteData) }
-                            .onSuccess {
-                                toaster.show(message = "已卸载", type = ToastType.Success)
-                            }
-                            .onFailure { e ->
-                                toaster.show(
-                                    message = "卸载失败：${e.message}",
-                                    type = ToastType.Error,
-                                )
-                            }
-                    }
-                }) {
-                    Text("卸载", color = MaterialTheme.colorScheme.error)
+            title = "卸载扩展",
+            text = "是否卸载「${target?.name.orEmpty()}」？",
+            confirmText = "卸载",
+            dismissText = "取消",
+            dangerous = true,
+            content = {
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    HapticSwitch(
+                        checked = uninstallDeleteData,
+                        onCheckedChange = { uninstallDeleteData = it },
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "同时删除应用数据（默认保留）",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (uninstallDeleteData) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    uninstallTarget = null
-                    showUninstallDialog = false
-                }) { Text("取消") }
             },
         )
     }
@@ -637,7 +629,9 @@ fun ExtensionWorkshopPage(
                 updateError = null
             },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shape = AppShapes.CardMedium,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            shape = AppShapes.Dialog,
             title = { Text("导入失败") },
             text = { Text(error) },
             confirmButton = {

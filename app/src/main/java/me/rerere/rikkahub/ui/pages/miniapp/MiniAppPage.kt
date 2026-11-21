@@ -139,7 +139,9 @@ EmptyPlaceholder(
         AlertDialog(
             onDismissRequest = { pendingPermission = null },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shape = AppShapes.CardMedium,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            shape = AppShapes.Dialog,
             title = { Text("权限请求") },
             text = {
                 Text("「${extension?.name ?: "该小应用"}」请求使用「$permissionName」权限，是否授权？")
@@ -168,7 +170,9 @@ EmptyPlaceholder(
                 dialogRequest = null
             },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shape = AppShapes.CardMedium,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            shape = AppShapes.Dialog,
             title = { Text(request.title) },
             text = { Text(request.message) },
             confirmButton = {
