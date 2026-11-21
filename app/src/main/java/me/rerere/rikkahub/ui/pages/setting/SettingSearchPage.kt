@@ -101,6 +101,7 @@ import me.rerere.rikkahub.ui.hooks.HapticPattern
 import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
 import me.rerere.rikkahub.ui.theme.AppShapes
 import me.rerere.rikkahub.ui.theme.groupContainerColor
+import me.rerere.rikkahub.ui.theme.sheetNestedItemColor
 import me.rerere.rikkahub.utils.plus
 import me.rerere.search.SearchCommonOptions
 import me.rerere.search.SearchService
@@ -744,7 +745,8 @@ private fun AddSearchServiceButton(
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = shape,
-                                color = if (LocalDarkMode.current) Color.Black else MaterialTheme.colorScheme.surfaceContainerHigh
+                                // K5 弹层嵌套项：原深色纯黑直写与 Provider/MCP 同语义弹层（Lowest）不一致，统一收敛
+                            color = sheetNestedItemColor()
                             ) {
                                 Row(
                                     modifier = Modifier

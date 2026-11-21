@@ -584,7 +584,8 @@ private fun DiaryImagePickerSection(
                         Icon(
                             Icons.Rounded.Close,
                             null,
-                            tint = Color.White,
+                            // error 底上的配套前景色（原 Color.White 直写）
+                            tint = MaterialTheme.colorScheme.onError,
                             modifier = Modifier.size(16.dp)
                         )
                     }

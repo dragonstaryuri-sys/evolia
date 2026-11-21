@@ -103,6 +103,7 @@ import androidx.compose.material.icons.rounded.Close
 import me.rerere.rikkahub.common.ui.components.ConfirmDialog
 import me.rerere.rikkahub.ui.theme.AppShapes
 import me.rerere.rikkahub.ui.theme.groupContainerColor
+import me.rerere.rikkahub.ui.theme.sheetNestedItemColor
 import me.rerere.rikkahub.ui.components.ui.ToastType
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material.icons.rounded.Schedule
@@ -1251,7 +1252,8 @@ private fun AddTTSProviderButton(onAdd: (TTSProviderSetting) -> Unit) {
                             },
                             modifier = Modifier.fillMaxWidth(),
                             shape = shape,
-                            color = if (LocalDarkMode.current) Color.Black else MaterialTheme.colorScheme.surfaceContainerHigh
+                            // K5 弹层嵌套项：原深色纯黑直写与 Provider/MCP 同语义弹层（Lowest）不一致，统一收敛
+                            color = sheetNestedItemColor()
                         ) {
                             Row(
                                 modifier = Modifier

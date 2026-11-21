@@ -137,3 +137,17 @@ fun groupContainerColor(): Color = if (LocalDarkMode.current) {
 } else {
     MaterialTheme.colorScheme.surfaceContainerHigh
 }
+
+/**
+ * 弹层内嵌套项卡片的标准背景色（暗色 surfaceContainerLowest / 亮色 surfaceContainerHigh）。
+ *
+ * 仅用于 ModalBottomSheet / Dialog 内部的列表项、操作卡、预设项（卡片语义分类 K5）：
+ * 浮层容器为 surfaceContainerHigh 时，嵌套项下沉一档形成层级对比。
+ * 页面级分组容器请使用 [groupContainerColor]，两者禁止混用。
+ */
+@Composable
+fun sheetNestedItemColor(): Color = if (LocalDarkMode.current) {
+    MaterialTheme.colorScheme.surfaceContainerLowest
+} else {
+    MaterialTheme.colorScheme.surfaceContainerHigh
+}

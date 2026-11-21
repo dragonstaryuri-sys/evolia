@@ -626,7 +626,7 @@ private fun WebDavPage(
                     ) {
                         Text(
                             text = stringResource(R.string.backup_page_loading_failed, it.message ?: ""),
-                            color = Color.Red
+                            color = MaterialTheme.colorScheme.error
                         )
                     }
                 }.onLoading {
