@@ -1,12 +1,11 @@
 package me.rerere.rikkahub.ui.pages.setting
 
-import androidx.compose.ui.graphics.RectangleShape
 import me.rerere.rikkahub.common.ui.components.EmptyPlaceholder
 import me.rerere.rikkahub.ui.components.ui.groupedShape
 import me.rerere.rikkahub.ui.components.ui.SettingsTabRow
 import me.rerere.rikkahub.ui.components.ui.SettingsTabItem
 import me.rerere.rikkahub.ui.components.ui.PresetPickerSheet
-import me.rerere.rikkahub.ui.theme.LocalDarkMode
+import me.rerere.rikkahub.ui.components.ui.ServiceListSkeleton
 import me.rerere.rikkahub.ui.pages.setting.components.SettingsGroup
 import me.rerere.rikkahub.ui.pages.setting.components.SettingGroupItem
 
@@ -89,17 +88,11 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.animation.core.spring
 import me.rerere.rikkahub.ui.components.ui.ItemPosition
 import me.rerere.rikkahub.ui.components.ui.PhysicsSwipeToDelete
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Close
@@ -1232,131 +1225,70 @@ private fun TTSProviderItemContent(
     onEdit: () -> Unit,
     dragHandle: @Composable () -> Unit
 ) {
-    val backgroundColor by androidx.compose.animation.animateColorAsState(
-        targetValue = if (isSelected) {
-            MaterialTheme.colorScheme.primaryContainer
-        } else {
-            groupContainerColor()
-        },
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = 400f),
-        label = "selectionBackground"
-    )
-    val textColor by androidx.compose.animation.animateColorAsState(
-        targetValue = if (isSelected) {
-            MaterialTheme.colorScheme.onPrimaryContainer
-        } else {
-            MaterialTheme.colorScheme.onSurface
-        },
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = 400f),
-        label = "textColor"
-    )
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RectangleShape)
-            .background(backgroundColor)
-            .clickable {
-                onSelect()
-            }
-            .padding(16.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        when (provider) {
-            is TTSProviderSetting.SystemTTS -> {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .background(
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            shape = me.rerere.rikkahub.ui.hooks.rememberAvatarShape(false)
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PhoneAndroid,
-                        contentDescription = null,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            }
-            else -> {
-                val providerTypeName = when (provider) {
-                    is TTSProviderSetting.OpenAI -> "OpenAI"
-                    is TTSProviderSetting.Mimo -> "Mimo"
-                    is TTSProviderSetting.Gemini -> "Google"
-                    is TTSProviderSetting.MiniMax -> "MiniMax"
-                    is TTSProviderSetting.ElevenLabs -> "ElevenLabs"
-                    is TTSProviderSetting.Azure -> "Azure"
-                    is TTSProviderSetting.FishAudio -> "Fish Audio"
-                    is TTSProviderSetting.SystemTTS -> "System"
-                    is TTSProviderSetting.Custom -> "OpenAI"
-                }
-                AutoProviderIcon(
-                    name = providerTypeName,
-                    modifier = Modifier.size(40.dp)
-                )
-            }
-        }
-
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = if (provider is TTSProviderSetting.SystemTTS) Arrangement.spacedBy(8.dp) else Arrangement.Center,
-        ) {
-            @Suppress("DEPRECATION")
-            Text(
-                text = provider.name.ifEmpty { stringResource(R.string.setting_tts_page_default_name) },
-                style = MaterialTheme.typography.titleMedium,
-                color = textColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            if (provider is TTSProviderSetting.SystemTTS) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(24.dp)
-                        .clipToBounds()
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.wrapContentWidth(align = Alignment.Start, unbounded = true)
-                    ) {
-                        Tag(type = TagType.SUCCESS) {
-                            Text("Local")
-                        }
-                    }
+    ServiceListSkeleton(
+        icon = {
+            when (provider) {
+                is TTSProviderSetting.SystemTTS -> {
                     Box(
                         modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .size(width = 40.dp, height = 24.dp)
+                            .size(40.dp)
                             .background(
-                                brush = Brush.horizontalGradient(
-                                    colors = listOf(
-                                        Color.Transparent,
-                                        backgroundColor
-                                    )
-                                )
-                            )
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                shape = me.rerere.rikkahub.ui.hooks.rememberAvatarShape(false)
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PhoneAndroid,
+                            contentDescription = null,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+                else -> {
+                    val providerTypeName = when (provider) {
+                        is TTSProviderSetting.OpenAI -> "OpenAI"
+                        is TTSProviderSetting.Mimo -> "Mimo"
+                        is TTSProviderSetting.Gemini -> "Google"
+                        is TTSProviderSetting.MiniMax -> "MiniMax"
+                        is TTSProviderSetting.ElevenLabs -> "ElevenLabs"
+                        is TTSProviderSetting.Azure -> "Azure"
+                        is TTSProviderSetting.FishAudio -> "Fish Audio"
+                        is TTSProviderSetting.SystemTTS -> "System"
+                        is TTSProviderSetting.Custom -> "OpenAI"
+                    }
+                    AutoProviderIcon(
+                        name = providerTypeName,
+                        modifier = Modifier.size(40.dp)
                     )
                 }
             }
-        }
-
-        IconButton(
-            onClick = {
-                onEdit()
+        },
+        title = provider.name.ifEmpty { stringResource(R.string.setting_tts_page_default_name) },
+        onClick = onSelect,
+        tags = if (provider is TTSProviderSetting.SystemTTS) {
+            {
+                Tag(type = TagType.SUCCESS) {
+                    Text("Local")
+                }
             }
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Settings,
-                contentDescription = stringResource(R.string.setting_tts_page_more_options_content_description)
-            )
-        }
-
-        dragHandle()
-    }
+        } else {
+            null
+        },
+        trailing = {
+            IconButton(
+                onClick = {
+                    onEdit()
+                }
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Settings,
+                    contentDescription = stringResource(R.string.setting_tts_page_more_options_content_description)
+                )
+            }
+        },
+        dragHandle = dragHandle,
+        selected = isSelected,
+        animatedSelection = true,
+    )
 }

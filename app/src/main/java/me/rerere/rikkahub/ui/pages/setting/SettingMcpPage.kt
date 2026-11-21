@@ -31,9 +31,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -54,6 +51,7 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
+import me.rerere.rikkahub.ui.components.ui.grayscale
 import me.rerere.rikkahub.ui.components.ui.HapticSwitch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -75,7 +73,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -463,28 +460,8 @@ private fun McpServerItem(
             MaterialTheme.colorScheme.surface
 
         // Grayscale modifier for disabled items
-        val saturationMatrix = remember {
-            android.graphics.ColorMatrix().apply { setSaturation(0f) }
-        }
-        val colorFilter = remember(saturationMatrix) {
-            android.graphics.ColorMatrixColorFilter(saturationMatrix)
-        }
-        val grayscalePaint = remember {
-            android.graphics.Paint().apply {
-                this.colorFilter = colorFilter
-            }
-        }
-
         val grayscaleModifier = if (!item.commonOptions.enable) {
-            Modifier
-                .graphicsLayer { alpha = 0.99f }
-                .drawWithContent {
-                    drawIntoCanvas { canvas ->
-                        canvas.nativeCanvas.saveLayer(null, grayscalePaint)
-                        drawContent()
-                        canvas.nativeCanvas.restore()
-                    }
-                }
+            Modifier.grayscale()
         } else {
             Modifier
         }

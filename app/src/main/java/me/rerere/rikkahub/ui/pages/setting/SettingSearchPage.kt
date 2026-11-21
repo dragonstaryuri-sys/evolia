@@ -1,18 +1,15 @@
 package me.rerere.rikkahub.ui.pages.setting
 
-import androidx.compose.ui.graphics.RectangleShape
 import me.rerere.rikkahub.ui.components.ui.groupedShape
+import me.rerere.rikkahub.ui.components.ui.ServiceListSkeleton
 import me.rerere.rikkahub.ui.components.ui.PresetPickerSheet
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
 
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -25,7 +22,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -76,7 +72,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -84,7 +79,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -100,7 +94,6 @@ import me.rerere.rikkahub.ui.components.ui.PhysicsSwipeToDelete
 import me.rerere.rikkahub.ui.components.ui.Tag
 import me.rerere.rikkahub.ui.components.ui.TagType
 import me.rerere.rikkahub.ui.theme.AppShapes
-import me.rerere.rikkahub.ui.theme.groupContainerColor
 import me.rerere.rikkahub.ui.theme.sheetNestedItemColor
 import me.rerere.rikkahub.utils.plus
 import me.rerere.search.SearchCommonOptions
@@ -662,75 +655,28 @@ private fun SearchServiceItemContent(
 ) {
     val serviceName = SearchServiceOptions.TYPES[service::class] ?: "Unknown"
     val hasScraping = SearchService.getService(service).scrapingParameters != null
-    
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RectangleShape)
-            .background(groupContainerColor())
-            .clickable {
-                onClick()
-            }
-            .padding(16.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        AutoAIIcon(
-            name = serviceName,
-            modifier = Modifier.size(40.dp)
-        )
-        
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = serviceName,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+
+    ServiceListSkeleton(
+        icon = {
+            AutoAIIcon(
+                name = serviceName,
+                modifier = Modifier.size(40.dp)
             )
-            
-            // Tags row
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(24.dp)
-                    .clipToBounds()
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.wrapContentWidth(align = Alignment.Start, unbounded = true)
-                ) {
-                    Tag(type = TagType.DEFAULT) {
-                        Text(stringResource(R.string.search_ability_search))
-                    }
-                    if (hasScraping) {
-                        Tag(type = TagType.DEFAULT) {
-                            Text(stringResource(R.string.search_ability_scrape))
-                        }
-                    }
-                }
-                // Fade gradient overlay
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .size(width = 40.dp, height = 24.dp)
-                        .background(
-                            brush = Brush.horizontalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    groupContainerColor()
-                                )
-                            )
-                        )
-                )
+        },
+        title = serviceName,
+        onClick = onClick,
+        tags = {
+            Tag(type = TagType.DEFAULT) {
+                Text(stringResource(R.string.search_ability_search))
             }
-        }
-        
-        dragHandle()
-    }
+            if (hasScraping) {
+                Tag(type = TagType.DEFAULT) {
+                    Text(stringResource(R.string.search_ability_scrape))
+                }
+            }
+        },
+        dragHandle = dragHandle,
+    )
 }
 
 @Composable

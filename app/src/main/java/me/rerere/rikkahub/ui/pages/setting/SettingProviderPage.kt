@@ -20,9 +20,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -33,8 +31,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.material.icons.Icons
@@ -85,7 +81,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -114,6 +109,7 @@ import me.rerere.rikkahub.ui.components.ui.Tag
 import me.rerere.rikkahub.ui.components.ui.TagType
 import me.rerere.rikkahub.ui.components.ui.decodeProviderSetting
 import me.rerere.rikkahub.ui.components.ui.groupedShape
+import me.rerere.rikkahub.ui.components.ui.ServiceListSkeleton
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.hooks.useEditState
@@ -865,141 +861,51 @@ private fun ProviderItemContent(
     dragHandle: @Composable () -> Unit,
     onClick: () -> Unit
 ) {
-    // Define the normal card color (used for both enabled background and disabled border)
     val normalCardColor = groupContainerColor()
 
-    // Disabled cards: transparent background (black in dark mode) with outline
-    val disabledBackground = if (me.rerere.rikkahub.ui.theme.LocalDarkMode.current)
-        MaterialTheme.colorScheme.surfaceContainerLowest
-    else
-        MaterialTheme.colorScheme.surface
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(animatedShape)
-            .then(
-                if (!provider.enabled) {
-                    Modifier
-                        .background(disabledBackground, animatedShape)
-                        .border(3.dp, normalCardColor, animatedShape)
-                } else {
-                    Modifier.background(normalCardColor)
-                }
+    ServiceListSkeleton(
+        icon = {
+            ProviderIcon(
+                provider = provider,
+                modifier = Modifier.size(40.dp)
             )
-            .clickable {
-                onClick()
-            }
-            .padding(16.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        // Desaturation for disabled providers - use Paint with ColorFilter for grayscale
-        // IMPORTANT: remember must be called unconditionally (outside of if/else)
-        val saturationMatrix = remember {
-            android.graphics.ColorMatrix().apply { setSaturation(0f) }
-        }
-        val colorFilter = remember(saturationMatrix) {
-            android.graphics.ColorMatrixColorFilter(saturationMatrix)
-        }
-        val grayscalePaint = remember {
-            android.graphics.Paint().apply {
-                this.colorFilter = colorFilter
-            }
-        }
-
-        val grayscaleModifier = if (!provider.enabled) {
-            Modifier
-                .graphicsLayer { alpha = 0.99f } // Force offscreen buffer
-                .drawWithContent {
-                    drawIntoCanvas { canvas ->
-                        canvas.nativeCanvas.saveLayer(null, grayscalePaint)
-                        drawContent()
-                        canvas.nativeCanvas.restore()
-                    }
+        },
+        title = provider.name,
+        onClick = onClick,
+        shape = animatedShape,
+        containerColor = normalCardColor,
+        enabled = provider.enabled,
+        tags = {
+            // Show disabled tag only for disabled providers (gray styling)
+            if (!provider.enabled) {
+                Tag(type = TagType.DEFAULT) {
+                    Text(stringResource(R.string.setting_provider_page_disabled))
                 }
-        } else {
-            Modifier
-        }
-
-        ProviderIcon(
-            provider = provider,
-            modifier = Modifier
-                .size(40.dp)
-                .then(grayscaleModifier)
-        )
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = provider.name,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            // Non-interactive tag row with fixed height - fades to card background at right edge
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(24.dp)
-                    .clipToBounds()
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.wrapContentWidth(align = Alignment.Start, unbounded = true)
-                ) {
-                    // Show disabled tag only for disabled providers (gray styling)
-                    if (!provider.enabled) {
-                        Tag(type = TagType.DEFAULT) {
-                            Text(stringResource(R.string.setting_provider_page_disabled))
-                        }
-                    }
-                    Tag(type = TagType.INFO) {
-                        Text(
-                            stringResource(
-                                R.string.setting_provider_page_model_count,
-                                provider.models.size
-                            )
-                        )
-                    }
-                    if (provider.name == "AiHubMix") {
-                        Tag(type = TagType.INFO) {
-                            Text("10% off")
-                        }
-                    }
-                    // Show provider's assigned tags
-                    provider.tags.forEach { tagId ->
-                        providerTags.find { it.id == tagId }?.let { tag ->
-                            Tag(type = TagType.DEFAULT) {
-                                Text(tag.name)
-                            }
-                        }
-                    }
-                }
-                // Fade gradient overlay to card background color (matches enabled/disabled state)
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .size(width = 40.dp, height = 24.dp)
-                        .background(
-                            brush = Brush.horizontalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    if (provider.enabled) {
-                                        normalCardColor
-                                    } else {
-                                        disabledBackground
-                                    }
-                                )
-                            )
-                        )
+            }
+            Tag(type = TagType.INFO) {
+                Text(
+                    stringResource(
+                        R.string.setting_provider_page_model_count,
+                        provider.models.size
+                    )
                 )
             }
-        }
-        dragHandle()
-    }
+            if (provider.name == "AiHubMix") {
+                Tag(type = TagType.INFO) {
+                    Text("10% off")
+                }
+            }
+            // Show provider's assigned tags
+            provider.tags.forEach { tagId ->
+                providerTags.find { it.id == tagId }?.let { tag ->
+                    Tag(type = TagType.DEFAULT) {
+                        Text(tag.name)
+                    }
+                }
+            }
+        },
+        dragHandle = dragHandle,
+    )
 }
 
 @Composable

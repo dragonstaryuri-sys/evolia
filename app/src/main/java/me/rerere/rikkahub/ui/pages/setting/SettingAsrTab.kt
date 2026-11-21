@@ -1,9 +1,6 @@
 package me.rerere.rikkahub.ui.pages.setting
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,19 +38,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import me.rerere.asr.provider.ASRProviderSetting
 import me.rerere.rikkahub.R
+import me.rerere.rikkahub.ui.components.ui.ServiceListSkeleton
 import me.rerere.rikkahub.ui.theme.AppShapes
-import me.rerere.rikkahub.ui.theme.LocalDarkMode
-import me.rerere.rikkahub.ui.theme.groupContainerColor
 import me.rerere.rikkahub.ui.hooks.rememberAvatarShape
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
@@ -186,110 +180,66 @@ private fun ASRProviderItem(
     onSelect: () -> Unit,
     onEdit: () -> Unit
 ) {
-    // 选中 / 未选中背景色动画（对齐 TTS）
-    val backgroundColor by animateColorAsState(
-        targetValue = if (isSelected) {
-            MaterialTheme.colorScheme.primaryContainer
-        } else {
-            groupContainerColor()
-        },
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = 400f),
-        label = "asrSelectionBackground"
-    )
-    // 选中 / 未选中文字颜色动画（对齐 TTS）
-    val textColor by animateColorAsState(
-        targetValue = if (isSelected) {
-            MaterialTheme.colorScheme.onPrimaryContainer
-        } else {
-            MaterialTheme.colorScheme.onSurface
-        },
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = 400f),
-        label = "asrTextColor"
-    )
-    // 选中时更大的圆角（对齐 TTS）
-    val shapeRadius = if (isSelected) 100.dp else 24.dp
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(shapeRadius))
-            .background(backgroundColor)
-            .clickable {
-                onSelect()
-            }
-            .padding(16.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        // Provider Icon（40dp，对齐 TTS）
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .background(
-                    color = if (isSelected) {
-                        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)
-                    } else {
-                        MaterialTheme.colorScheme.secondaryContainer
-                    },
-                    shape = rememberAvatarShape(false)
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = when (provider) {
-                    is ASRProviderSetting.SystemASR -> Icons.Rounded.PhoneAndroid
-                    is ASRProviderSetting.EvoliaASR -> Icons.Rounded.AutoAwesome
-                    is ASRProviderSetting.OnlineASR -> Icons.Rounded.Cloud
-                    is ASRProviderSetting.LocalSenseVoiceASR -> Icons.Rounded.GraphicEq
-                },
-                contentDescription = null,
-                modifier = Modifier.size(24.dp)
-            )
-        }
-
-        // 名称 + 副标题
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = provider.name.ifBlank { providerDisplayName(provider) },
-                style = MaterialTheme.typography.titleMedium,
-                color = textColor,
-                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = providerDisplayName(provider),
-                style = MaterialTheme.typography.bodyMedium,
-                color = textColor.copy(alpha = 0.7f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        // 选中指示 Check 图标（对齐 TTS 选中视觉）
-        if (isSelected) {
-            Icon(
-                imageVector = Icons.Rounded.Check,
-                contentDescription = null,
-                tint = textColor,
-                modifier = Modifier.size(20.dp)
-            )
-        }
-
-        // 设置按钮（用 Settings 图标，对齐 TTS）。EvoliaASR 不可编辑。
-        if (provider !is ASRProviderSetting.EvoliaASR) {
-            IconButton(onClick = onEdit) {
+    ServiceListSkeleton(
+        icon = {
+            // Provider Icon（40dp，对齐 TTS）
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .background(
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)
+                        } else {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        },
+                        shape = rememberAvatarShape(false)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
                 Icon(
-                    imageVector = Icons.Rounded.Settings,
-                    contentDescription = stringResource(R.string.settings),
-                    tint = textColor
+                    imageVector = when (provider) {
+                        is ASRProviderSetting.SystemASR -> Icons.Rounded.PhoneAndroid
+                        is ASRProviderSetting.EvoliaASR -> Icons.Rounded.AutoAwesome
+                        is ASRProviderSetting.OnlineASR -> Icons.Rounded.Cloud
+                        is ASRProviderSetting.LocalSenseVoiceASR -> Icons.Rounded.GraphicEq
+                    },
+                    contentDescription = null,
+                    modifier = Modifier.size(24.dp)
                 )
             }
-        }
-    }
+        },
+        title = provider.name.ifBlank { providerDisplayName(provider) },
+        subtitle = providerDisplayName(provider),
+        onClick = onSelect,
+        // 选中时更大的圆角（对齐 TTS）
+        shape = RoundedCornerShape(if (isSelected) 100.dp else 24.dp),
+        contentSpacing = 2.dp,
+        titleFontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+        selected = isSelected,
+        animatedSelection = true,
+        trailing = { contentColor ->
+            // 选中指示 Check 图标（对齐 TTS 选中视觉）
+            if (isSelected) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            // 设置按钮（用 Settings 图标，对齐 TTS）。EvoliaASR 不可编辑。
+            if (provider !is ASRProviderSetting.EvoliaASR) {
+                IconButton(onClick = onEdit) {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = stringResource(R.string.settings),
+                        tint = contentColor
+                    )
+                }
+            }
+        },
+    )
 }
 
 private fun providerDisplayName(provider: ASRProviderSetting): String = when (provider) {
