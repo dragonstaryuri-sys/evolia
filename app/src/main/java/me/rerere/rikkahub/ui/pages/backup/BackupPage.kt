@@ -681,45 +681,16 @@ private fun WebDavPage(
 
     // Permission explanation dialog
     if (showPermissionDialog) {
-        AlertDialog(
-            onDismissRequest = {
-                // User dismissed - proceed without permissions
+        RestorePermissionDialog(
+            pendingPermissions = pendingPermissions,
+            context = context,
+            onGrant = {
+                showPermissionDialog = false
+                permissionLauncher.launch(pendingPermissions.toTypedArray())
+            },
+            onSkip = {
                 showPermissionDialog = false
                 showRestartDialog = true
-            },
-            shape = AppShapes.Dialog,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            title = { Text(stringResource(R.string.permissions_required)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.backup_permission))
-                    PermissionChecker.getPermissionDescriptions(context, pendingPermissions).forEach { desc ->
-                        Text("• $desc", style = MaterialTheme.typography.bodySmall)
-                    }
-                    Text(stringResource(R.string.all_permission_tips), style = MaterialTheme.typography.bodySmall)
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showPermissionDialog = false
-                        permissionLauncher.launch(pendingPermissions.toTypedArray())
-                    }
-                ) {
-                    Text(stringResource(R.string.grant_permission))
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        showPermissionDialog = false
-                        showRestartDialog = true
-                    }
-                ) {
-                    Text(stringResource(R.string.skip))
-                }
             }
         )
     }
@@ -1014,45 +985,16 @@ private fun ImportExportPage(
 
     // Permission explanation dialog
     if (showPermissionDialog) {
-        AlertDialog(
-            onDismissRequest = {
-                // User dismissed - proceed without permissions
+        RestorePermissionDialog(
+            pendingPermissions = pendingPermissions,
+            context = context,
+            onGrant = {
+                showPermissionDialog = false
+                permissionLauncher.launch(pendingPermissions.toTypedArray())
+            },
+            onSkip = {
                 showPermissionDialog = false
                 showRestartDialog = true
-            },
-            shape = AppShapes.Dialog,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            title = { Text(stringResource(R.string.permissions_required)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.backup_permission))
-                    PermissionChecker.getPermissionDescriptions(context, pendingPermissions).forEach { desc ->
-                        Text("• $desc", style = MaterialTheme.typography.bodySmall)
-                    }
-                    Text(stringResource(R.string.all_permission_tips), style = MaterialTheme.typography.bodySmall)
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showPermissionDialog = false
-                        permissionLauncher.launch(pendingPermissions.toTypedArray())
-                    }
-                ) {
-                    Text(stringResource(R.string.grant_permission))
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        showPermissionDialog = false
-                        showRestartDialog = true
-                    }
-                ) {
-                    Text(stringResource(R.string.skip))
-                }
             }
         )
     }
@@ -1179,4 +1121,41 @@ private fun BackupItemCard(
             )
         }
     }
+}
+
+// Phase 2.7: 恢复权限说明弹窗唯一实现（WebDavPage 与 ImportExportPage 原两份逐字重复）
+@Composable
+private fun RestorePermissionDialog(
+    pendingPermissions: List<String>,
+    context: android.content.Context,
+    onGrant: () -> Unit,
+    onSkip: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onSkip,
+        shape = AppShapes.Dialog,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        title = { Text(stringResource(R.string.permissions_required)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.backup_permission))
+                PermissionChecker.getPermissionDescriptions(context, pendingPermissions).forEach { desc ->
+                    Text("• $desc", style = MaterialTheme.typography.bodySmall)
+                }
+                Text(stringResource(R.string.all_permission_tips), style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = {
+            Button(onClick = onGrant) {
+                Text(stringResource(R.string.grant_permission))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onSkip) {
+                Text(stringResource(R.string.skip))
+            }
+        }
+    )
 }

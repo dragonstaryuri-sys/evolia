@@ -58,6 +58,7 @@ import org.koin.androidx.compose.koinViewModel
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
+import androidx.compose.foundation.layout.PaddingValues
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1041,13 +1042,7 @@ private fun AddDiaryAuthorSheetContent(
                         .padding(top = 10.dp, bottom = 6.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .width(36.dp)
-                            .height(4.dp)
-                            .clip(AppShapes.ButtonPill)
-                            .background(MaterialTheme.colorScheme.outlineVariant)
-                    )
+                    SheetDragHandle()
                 }
                 TopAppBar(
                     title = {
@@ -1161,20 +1156,7 @@ private fun AddDiaryTypeSheetContent(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // drag handle + 标题
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 2.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Box(
-                modifier = Modifier
-                    .width(36.dp)
-                    .height(4.dp)
-                    .clip(AppShapes.ButtonPill)
-                    .background(MaterialTheme.colorScheme.outlineVariant)
-            )
-        }
+        SheetDragHandle(contentPadding = PaddingValues(bottom = 2.dp))
         Row(
             modifier = Modifier.fillMaxWidth().padding(end = 4.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -1277,5 +1259,24 @@ private fun AddDiaryTypeSheetContent(
                 Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+    }
+}
+
+// Phase 2.7: Sheet 拖拽把手唯一实现（原两份手绘合并）
+@Composable
+private fun SheetDragHandle(contentPadding: PaddingValues = PaddingValues(top = 10.dp, bottom = 6.dp)) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(contentPadding),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .width(36.dp)
+                .height(4.dp)
+                .clip(AppShapes.ButtonPill)
+                .background(MaterialTheme.colorScheme.outlineVariant)
+        )
     }
 }

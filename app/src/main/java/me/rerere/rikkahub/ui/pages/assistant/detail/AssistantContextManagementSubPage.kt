@@ -319,7 +319,8 @@ private fun SummarizerWarningBanner(
 }
 
 @Composable
-private fun SliderSettingCard(
+// Phase 2.7: 唯一实现（AssistantToolsSubPage 同包复用；原两份逐行相同副本已合并）
+internal fun SliderSettingCard(
     title: String,
     value: Float,
     valueText: String,
