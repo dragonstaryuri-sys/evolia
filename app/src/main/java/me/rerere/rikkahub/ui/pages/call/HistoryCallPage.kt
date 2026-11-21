@@ -45,8 +45,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -166,7 +164,6 @@ private fun HistoryCallCard(
     val isConnected = record.connectedAt != null || record.durationMs > 0L
     val icon = if (isConnected) Icons.Rounded.Call else Icons.Rounded.CallEnd
     val tint = if (isConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-    val haptic = LocalHapticFeedback.current
 
     Card(
         modifier = Modifier
@@ -174,7 +171,6 @@ private fun HistoryCallCard(
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     onLongClick()
                 }
             ),

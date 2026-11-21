@@ -173,18 +173,6 @@ fun SettingUICustomizationPage(vm: SettingVM = koinViewModel()) {
                             )
                         }
                     )
-                    SettingGroupItem(
-                        title = stringResource(R.string.ui_customization_ui_haptic_feedback_title),
-                        subtitle = stringResource(R.string.ui_customization_ui_haptic_feedback_desc),
-                        trailing = {
-                            HapticSwitch(
-                                checked = displaySetting.enableUIHaptics,
-                                onCheckedChange = {
-                                    updateDisplaySetting(displaySetting.copy(enableUIHaptics = it))
-                                }
-                            )
-                        }
-                    )
                 }
             }
 

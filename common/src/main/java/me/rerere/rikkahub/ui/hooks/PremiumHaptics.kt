@@ -80,6 +80,8 @@ class PremiumHaptics(
     }
 
     fun perform(pattern: HapticPattern) {
+        // UI haptics removed by product decision (2026-11-21): no vibration across the app.
+        return
         if (!enabled) return
 
         when (pattern) {

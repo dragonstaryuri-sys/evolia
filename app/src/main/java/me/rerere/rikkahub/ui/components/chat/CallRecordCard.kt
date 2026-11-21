@@ -20,8 +20,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import me.rerere.rikkahub.R
@@ -60,7 +58,6 @@ fun CallRecordCard(
     val icon = if (isConnected) Icons.Rounded.Call else Icons.Rounded.CallEnd
     val tint = if (isConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
     val isAgentInitiated = record.initiator == CallInitiator.AGENT
-    val haptic = LocalHapticFeedback.current
 
     val card = @Composable {
         Card(
@@ -71,7 +68,6 @@ fun CallRecordCard(
             modifier = Modifier.combinedClickable(
                 onClick = { if (isConnected) onClick() else onRedial() },
                 onLongClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     onLongPress()
                 }
             )

@@ -12,8 +12,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
@@ -43,7 +41,6 @@ fun ExpandableCard(
     var internalExpanded by remember { mutableStateOf(initiallyExpanded) }
     // 命名变量：受控模式用调用方状态，非受控模式用内部状态
     val currentExpanded = expanded ?: internalExpanded
-    val haptic = LocalHapticFeedback.current
 
     // 旋转动画
     val rotationState by animateFloatAsState(
@@ -66,8 +63,7 @@ fun ExpandableCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        if (isControlled) {
+                            if (isControlled) {
                             onExpandedChange?.invoke(!currentExpanded)
                         } else {
                             internalExpanded = !currentExpanded
