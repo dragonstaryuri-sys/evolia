@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import me.rerere.rikkahub.ui.components.ui.PasswordTextField
 import me.rerere.rikkahub.ui.theme.AppShapes
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -209,7 +210,6 @@ private fun OnlineASRConfiguration(
     // ===== 从大模型 Provider 复制配置 =====
     var providerExpanded by remember { mutableStateOf(false) }
     // API Key 显示/隐藏
-    var apiKeyVisible by remember { mutableStateOf(false) }
     // 用于展示的选中 Provider 名称（不持久化，仅辅助 UI 选择）
     val selectedProviderLabel = remember(providers, setting.apiKey, setting.apiUrl) {
         providers.firstOrNull { p ->
@@ -378,21 +378,12 @@ private fun OnlineASRConfiguration(
         label = { Text("API Key") },
         description = { Text("用于鉴权的 API Key") }
     ) {
-        OutlinedTextField(
+        PasswordTextField(
             value = setting.apiKey,
             onValueChange = { onValueChange(setting.copy(apiKey = it)) },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
             placeholder = { Text("sk-...") },
-            visualTransformation = if (apiKeyVisible) VisualTransformation.None else PasswordVisualTransformation(),
-            trailingIcon = {
-                IconButton(onClick = { apiKeyVisible = !apiKeyVisible }) {
-                    Icon(
-                        imageVector = if (apiKeyVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                        contentDescription = "切换 API Key 显示"
-                    )
-                }
-            }
         )
     }
 

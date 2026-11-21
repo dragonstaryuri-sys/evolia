@@ -29,6 +29,7 @@ import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.datastore.SecretKeyManager
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.nav.OneUITopAppBar
+import me.rerere.rikkahub.ui.components.ui.PasswordTextField
 import me.rerere.rikkahub.ui.pages.setting.components.SettingsGroup
 import me.rerere.rikkahub.ui.pages.setting.components.SettingGroupItem
 import org.koin.androidx.compose.koinViewModel
@@ -44,7 +45,6 @@ fun SettingEmailPage(vm: SettingVM = koinViewModel()) {
 
     var account by remember(settings.emailConfig.account) { mutableStateOf(settings.emailConfig.account) }
     var password by remember(settings.emailConfig.password) { mutableStateOf(settings.emailConfig.password) }
-    var passwordVisible by remember { mutableStateOf(false) }
     var testing by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<Result<Unit>?>(null) }
 
@@ -81,7 +81,7 @@ fun SettingEmailPage(vm: SettingVM = koinViewModel()) {
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    OutlinedTextField(
+                    PasswordTextField(
                         value = password,
                         onValueChange = {
                             password = it
@@ -92,15 +92,6 @@ fun SettingEmailPage(vm: SettingVM = koinViewModel()) {
                         label = { Text(stringResource(R.string.setting_email_page_auth_code)) },
                         placeholder = { Text(stringResource(R.string.setting_email_page_auth_code_hint)) },
                         modifier = Modifier.fillMaxWidth(),
-                        visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                        trailingIcon = {
-                            IconButton(onClick = { passwordVisible = !passwordVisible }) {
-                                Icon(
-                                    imageVector = if (passwordVisible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                                    contentDescription = null
-                                )
-                            }
-                        },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         singleLine = true
                     )

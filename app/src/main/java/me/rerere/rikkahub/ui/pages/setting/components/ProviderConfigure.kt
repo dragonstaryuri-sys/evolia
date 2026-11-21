@@ -33,6 +33,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
+import me.rerere.rikkahub.ui.components.ui.PasswordTextField
 import me.rerere.rikkahub.ui.components.ui.ToastType
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.rikkahub.R
@@ -269,7 +270,6 @@ private fun ColumnScope.ProviderConfigureOpenAI(
 
     provider.description()
 
-    var apiKeyVisible by remember { mutableStateOf(false) }
     var localApiKey by remember(provider.id) { mutableStateOf(provider.apiKey) }
     LaunchedEffect(provider.apiKey) {
         if (provider.apiKey != localApiKey) {
@@ -283,25 +283,15 @@ private fun ColumnScope.ProviderConfigureOpenAI(
             onEdit(latest.copy(apiKey = localApiKey.trim()))
         }
     }
-    OutlinedTextField(
+    PasswordTextField(
         value = localApiKey,
         onValueChange = { localApiKey = it },
         label = {
             Text(stringResource(id = R.string.setting_provider_page_api_key))
         },
         modifier = Modifier
-            .fillMaxWidth()
-            .onFocusChanged { if (!it.isFocused) apiKeyVisible = false },
-        maxLines = if (apiKeyVisible) 3 else 1,
-        visualTransformation = if (apiKeyVisible) VisualTransformation.None else PasswordVisualTransformation(),
-        trailingIcon = {
-            IconButton(onClick = { apiKeyVisible = !apiKeyVisible }) {
-                Icon(
-                    imageVector = if (apiKeyVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                    contentDescription = if (apiKeyVisible) "Hide" else "Show"
-                )
-            }
-        }
+            .fillMaxWidth(),
+        maxLines = 3,
     )
 
     // Local state for URL fields with debouncing to prevent lag
@@ -401,7 +391,6 @@ private fun ColumnScope.ProviderConfigureClaude(
 
     provider.description()
 
-    var apiKeyVisible by remember { mutableStateOf(false) }
     var localApiKey by remember(provider.id) { mutableStateOf(provider.apiKey) }
     LaunchedEffect(provider.apiKey) {
         if (provider.apiKey != localApiKey) {
@@ -415,25 +404,15 @@ private fun ColumnScope.ProviderConfigureClaude(
             onEdit(latest.copy(apiKey = localApiKey.trim()))
         }
     }
-    OutlinedTextField(
+    PasswordTextField(
         value = localApiKey,
         onValueChange = { localApiKey = it },
         label = {
             Text(stringResource(id = R.string.setting_provider_page_api_key))
         },
         modifier = Modifier
-            .fillMaxWidth()
-            .onFocusChanged { if (!it.isFocused) apiKeyVisible = false },
+            .fillMaxWidth(),
         maxLines = 1,
-        visualTransformation = if (apiKeyVisible) VisualTransformation.None else PasswordVisualTransformation(),
-        trailingIcon = {
-            IconButton(onClick = { apiKeyVisible = !apiKeyVisible }) {
-                Icon(
-                    imageVector = if (apiKeyVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                    contentDescription = if (apiKeyVisible) "Hide" else "Show"
-                )
-            }
-        }
     )
 
     // Local state for URL field with debouncing to prevent lag
@@ -496,7 +475,6 @@ private fun ColumnScope.ProviderConfigureGoogle(
     }
 
     if (!provider.vertexAI) {
-        var apiKeyVisible by remember { mutableStateOf(false) }
         var localApiKey by remember(provider.id) { mutableStateOf(provider.apiKey) }
         LaunchedEffect(provider.apiKey) {
             if (provider.apiKey != localApiKey) {
@@ -510,25 +488,15 @@ private fun ColumnScope.ProviderConfigureGoogle(
                 onEdit(latest.copy(apiKey = localApiKey.trim()))
             }
         }
-        OutlinedTextField(
+        PasswordTextField(
             value = localApiKey,
             onValueChange = { localApiKey = it },
             label = {
                 Text(stringResource(id = R.string.setting_provider_page_api_key))
             },
             modifier = Modifier
-                .fillMaxWidth()
-                .onFocusChanged { if (!it.isFocused) apiKeyVisible = false },
-            maxLines = if (apiKeyVisible) 3 else 1,
-            visualTransformation = if (apiKeyVisible) VisualTransformation.None else PasswordVisualTransformation(),
-            trailingIcon = {
-                IconButton(onClick = { apiKeyVisible = !apiKeyVisible }) {
-                    Icon(
-                        imageVector = if (apiKeyVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                        contentDescription = if (apiKeyVisible) "Hide" else "Show"
-                    )
-                }
-            }
+                .fillMaxWidth(),
+            maxLines = 3,
         )
 
         // Local state for URL field with debouncing

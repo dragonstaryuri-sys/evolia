@@ -80,6 +80,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.ui.components.ui.FormItem
+import me.rerere.rikkahub.ui.components.ui.PasswordTextField
 import me.rerere.rikkahub.ui.theme.AppShapes
 import me.rerere.rikkahub.ui.components.ui.OutlinedNumberInput
 import me.rerere.rikkahub.ui.components.ui.HapticSwitch
@@ -292,29 +293,18 @@ private fun MimoTTSConfiguration(
     }
 
     // ---- UI ----
-    var apiKeyVisible by remember { mutableStateOf(false) }
 
     if (!voiceOnly) {
             FormItem(
         label = { Text(stringResource(R.string.setting_tts_page_api_key)) },
         description = { Text("小米 MiMo API Key") }
     ) {
-        OutlinedTextField(
+        PasswordTextField(
             value = localApiKey,
             onValueChange = { localApiKey = it.trim() },
             modifier = Modifier
-                .fillMaxWidth()
-                .onFocusChanged { if (!it.isFocused) apiKeyVisible = false },
+                .fillMaxWidth(),
             placeholder = { Text("MIMO_API_KEY") },
-            visualTransformation = if (apiKeyVisible) VisualTransformation.None else PasswordVisualTransformation(),
-            trailingIcon = {
-                IconButton(onClick = { apiKeyVisible = !apiKeyVisible }) {
-                    Icon(
-                        imageVector = if (apiKeyVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                        contentDescription = "Toggle Visibility"
-                    )
-                }
-            }
         )
     }
         }
@@ -694,31 +684,20 @@ private fun CustomTTSConfiguration(
     onValueChange: (TTSProviderSetting) -> Unit,
     voiceOnly: Boolean = false,
 ) {
-    var apiKeyVisible by remember { mutableStateOf(false) }
 
     if (!voiceOnly) {
             FormItem(
         label = { Text(stringResource(R.string.setting_tts_page_api_key)) },
         description = { Text(stringResource(R.string.setting_tts_page_api_key_description)) }
     ) {
-        OutlinedTextField(
+        PasswordTextField(
             value = setting.apiKey,
             onValueChange = { newApiKey ->
                 onValueChange(setting.copy(apiKey = newApiKey))
             },
             modifier = Modifier
-                .fillMaxWidth()
-                .onFocusChanged { if (!it.isFocused) apiKeyVisible = false },
+                .fillMaxWidth(),
             placeholder = { Text(stringResource(R.string.setting_tts_page_api_key_placeholder_openai)) },
-            visualTransformation = if (apiKeyVisible) VisualTransformation.None else PasswordVisualTransformation(),
-            trailingIcon = {
-                IconButton(onClick = { apiKeyVisible = !apiKeyVisible }) {
-                    Icon(
-                        imageVector = if (apiKeyVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                        contentDescription = "Toggle Visibility"
-                    )
-                }
-            }
         )
     }
         }
@@ -824,28 +803,17 @@ private fun AzureTTSConfiguration(
         }
     }
 
-    var apiKeyVisible by remember { mutableStateOf(false) }
     if (!voiceOnly) {
             FormItem(
         label = { Text(stringResource(R.string.setting_tts_page_api_key)) },
         description = { Text(stringResource(R.string.setting_tts_page_api_key_description_azure)) }
     ) {
-        OutlinedTextField(
+        PasswordTextField(
             value = localApiKey,
             onValueChange = { localApiKey = it.trim() },
             modifier = Modifier
-                .fillMaxWidth()
-                .onFocusChanged { if (!it.isFocused) apiKeyVisible = false },
+                .fillMaxWidth(),
             placeholder = { Text(stringResource(R.string.setting_tts_page_api_key_placeholder_azure)) },
-            visualTransformation = if (apiKeyVisible) VisualTransformation.None else PasswordVisualTransformation(),
-            trailingIcon = {
-                IconButton(onClick = { apiKeyVisible = !apiKeyVisible }) {
-                    Icon(
-                        imageVector = if (apiKeyVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                        contentDescription = "Toggle Visibility"
-                    )
-                }
-            }
         )
     }
         }
@@ -1188,23 +1156,15 @@ private fun MiniMaxTTSConfiguration(
     }
 
     // ====== 通用 API Key UI ======
-    var apiKeyVisible by remember { mutableStateOf(false) }
     if (!voiceOnly) {
             FormItem(
         label = { Text(stringResource(R.string.setting_tts_page_api_key)) },
         description = { Text(stringResource(R.string.setting_tts_page_api_key_description)) }
     ) {
-        OutlinedTextField(
+        PasswordTextField(
             value = localApiKey,
             onValueChange = { localApiKey = it.trim() },
-            modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused) apiKeyVisible = false },
-            visualTransformation = if (apiKeyVisible) VisualTransformation.None else PasswordVisualTransformation(),
-            trailingIcon = {
-                IconButton(onClick = { apiKeyVisible = !apiKeyVisible }) {
-                    Icon(imageVector = if (apiKeyVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, contentDescription = null)
-                }
-            }
-        )
+            modifier = Modifier.fillMaxWidth()        )
     }
         }
 
@@ -2431,30 +2391,19 @@ private fun OpenAITTSConfiguration(
         }
     }
 
-    var apiKeyVisible by remember { mutableStateOf(false) }
     if (!voiceOnly) {
             FormItem(
         label = { Text(stringResource(R.string.setting_tts_page_api_key)) },
         description = { Text(stringResource(R.string.setting_tts_page_api_key_description)) }
     ) {
-        OutlinedTextField(
+        PasswordTextField(
             value = setting.apiKey,
             onValueChange = { newApiKey ->
                 onValueChange(setting.copy(apiKey = newApiKey))
             },
             modifier = Modifier
-                .fillMaxWidth()
-                .onFocusChanged { if (!it.isFocused) apiKeyVisible = false },
+                .fillMaxWidth(),
             placeholder = { Text(stringResource(R.string.setting_tts_page_api_key_placeholder_openai)) },
-            visualTransformation = if (apiKeyVisible) VisualTransformation.None else PasswordVisualTransformation(),
-            trailingIcon = {
-                IconButton(onClick = { apiKeyVisible = !apiKeyVisible }) {
-                    Icon(
-                        imageVector = if (apiKeyVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                        contentDescription = "Toggle Visibility"
-                    )
-                }
-            }
         )
     }
         }
@@ -2560,30 +2509,19 @@ private fun GeminiTTSConfiguration(
         }
     }
 
-    var apiKeyVisible by remember { mutableStateOf(false) }
     if (!voiceOnly) {
             FormItem(
         label = { Text(stringResource(R.string.setting_tts_page_api_key)) },
         description = { Text(stringResource(R.string.setting_tts_page_api_key_description_gemini)) }
     ) {
-        OutlinedTextField(
+        PasswordTextField(
             value = setting.apiKey,
             onValueChange = { newApiKey ->
                 onValueChange(setting.copy(apiKey = newApiKey))
             },
             modifier = Modifier
-                .fillMaxWidth()
-                .onFocusChanged { if (!it.isFocused) apiKeyVisible = false },
+                .fillMaxWidth(),
             placeholder = { Text(stringResource(R.string.setting_tts_page_api_key_placeholder_gemini)) },
-            visualTransformation = if (apiKeyVisible) VisualTransformation.None else PasswordVisualTransformation(),
-            trailingIcon = {
-                IconButton(onClick = { apiKeyVisible = !apiKeyVisible }) {
-                    Icon(
-                        imageVector = if (apiKeyVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                        contentDescription = "Toggle Visibility"
-                    )
-                }
-            }
         )
     }
         }
@@ -2638,30 +2576,19 @@ private fun ElevenLabsTTSConfiguration(
     onValueChange: (TTSProviderSetting) -> Unit,
     voiceOnly: Boolean = false,
 ) {
-    var apiKeyVisible by remember { mutableStateOf(false) }
     if (!voiceOnly) {
             FormItem(
         label = { Text(stringResource(R.string.setting_tts_page_api_key)) },
         description = { Text(stringResource(R.string.setting_tts_page_api_key_description_elevenlabs)) }
     ) {
-        OutlinedTextField(
+        PasswordTextField(
             value = setting.apiKey,
             onValueChange = { newApiKey ->
                 onValueChange(setting.copy(apiKey = newApiKey))
             },
             modifier = Modifier
-                .fillMaxWidth()
-                .onFocusChanged { if (!it.isFocused) apiKeyVisible = false },
+                .fillMaxWidth(),
             placeholder = { Text(stringResource(R.string.setting_tts_page_api_key_placeholder_elevenlabs)) },
-            visualTransformation = if (apiKeyVisible) VisualTransformation.None else PasswordVisualTransformation(),
-            trailingIcon = {
-                IconButton(onClick = { apiKeyVisible = !apiKeyVisible }) {
-                    Icon(
-                        imageVector = if (apiKeyVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                        contentDescription = "Toggle Visibility"
-                    )
-                }
-            }
         )
     }
         }
@@ -2852,7 +2779,6 @@ private fun FishAudioTTSConfiguration(
         }
     }
 
-    var apiKeyVisible by remember { mutableStateOf(false) }
     if (!voiceOnly) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
@@ -2881,22 +2807,12 @@ private fun FishAudioTTSConfiguration(
             label = { Text(stringResource(R.string.setting_tts_page_api_key)) },
             description = { Text(stringResource(R.string.setting_tts_page_api_key_description_fishaudio)) }
         ) {
-            OutlinedTextField(
+            PasswordTextField(
                 value = setting.apiKey,
                 onValueChange = { onValueChange(setting.copy(apiKey = it.trim())) },
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .onFocusChanged { if (!it.isFocused) apiKeyVisible = false },
+                    .fillMaxWidth(),
                 placeholder = { Text(stringResource(R.string.setting_tts_page_api_key_placeholder_fishaudio)) },
-                visualTransformation = if (apiKeyVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                trailingIcon = {
-                    IconButton(onClick = { apiKeyVisible = !apiKeyVisible }) {
-                        Icon(
-                            imageVector = if (apiKeyVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                            contentDescription = "Toggle Visibility"
-                        )
-                    }
-                }
             )
         }
     }
