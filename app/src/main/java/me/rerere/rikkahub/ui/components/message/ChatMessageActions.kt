@@ -57,6 +57,7 @@ import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.datastore.getEffectiveDisplaySetting
 import me.rerere.rikkahub.core.data.model.MessageNode
 import me.rerere.rikkahub.ui.context.LocalAssistant
+import me.rerere.rikkahub.ui.components.ui.SheetActionCard
 import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.ui.theme.AppShapes
 import me.rerere.rikkahub.ui.theme.sheetNestedItemColor
@@ -243,38 +244,19 @@ fun ChatMessageActionsSheet(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             // Quote (引用回复) - 位于复制上方
-            Card(
+            SheetActionCard(
+                icon = Icons.Rounded.FormatQuote,
+                label = stringResource(R.string.quote),
                 onClick = {
                     onDismissRequest()
                     onQuote()
-                },
-
-                shape = me.rerere.rikkahub.ui.theme.AppShapes.CardMedium,
-                colors = CardDefaults.cardColors(
-                    containerColor = sheetNestedItemColor()
-                )
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    modifier = Modifier
-                        .padding(16.dp)
-                        .fillMaxWidth()
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.FormatQuote,
-                        contentDescription = null,
-                        modifier = Modifier.padding(4.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.quote),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
                 }
-            }
+            )
 
             // Select and Copy / Copy
-            Card(
+            SheetActionCard(
+                icon = if (wechatMode) Icons.Rounded.ContentCopy else Icons.Rounded.SelectAll,
+                label = stringResource(if (wechatMode) R.string.copy else R.string.select_and_copy),
                 onClick = {
                     onDismissRequest()
                     if (wechatMode) {
@@ -282,125 +264,41 @@ fun ChatMessageActionsSheet(
                     } else {
                         onSelectAndCopy()
                     }
-                },
-
-                shape = me.rerere.rikkahub.ui.theme.AppShapes.CardMedium,
-                colors = CardDefaults.cardColors(
-                    containerColor = sheetNestedItemColor()
-                )
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    modifier = Modifier
-                        .padding(16.dp)
-                        .fillMaxWidth()
-                ) {
-                    Icon(
-                        imageVector = if (wechatMode) Icons.Rounded.ContentCopy else Icons.Rounded.SelectAll,
-                        contentDescription = null,
-                        modifier = Modifier.padding(4.dp)
-                    )
-                    Text(
-                        text = stringResource(if (wechatMode) R.string.copy else R.string.select_and_copy),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
                 }
-            }
+            )
 
             if (!wechatMode) {
                 // Edit
-                Card(
+                SheetActionCard(
+                    icon = Icons.Rounded.Edit,
+                    label = stringResource(R.string.edit),
                     onClick = {
                         onDismissRequest()
                         onEdit()
-                    },
-
-                    shape = me.rerere.rikkahub.ui.theme.AppShapes.CardMedium,
-                    colors = CardDefaults.cardColors(
-                        containerColor = sheetNestedItemColor()
-                    )
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        modifier = Modifier
-                            .padding(16.dp)
-                            .fillMaxWidth()
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Edit,
-                            contentDescription = null,
-                            modifier = Modifier.padding(4.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.edit),
-                            style = MaterialTheme.typography.titleMedium,
-                        )
                     }
-                }
+                )
             }
 
             // Multi-select (Share replaced by Multi-select)
-            Card(
+            SheetActionCard(
+                icon = Icons.Rounded.Checklist,
+                label = stringResource(R.string.chat_page_multi_select),
                 onClick = {
                     onDismissRequest()
                     onShare()
-                },
-                shape = me.rerere.rikkahub.ui.theme.AppShapes.CardMedium,
-                colors = CardDefaults.cardColors(
-                    containerColor = sheetNestedItemColor()
-                )
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    modifier = Modifier
-                        .padding(16.dp)
-                        .fillMaxWidth()
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Checklist,
-                        contentDescription = null,
-                        modifier = Modifier.padding(4.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.chat_page_multi_select),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
                 }
-            }
+            )
 
             // Delete
-            Card(
+            SheetActionCard(
+                icon = Icons.Rounded.Delete,
+                label = stringResource(R.string.delete),
                 onClick = {
                     onDismissRequest()
                     onDelete()
                 },
-
-                shape = me.rerere.rikkahub.ui.theme.AppShapes.CardMedium,
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.errorContainer
-                )
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    modifier = Modifier
-                        .padding(16.dp)
-                        .fillMaxWidth()
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Delete,
-                        contentDescription = null,
-                        modifier = Modifier.padding(4.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.delete),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                }
-            }
+                destructive = true
+            )
 
             // Message Info
             ProvideTextStyle(MaterialTheme.typography.labelSmall) {

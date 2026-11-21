@@ -102,6 +102,7 @@ import me.rerere.rikkahub.ui.components.message.ChatMessageCopySheet
 import me.rerere.rikkahub.ui.components.richtext.MarkdownBlock
 import me.rerere.rikkahub.ui.components.richtext.ZoomableAsyncImage
 import me.rerere.rikkahub.ui.components.ui.UIAvatar
+import me.rerere.rikkahub.ui.components.ui.SheetActionCard
 import me.rerere.rikkahub.core.data.model.Avatar
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalSettings
@@ -1933,7 +1934,6 @@ fun VoiceMessageActionsSheet(
     val sheetState = rememberModalBottomSheetState(
         skipPartiallyExpanded = true
     )
-    val isDark = me.rerere.rikkahub.ui.theme.LocalDarkMode.current
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1949,96 +1949,41 @@ fun VoiceMessageActionsSheet(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // 1. 引用回复
-            Card(
-                shape = me.rerere.rikkahub.ui.theme.AppShapes.CardMedium,
-                colors = CardDefaults.cardColors(
-                    containerColor = if (isDark) androidx.compose.ui.graphics.Color.Black
-                    else MaterialTheme.colorScheme.surfaceContainerHigh
-                ),
-                modifier = Modifier.fillMaxWidth().clickable {
+            SheetActionCard(
+                icon = Icons.Rounded.FormatQuote,
+                label = stringResource(R.string.quote),
+                onClick = {
                     onQuote(target.node)
                     onDismiss()
-                }
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    modifier = Modifier.padding(16.dp).fillMaxWidth()
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.FormatQuote,
-                        contentDescription = null,
-                        modifier = Modifier.padding(4.dp),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = stringResource(R.string.quote),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            }
+                },
+                iconTint = MaterialTheme.colorScheme.primary,
+                labelColor = MaterialTheme.colorScheme.onSurface
+            )
 
             // 2. 多选
-            Card(
-                shape = me.rerere.rikkahub.ui.theme.AppShapes.CardMedium,
-                colors = CardDefaults.cardColors(
-                    containerColor = if (isDark) androidx.compose.ui.graphics.Color.Black
-                    else MaterialTheme.colorScheme.surfaceContainerHigh
-                ),
-                modifier = Modifier.fillMaxWidth().clickable {
+            SheetActionCard(
+                icon = Icons.Rounded.SelectAll,
+                label = stringResource(R.string.chat_page_multi_select),
+                onClick = {
                     onSelectMode(target.node)
                     onDismiss()
-                }
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    modifier = Modifier.padding(16.dp).fillMaxWidth()
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.SelectAll,
-                        contentDescription = null,
-                        modifier = Modifier.padding(4.dp),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = stringResource(R.string.chat_page_multi_select),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            }
+                },
+                iconTint = MaterialTheme.colorScheme.primary,
+                labelColor = MaterialTheme.colorScheme.onSurface
+            )
 
             // 3. 删除
-            Card(
-                shape = me.rerere.rikkahub.ui.theme.AppShapes.CardMedium,
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.errorContainer
-                ),
-                modifier = Modifier.fillMaxWidth().clickable {
+            SheetActionCard(
+                icon = Icons.Rounded.DeleteOutline,
+                label = stringResource(R.string.delete),
+                onClick = {
                     onDelete(target.node)
                     onDismiss()
-                }
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    modifier = Modifier.padding(16.dp).fillMaxWidth()
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = null,
-                        modifier = Modifier.padding(4.dp),
-                        tint = MaterialTheme.colorScheme.error
-                    )
-                    Text(
-                        text = stringResource(R.string.delete),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-            }
+                },
+                destructive = true,
+                iconTint = MaterialTheme.colorScheme.error,
+                labelColor = MaterialTheme.colorScheme.error
+            )
 
             // 4. 转文字 / 取消转文字
             val hasTranscription = (target.audio.metadata?.get(AudioToTextTransformer.METADATA_TRANSCRIPTION)
@@ -2046,68 +1991,30 @@ fun VoiceMessageActionsSheet(
             if (hasTranscription) {
                 val icon = if (showTranscription) Icons.Rounded.VisibilityOff else Icons.Rounded.TextFields
                 val labelId = if (showTranscription) R.string.chat_voice_hide_transcription else R.string.chat_voice_transcribe
-                Card(
-                    shape = me.rerere.rikkahub.ui.theme.AppShapes.CardMedium,
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (isDark) androidx.compose.ui.graphics.Color.Black
-                        else MaterialTheme.colorScheme.surfaceContainerHigh
-                    ),
-                    modifier = Modifier.fillMaxWidth().clickable {
+                SheetActionCard(
+                    icon = icon,
+                    label = stringResource(labelId),
+                    onClick = {
                         onToggleTranscription()
                         onDismiss()
-                    }
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        modifier = Modifier.padding(16.dp).fillMaxWidth()
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            modifier = Modifier.padding(4.dp),
-                            tint = if (showTranscription) MaterialTheme.colorScheme.onSurfaceVariant
-                            else MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = stringResource(labelId),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = if (showTranscription) MaterialTheme.colorScheme.onSurface
-                            else MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
+                    },
+                    iconTint = if (showTranscription) MaterialTheme.colorScheme.onSurfaceVariant
+                    else MaterialTheme.colorScheme.primary,
+                    labelColor = if (showTranscription) MaterialTheme.colorScheme.onSurface
+                    else MaterialTheme.colorScheme.primary
+                )
             } else {
-                // 优化1：无转写内容时 = 首次 ASR 失败 / 尚未完成。允许用户点"转文字"手动重新发起 ASR。
-                Card(
-                    shape = me.rerere.rikkahub.ui.theme.AppShapes.CardMedium,
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (isDark) androidx.compose.ui.graphics.Color.Black
-                        else MaterialTheme.colorScheme.surfaceContainerHigh
-                    ),
-                    modifier = Modifier.fillMaxWidth().clickable {
+                // 无转写内容时 = 首次 ASR 失败 / 尚未完成。允许用户点"转文字"手动重新发起 ASR。
+                SheetActionCard(
+                    icon = Icons.Rounded.TextFields,
+                    label = stringResource(R.string.chat_voice_transcribe),
+                    onClick = {
                         onToggleTranscription()
                         onDismiss()
-                    }
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        modifier = Modifier.padding(16.dp).fillMaxWidth()
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.TextFields,
-                            contentDescription = null,
-                            modifier = Modifier.padding(4.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = stringResource(R.string.chat_voice_transcribe),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
+                    },
+                    iconTint = MaterialTheme.colorScheme.primary,
+                    labelColor = MaterialTheme.colorScheme.primary
+                )
             }
 
             // 底部留白
