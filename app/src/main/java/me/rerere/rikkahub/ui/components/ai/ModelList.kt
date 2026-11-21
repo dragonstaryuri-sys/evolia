@@ -66,6 +66,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import me.rerere.rikkahub.ui.components.ui.groupedShape
 import me.rerere.rikkahub.ui.hooks.HapticPattern
 import me.rerere.rikkahub.ui.theme.AppShapes
 import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
@@ -713,18 +714,14 @@ private fun ModelItem(
     val itemShape = if (select) {
         AppShapes.ButtonPill  // Selected items are fully round
     } else {
-        when (position) {
-            ModelItemPosition.FIRST -> RoundedCornerShape(
-                topStart = 24.dp, topEnd = 24.dp,
-                bottomStart = 10.dp, bottomEnd = 10.dp
-            )
-            ModelItemPosition.MIDDLE -> AppShapes.ListItemSmall
-            ModelItemPosition.LAST -> RoundedCornerShape(
-                topStart = 10.dp, topEnd = 10.dp,
-                bottomStart = 24.dp, bottomEnd = 24.dp
-            )
-            ModelItemPosition.SINGLE -> AppShapes.CardMedium
-        }
+        groupedShape(
+            when (position) {
+                ModelItemPosition.FIRST -> me.rerere.rikkahub.ui.components.ui.ItemPosition.FIRST
+                ModelItemPosition.MIDDLE -> me.rerere.rikkahub.ui.components.ui.ItemPosition.MIDDLE
+                ModelItemPosition.LAST -> me.rerere.rikkahub.ui.components.ui.ItemPosition.LAST
+                ModelItemPosition.SINGLE -> me.rerere.rikkahub.ui.components.ui.ItemPosition.ONLY
+            }
+        )
     }
 
     if(inGroup) {

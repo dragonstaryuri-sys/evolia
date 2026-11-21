@@ -38,6 +38,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -54,6 +55,8 @@ import me.rerere.ai.ui.UsedMode
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.core.data.db.entity.MemoryType
 import me.rerere.rikkahub.core.data.model.Avatar
+import me.rerere.rikkahub.ui.components.ui.ItemPosition
+import me.rerere.rikkahub.ui.components.ui.groupedShape
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
 import me.rerere.rikkahub.ui.theme.AppShapes
 import me.rerere.rikkahub.ui.theme.sheetNestedItemColor
@@ -164,19 +167,14 @@ fun ContextSourcesSheet(
     }
 }
 
-private fun getGroupedShape(index: Int, total: Int): RoundedCornerShape {
-    return when {
-        total == 1 -> RoundedCornerShape(groupCornerRadius)
-        index == 0 -> RoundedCornerShape(
-            topStart = groupCornerRadius, topEnd = groupCornerRadius,
-            bottomStart = itemCornerRadius, bottomEnd = itemCornerRadius
-        )
-        index == total - 1 -> RoundedCornerShape(
-            topStart = itemCornerRadius, topEnd = itemCornerRadius,
-            bottomStart = groupCornerRadius, bottomEnd = groupCornerRadius
-        )
-        else -> RoundedCornerShape(itemCornerRadius)
+private fun getGroupedShape(index: Int, total: Int): Shape {
+    val position = when {
+        total == 1 -> ItemPosition.ONLY
+        index == 0 -> ItemPosition.FIRST
+        index == total - 1 -> ItemPosition.LAST
+        else -> ItemPosition.MIDDLE
     }
+    return groupedShape(position, outerRadius = groupCornerRadius, innerRadius = itemCornerRadius)
 }
 
 @Composable
@@ -192,7 +190,7 @@ private fun SectionHeader(title: String) {
 @Composable
 private fun ModeItem(
     mode: UsedMode,
-    shape: RoundedCornerShape,
+    shape: Shape,
     isFirst: Boolean,
     isLast: Boolean,
     onClick: () -> Unit
@@ -270,7 +268,7 @@ private fun ModeItem(
 @Composable
 private fun MemoryItem(
     memory: UsedMemory,
-    shape: RoundedCornerShape,
+    shape: Shape,
     isFirst: Boolean,
     isLast: Boolean,
     onClick: () -> Unit
@@ -396,7 +394,7 @@ private fun MemoryItem(
 @Composable
 private fun LorebookEntryItem(
     entry: UsedLorebookEntry,
-    shape: RoundedCornerShape,
+    shape: Shape,
     isFirst: Boolean,
     isLast: Boolean,
     onClick: () -> Unit

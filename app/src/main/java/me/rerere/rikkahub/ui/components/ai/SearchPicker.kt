@@ -25,6 +25,8 @@ import androidx.compose.material3.LocalAbsoluteTonalElevation
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import me.rerere.rikkahub.ui.components.ui.HapticSwitch
+import me.rerere.rikkahub.ui.components.ui.ItemPosition
+import me.rerere.rikkahub.ui.components.ui.groupedShape
 import me.rerere.rikkahub.ui.theme.AppShapes
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -266,14 +268,15 @@ private fun AppSearchSettings(
     val totalItems = 1 + numProviders
     
     // Position-based corner shape calculator
-    fun getItemShape(index: Int, totalCount: Int, isSelected: Boolean): RoundedCornerShape {
+    fun getItemShape(index: Int, totalCount: Int, isSelected: Boolean): Shape {
         if (isSelected) return AppShapes.ButtonPill // Selected = fully round
-        return when {
-            totalCount == 1 -> AppShapes.CardMedium // Single item
-            index == 0 -> RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 10.dp, bottomEnd = 10.dp)
-            index == totalCount - 1 -> RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp, bottomStart = 24.dp, bottomEnd = 24.dp)
-            else -> AppShapes.ListItemSmall
+        val position = when {
+            totalCount == 1 -> ItemPosition.ONLY
+            index == 0 -> ItemPosition.FIRST
+            index == totalCount - 1 -> ItemPosition.LAST
+            else -> ItemPosition.MIDDLE
         }
+        return groupedShape(position)
     }
     
     Column(
@@ -367,7 +370,7 @@ private fun SearchToggleItem(
     onToggleSearch: (Boolean) -> Unit,
     onDismiss: () -> Unit,
     navBackStack: NavHostController,
-    shape: RoundedCornerShape,
+    shape: Shape,
     isAmoled: Boolean,
     isDarkMode: Boolean
 ) {
@@ -411,7 +414,7 @@ private fun SearchProviderItem(
     service: SearchServiceOptions,
     isSelected: Boolean,
     onClick: () -> Unit,
-    shape: RoundedCornerShape,
+    shape: Shape,
     isAmoled: Boolean,
     isDarkMode: Boolean,
     index: Int = 0,

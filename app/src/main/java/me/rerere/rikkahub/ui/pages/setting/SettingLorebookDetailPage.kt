@@ -89,6 +89,7 @@ import me.rerere.rikkahub.ui.components.ui.ItemPosition
 import me.rerere.rikkahub.ui.components.ui.PhysicsSwipeToDelete
 import me.rerere.rikkahub.ui.components.ui.Select
 import me.rerere.rikkahub.ui.components.ui.ToastAction
+import me.rerere.rikkahub.ui.components.ui.groupedShape
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.hooks.HapticPattern
 import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
@@ -1431,18 +1432,7 @@ private fun AssistantLorebookToggleSheet(
                 }
 
                 // Calculate shape based on position (grouped cards)
-                val shape = when (position) {
-                    ItemPosition.ONLY -> androidx.compose.foundation.shape.RoundedCornerShape(cornerRadius)
-                    ItemPosition.FIRST -> androidx.compose.foundation.shape.RoundedCornerShape(
-                        topStart = cornerRadius, topEnd = cornerRadius,
-                        bottomStart = smallCorner, bottomEnd = smallCorner
-                    )
-                    ItemPosition.MIDDLE -> androidx.compose.foundation.shape.RoundedCornerShape(smallCorner)
-                    ItemPosition.LAST -> androidx.compose.foundation.shape.RoundedCornerShape(
-                        topStart = smallCorner, topEnd = smallCorner,
-                        bottomStart = cornerRadius, bottomEnd = cornerRadius
-                    )
-                }
+                val shape = groupedShape(position, outerRadius = cornerRadius, innerRadius = smallCorner)
 
                 Card(
                     colors = CardDefaults.cardColors(

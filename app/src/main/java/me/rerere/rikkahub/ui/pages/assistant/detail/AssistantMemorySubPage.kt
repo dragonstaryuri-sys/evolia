@@ -112,8 +112,10 @@ import me.rerere.rikkahub.data.datastore.findModelById
 import me.rerere.rikkahub.ui.components.ui.HapticSwitch
 import me.rerere.rikkahub.ui.components.ui.DebouncedTextField
 import me.rerere.rikkahub.ui.components.ui.EmbeddingModelWarningBanner
+import me.rerere.rikkahub.ui.components.ui.ItemPosition
 import me.rerere.rikkahub.ui.components.ui.Tag
 import me.rerere.rikkahub.ui.components.ui.TagType
+import me.rerere.rikkahub.ui.components.ui.groupedShape
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.hooks.EditStateContent
 import me.rerere.rikkahub.ui.hooks.HapticPattern
@@ -513,12 +515,7 @@ fun AssistantMemorySettings(
                                     AnimatedVisibility(visible = assistant.enableDetailMemory) {
                                         Surface(
                                             color = groupContainerColor(),
-                                            shape = RoundedCornerShape(
-                                                bottomStart = 24.dp,
-                                                bottomEnd = 24.dp,
-                                                topStart = 10.dp,
-                                                topEnd = 10.dp
-                                            )
+                                            shape = groupedShape(ItemPosition.LAST)
                                         ) {
                                             Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                                                 Text(
@@ -894,7 +891,7 @@ private fun RagSettingsCard(
     ) {
         Surface(
             color = groupContainerColor(),
-            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 10.dp, bottomEnd = 10.dp)
+            shape = groupedShape(ItemPosition.FIRST)
         ) {
             Column {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -1027,7 +1024,7 @@ private fun MasterMemoryCard(
         Surface(
             color = groupContainerColor(),
             shape = if (assistant.enableMasterMemory)
-                RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 10.dp, bottomEnd = 10.dp)
+                groupedShape(ItemPosition.FIRST)
             else
                 AppShapes.CardMedium
         ) {

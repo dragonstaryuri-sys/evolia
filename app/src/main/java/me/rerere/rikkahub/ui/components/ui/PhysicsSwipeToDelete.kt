@@ -64,6 +64,30 @@ enum class ItemPosition {
     LAST    // Last item - bottom corners rounded
 }
 
+/**
+ * 组位圆角唯一实现（卡片语义分类 K1/K5 连体分组卡，Phase 2.0 抽取）。
+ *
+ * 默认 24/10 = CardMedium 外圈 + ListItemSmall 内圈（AGENTS 形状映射）；
+ * LorebookDetail 28/8 等变体经 [outerRadius]/[innerRadius] 参数表达。
+ * 替代各文件手写的四角 RoundedCornerShape 公式；水平分组（ChatInput 工具条）为有意差异，不使用本函数。
+ */
+fun groupedShape(
+    position: ItemPosition,
+    outerRadius: Dp = 24.dp,
+    innerRadius: Dp = 10.dp,
+): Shape = when (position) {
+    ItemPosition.ONLY -> RoundedCornerShape(outerRadius)
+    ItemPosition.FIRST -> RoundedCornerShape(
+        topStart = outerRadius, topEnd = outerRadius,
+        bottomStart = innerRadius, bottomEnd = innerRadius
+    )
+    ItemPosition.MIDDLE -> RoundedCornerShape(innerRadius)
+    ItemPosition.LAST -> RoundedCornerShape(
+        topStart = innerRadius, topEnd = innerRadius,
+        bottomStart = outerRadius, bottomEnd = outerRadius
+    )
+}
+
 @Composable
 fun PhysicsSwipeToDelete(
     modifier: Modifier = Modifier,
