@@ -538,9 +538,7 @@ private fun WebDavPage(
                 enabled = manualBackupStatus != BackupVM.ManualBackupStatus.Running
             ) {
                 if (manualBackupStatus == BackupVM.ManualBackupStatus.Running) {
-                    CircularWavyProgressIndicator(
-                        modifier = Modifier.size(18.dp)
-                    )
+                    CircularWavyProgressIndicator(modifier = Modifier.size(24.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.backup_page_backing_up))
                 } else {
@@ -642,7 +640,7 @@ private fun WebDavPage(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
                     ) {
-                        CircularWavyProgressIndicator()
+                        CircularWavyProgressIndicator(modifier = Modifier.size(24.dp))
                     }
                 }
             }
@@ -799,9 +797,7 @@ private fun BackupItemCard(
                 enabled = !isRestoring
             ) {
                 if (isRestoring) {
-                    CircularWavyProgressIndicator(
-                        modifier = Modifier.size(16.dp)
-                    )
+                    CircularWavyProgressIndicator(modifier = Modifier.size(24.dp))
                     Spacer(Modifier.width(8.dp))
                 }
                 Text(if (isRestoring) stringResource(R.string.backup_page_restoring) else stringResource(R.string.backup_page_restore_now))

@@ -35,6 +35,8 @@ import me.rerere.rikkahub.data.print.PrintTaskManager
 import me.rerere.rikkahub.data.print.PrintTaskStatus
 import me.rerere.rikkahub.ui.components.richtext.ZoomableAsyncImage
 import org.koin.compose.koinInject
+import me.rerere.rikkahub.ui.components.ui.Tag
+import me.rerere.rikkahub.ui.components.ui.TagType
 
 /**
  * 聊天内的打印任务卡片：标题/目标打印机/实时状态/打印预览/确认与取消操作/
@@ -223,57 +225,30 @@ private fun PrintTaskCardBody(
 
 @Composable
 private fun PrintStatusBadge(status: PrintTaskStatus) {
-    val (label, container, content) = when (status) {
-        PrintTaskStatus.PREPARING -> Triple(
-            stringResource(R.string.print_card_status_preparing),
-            MaterialTheme.colorScheme.secondaryContainer,
-            MaterialTheme.colorScheme.onSecondaryContainer
-        )
-        PrintTaskStatus.AWAITING_CONFIRMATION -> Triple(
-            stringResource(R.string.print_card_status_awaiting),
-            MaterialTheme.colorScheme.tertiaryContainer,
-            MaterialTheme.colorScheme.onTertiaryContainer
-        )
-        PrintTaskStatus.CONNECTING -> Triple(
-            stringResource(R.string.print_card_status_connecting),
-            MaterialTheme.colorScheme.secondaryContainer,
-            MaterialTheme.colorScheme.onSecondaryContainer
-        )
-        PrintTaskStatus.SENDING -> Triple(
-            stringResource(R.string.print_card_status_sending),
-            MaterialTheme.colorScheme.secondaryContainer,
-            MaterialTheme.colorScheme.onSecondaryContainer
-        )
-        PrintTaskStatus.COMPLETED -> Triple(
-            stringResource(R.string.print_card_status_completed),
-            MaterialTheme.colorScheme.primaryContainer,
-            MaterialTheme.colorScheme.onPrimaryContainer
-        )
-        PrintTaskStatus.FAILED -> Triple(
-            stringResource(R.string.print_card_status_failed),
-            MaterialTheme.colorScheme.errorContainer,
-            MaterialTheme.colorScheme.onErrorContainer
-        )
-        PrintTaskStatus.CANCELLED -> Triple(
-            stringResource(R.string.print_card_status_cancelled),
-            MaterialTheme.colorScheme.surfaceContainerHighest,
-            MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        PrintTaskStatus.OUTCOME_UNKNOWN -> Triple(
-            stringResource(R.string.print_card_status_unknown),
-            MaterialTheme.colorScheme.errorContainer,
-            MaterialTheme.colorScheme.onErrorContainer
-        )
+    // Phase 1.9: collect into shared Tag(type=...); semantic mapping in TagType
+    val type = when (status) {
+        PrintTaskStatus.PREPARING -> TagType.INFO
+        PrintTaskStatus.AWAITING_CONFIRMATION -> TagType.WARNING
+        PrintTaskStatus.CONNECTING -> TagType.INFO
+        PrintTaskStatus.SENDING -> TagType.INFO
+        PrintTaskStatus.COMPLETED -> TagType.SUCCESS
+        PrintTaskStatus.FAILED -> TagType.ERROR
+        PrintTaskStatus.CANCELLED -> TagType.DEFAULT
+        PrintTaskStatus.OUTCOME_UNKNOWN -> TagType.ERROR
     }
-    Surface(
-        shape = AppShapes.ButtonPill,
-        color = container,
-        contentColor = content
-    ) {
+    Tag(type = type) {
         Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+            text = when (status) {
+                PrintTaskStatus.PREPARING -> stringResource(R.string.print_card_status_preparing)
+                PrintTaskStatus.AWAITING_CONFIRMATION -> stringResource(R.string.print_card_status_awaiting)
+                PrintTaskStatus.CONNECTING -> stringResource(R.string.print_card_status_connecting)
+                PrintTaskStatus.SENDING -> stringResource(R.string.print_card_status_sending)
+                PrintTaskStatus.COMPLETED -> stringResource(R.string.print_card_status_completed)
+                PrintTaskStatus.FAILED -> stringResource(R.string.print_card_status_failed)
+                PrintTaskStatus.CANCELLED -> stringResource(R.string.print_card_status_cancelled)
+                PrintTaskStatus.OUTCOME_UNKNOWN -> stringResource(R.string.print_card_status_unknown)
+            },
+            style = MaterialTheme.typography.labelSmall
         )
     }
 }

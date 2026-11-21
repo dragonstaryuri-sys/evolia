@@ -34,6 +34,7 @@ import me.rerere.rikkahub.R
 import me.rerere.rikkahub.core.data.db.entity.AgentTaskEntity
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.common.ui.components.ConfirmDialog
+import me.rerere.rikkahub.common.ui.components.EvoliaTimePickerDialog
 import me.rerere.rikkahub.common.ui.components.EmptyPlaceholder
 import me.rerere.rikkahub.common.ui.components.EvoliaDatePickerDialog
 import me.rerere.rikkahub.ui.components.ai.ModelSelector
@@ -377,30 +378,23 @@ private fun CreateTaskDialog(
             initialHour = calendar.get(Calendar.HOUR_OF_DAY),
             initialMinute = calendar.get(Calendar.MINUTE)
         )
-        Dialog(onDismissRequest = { showTimePicker = false }) {
-            Card(shape = MaterialTheme.shapes.extraLarge) {
-                Column(
-                    modifier = Modifier.padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    Text(stringResource(R.string.diary_select_time), style = MaterialTheme.typography.titleMedium)
-                    TimePicker(state = timePickerState)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        TextButton(onClick = { showTimePicker = false }) { Text(stringResource(R.string.cancel)) }
-                        TextButton(onClick = {
-                            val newCalendar = Calendar.getInstance().apply {
-                                timeInMillis = scheduledTime
-                                set(Calendar.HOUR_OF_DAY, timePickerState.hour)
-                                set(Calendar.MINUTE, timePickerState.minute)
-                            }
-                            scheduledTime = newCalendar.timeInMillis
-                            showTimePicker = false
-                        }) { Text(stringResource(R.string.confirm)) }
-                    }
+        // Phase 1.8: 迁移共享 EvoliaTimePickerDialog（语义一致：取消=放弃修改 / 确认=应用所选时间）
+        EvoliaTimePickerDialog(
+            state = timePickerState,
+            onDismissRequest = { showTimePicker = false },
+            onConfirm = {
+                val newCalendar = Calendar.getInstance().apply {
+                    timeInMillis = scheduledTime
+                    set(Calendar.HOUR_OF_DAY, timePickerState.hour)
+                    set(Calendar.MINUTE, timePickerState.minute)
                 }
-            }
-        }
+                scheduledTime = newCalendar.timeInMillis
+                showTimePicker = false
+            },
+            title = stringResource(R.string.diary_select_time),
+            confirmText = stringResource(R.string.confirm),
+            dismissText = stringResource(R.string.cancel),
+        )
     }
 }
 
