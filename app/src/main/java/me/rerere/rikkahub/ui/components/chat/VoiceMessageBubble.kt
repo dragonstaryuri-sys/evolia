@@ -153,7 +153,7 @@ fun VoiceMessageBubble(
         modifier = modifier
     ) {
         Surface(
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(20.dp),
             color = containerColor,
             modifier = bubbleModifier
         ) {
