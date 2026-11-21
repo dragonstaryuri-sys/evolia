@@ -2,6 +2,7 @@ package me.rerere.rikkahub.ui.pages.setting
 
 import me.rerere.rikkahub.ui.theme.AppShapes
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
+import me.rerere.rikkahub.ui.theme.groupContainerColor
 
 import android.content.Intent
 import android.widget.Toast
@@ -306,7 +307,7 @@ private fun AboutItem(
             }
         },
         enabled = onClick != null,
-        color = if (LocalDarkMode.current) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = groupContainerColor(),
         shape = AppShapes.ListItemSmall,
         interactionSource = interactionSource,
         modifier = Modifier

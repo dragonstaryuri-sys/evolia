@@ -17,6 +17,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
 import me.rerere.rikkahub.ui.theme.AppShapes
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
+import me.rerere.rikkahub.ui.theme.groupContainerColor
 
 /**
  * A toggle that can show dependency requirements when disabled.
@@ -44,10 +45,7 @@ fun DependentToggle(
     Card(
         shape = AppShapes.CardMedium,
         colors = CardDefaults.cardColors(
-            containerColor = if (LocalDarkMode.current) 
-                MaterialTheme.colorScheme.surfaceContainerLow 
-            else 
-                MaterialTheme.colorScheme.surfaceContainerHigh
+            containerColor = groupContainerColor()
         ),
         modifier = modifier.alpha(alpha)
     ) {

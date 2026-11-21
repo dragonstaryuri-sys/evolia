@@ -2,6 +2,7 @@ package me.rerere.rikkahub.ui.pages.menu
 
 import me.rerere.rikkahub.ui.theme.AppShapes
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
+import me.rerere.rikkahub.ui.theme.groupContainerColor
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -309,11 +310,7 @@ private fun WeeklyMessagesCard(
     val dailyAverage = if (weeklyMessages.isNotEmpty()) totalMessages / weeklyMessages.size else 0
     val maxCount = weeklyMessages.maxOfOrNull { it.count } ?: 1
     
-    val containerColor = if (LocalDarkMode.current) {
-        MaterialTheme.colorScheme.surfaceContainerLow
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh
-    }
+    val containerColor = groupContainerColor()
     val contentColor = MaterialTheme.colorScheme.onSurface
     val barColor = contentColor.copy(alpha = 0.55f)
     val barHighlightColor = contentColor

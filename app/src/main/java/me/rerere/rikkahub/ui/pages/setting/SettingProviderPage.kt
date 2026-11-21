@@ -120,6 +120,7 @@ import me.rerere.rikkahub.ui.pages.setting.components.PROVIDER_PRESETS
 import me.rerere.rikkahub.ui.pages.setting.components.ProviderConfigure
 import me.rerere.rikkahub.ui.pages.setting.components.toProviderSetting
 import me.rerere.rikkahub.ui.theme.AppShapes
+import me.rerere.rikkahub.ui.theme.groupContainerColor
 import me.rerere.rikkahub.utils.ImageUtils
 import org.koin.androidx.compose.koinViewModel
 import sh.calvin.reorderable.ReorderableItem
@@ -1038,10 +1039,7 @@ private fun ProviderItemContent(
     onClick: () -> Unit
 ) {
     // Define the normal card color (used for both enabled background and disabled border)
-    val normalCardColor = if (me.rerere.rikkahub.ui.theme.LocalDarkMode.current)
-        MaterialTheme.colorScheme.surfaceContainerLow
-    else
-        MaterialTheme.colorScheme.surfaceContainerHigh
+    val normalCardColor = groupContainerColor()
 
     // Disabled cards: transparent background (black in dark mode) with outline
     val disabledBackground = if (me.rerere.rikkahub.ui.theme.LocalDarkMode.current)

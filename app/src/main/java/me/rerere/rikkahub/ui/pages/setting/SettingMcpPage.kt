@@ -111,6 +111,7 @@ import me.rerere.rikkahub.ui.hooks.useEditState
 import me.rerere.rikkahub.common.ui.components.ConfirmDialog
 import me.rerere.rikkahub.ui.theme.extendColors
 import me.rerere.rikkahub.ui.theme.AppShapes
+import me.rerere.rikkahub.ui.theme.groupContainerColor
 import me.rerere.rikkahub.ui.hooks.HapticPattern
 import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
 import me.rerere.rikkahub.ui.pages.setting.components.MCP_PRESETS
@@ -458,10 +459,7 @@ private fun McpServerItem(
         modifier = modifier
     ) { animatedShape ->
         // Define the normal card color (used for both enabled background and disabled border)
-        val normalCardColor = if (LocalDarkMode.current)
-            MaterialTheme.colorScheme.surfaceContainerLow
-        else
-            MaterialTheme.colorScheme.surfaceContainerHigh
+        val normalCardColor = groupContainerColor()
 
         // Disabled cards: transparent background (black in dark mode) with outline
         val disabledBackground = if (LocalDarkMode.current)

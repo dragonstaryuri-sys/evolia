@@ -53,6 +53,7 @@ import me.rerere.asr.provider.ASRProviderSetting
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.ui.theme.AppShapes
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
+import me.rerere.rikkahub.ui.theme.groupContainerColor
 import me.rerere.rikkahub.ui.hooks.HapticPattern
 import me.rerere.rikkahub.ui.hooks.rememberAvatarShape
 import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
@@ -197,8 +198,7 @@ private fun ASRProviderItem(
         targetValue = if (isSelected) {
             MaterialTheme.colorScheme.primaryContainer
         } else {
-            if (LocalDarkMode.current) MaterialTheme.colorScheme.surfaceContainerLow
-            else MaterialTheme.colorScheme.surfaceContainerHigh
+            groupContainerColor()
         },
         animationSpec = spring(dampingRatio = 0.6f, stiffness = 400f),
         label = "asrSelectionBackground"

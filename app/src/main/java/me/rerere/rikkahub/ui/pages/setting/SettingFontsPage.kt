@@ -79,6 +79,7 @@ import me.rerere.rikkahub.ui.pages.setting.components.SettingGroupItem
 import me.rerere.rikkahub.ui.pages.setting.components.SettingsGroup
 import me.rerere.rikkahub.ui.theme.AppShapes
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
+import me.rerere.rikkahub.ui.theme.groupContainerColor
 import me.rerere.rikkahub.utils.FontFileManager
 import me.rerere.rikkahub.utils.plus
 import org.koin.androidx.compose.koinViewModel
@@ -329,10 +330,7 @@ private fun FontConfigSection(
         // Main item (expandable)
         Card(
             colors = CardDefaults.cardColors(
-                containerColor = if (LocalDarkMode.current)
-                    MaterialTheme.colorScheme.surfaceContainerLow
-                else
-                    MaterialTheme.colorScheme.surfaceContainerHigh
+                containerColor = groupContainerColor()
             ),
             shape = AppShapes.CardLarge,
             onClick = { expanded = !expanded }
@@ -676,10 +674,7 @@ private fun FontPreviewCard(fontSettings: FontSettings) {
 
     Card(
         colors = CardDefaults.cardColors(
-            containerColor = if (LocalDarkMode.current)
-                MaterialTheme.colorScheme.surfaceContainerLow
-            else
-                MaterialTheme.colorScheme.surfaceContainerHigh
+            containerColor = groupContainerColor()
         ),
         shape = AppShapes.CardLarge
     ) {

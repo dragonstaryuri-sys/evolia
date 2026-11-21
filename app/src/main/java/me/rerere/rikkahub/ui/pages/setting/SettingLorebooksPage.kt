@@ -80,6 +80,7 @@ import me.rerere.rikkahub.ui.theme.AppShapes
 import me.rerere.rikkahub.common.ui.components.AppFab
 import me.rerere.rikkahub.common.ui.components.EmptyPlaceholder
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
+import me.rerere.rikkahub.ui.theme.groupContainerColor
 import me.rerere.rikkahub.utils.LorebookExportImport
 import me.rerere.rikkahub.utils.createChatFilesByContents
 import me.rerere.rikkahub.utils.plus
@@ -230,7 +231,7 @@ fun SettingLorebooksPage(vm: SettingVM = koinViewModel()) {
             item(key = "description") {
                 Card(
                     colors = CardDefaults.cardColors(
-                        containerColor = if (LocalDarkMode.current) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerHigh
+                        containerColor = groupContainerColor()
                     ),
                     shape = AppShapes.CardLarge
                 ) {
@@ -257,7 +258,7 @@ fun SettingLorebooksPage(vm: SettingVM = koinViewModel()) {
                 item(key = "empty") {
                     Card(
                         colors = CardDefaults.cardColors(
-                            containerColor = if (LocalDarkMode.current) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerHigh
+                            containerColor = groupContainerColor()
                         ),
                         shape = AppShapes.CardLarge
                     ) {
@@ -380,7 +381,7 @@ private fun LorebookCard(
     Card(
         onClick = onClick,
         colors = CardDefaults.cardColors(
-            containerColor = if (LocalDarkMode.current) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerHigh
+            containerColor = groupContainerColor()
         ),
         shape = AppShapes.CardLarge
     ) {

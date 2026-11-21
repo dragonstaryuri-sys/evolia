@@ -154,6 +154,7 @@ import me.rerere.rikkahub.ui.pages.assistant.detail.CustomHeaders
 import me.rerere.rikkahub.ui.pages.setting.components.ProviderConfigure
 import me.rerere.rikkahub.ui.pages.setting.components.SettingProviderBalanceOption
 import me.rerere.rikkahub.ui.theme.extendColors
+import me.rerere.rikkahub.ui.theme.groupContainerColor
 import me.rerere.rikkahub.utils.UiState
 import me.rerere.rikkahub.utils.plus
 import org.koin.androidx.compose.koinViewModel
@@ -422,7 +423,7 @@ private fun SettingProviderConfigPage(
             Card(
                 shape = me.rerere.rikkahub.ui.theme.AppShapes.CardLarge,
                 colors = CardDefaults.cardColors(
-                    containerColor = if (LocalDarkMode.current) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerHigh
+                    containerColor = groupContainerColor()
                 )
             ) {
                 ProviderConfigure(
@@ -512,7 +513,7 @@ private fun SettingProviderConfigPage(
             Card(
                 shape = me.rerere.rikkahub.ui.theme.AppShapes.CardLarge,
                 colors = CardDefaults.cardColors(
-                    containerColor = if (LocalDarkMode.current) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerHigh
+                    containerColor = groupContainerColor()
                 )
             ) {
                 Column(
@@ -873,7 +874,7 @@ private fun SettingProviderProxyPage(
                 Card(
                     shape = me.rerere.rikkahub.ui.theme.AppShapes.CardLarge,
                     colors = CardDefaults.cardColors(
-                        containerColor = if (LocalDarkMode.current) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerHigh
+                        containerColor = groupContainerColor()
                     )
                 ) {
                     Column(
@@ -1912,7 +1913,7 @@ private fun ModelPickerFab(
                         Card(
                             shape = me.rerere.rikkahub.ui.theme.AppShapes.CardLarge,
                             colors = androidx.compose.material3.CardDefaults.cardColors(
-                                containerColor = if (me.rerere.rikkahub.ui.theme.LocalDarkMode.current) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerHigh
+                                containerColor = groupContainerColor()
                             )
                         ) {
                             Row(
@@ -2216,7 +2217,7 @@ private fun ModelPicker(
                         Card(
                             shape = me.rerere.rikkahub.ui.theme.AppShapes.CardLarge,
                             colors = androidx.compose.material3.CardDefaults.cardColors(
-                                containerColor = if (me.rerere.rikkahub.ui.theme.LocalDarkMode.current) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerHigh
+                                containerColor = groupContainerColor()
                             )
                         ) {
                             Row(
@@ -2632,10 +2633,8 @@ private fun ModelCard(
                 .fillMaxWidth()
                 .clip(RectangleShape)
                 .background(
-                    color = if (me.rerere.rikkahub.ui.theme.LocalDarkMode.current)
-                        MaterialTheme.colorScheme.surfaceContainerLow
-                    else
-                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    // 渐隐底色语义：滑动删除露出行的行背景色，与分组容器色保持同源
+                    color = groupContainerColor()
                 )
                 .clickable {
                     dialogState.open(model.copy())
@@ -2721,7 +2720,7 @@ private fun BuiltInToolsSettings(
                 modifier = Modifier.fillMaxWidth(),
                 shape = me.rerere.rikkahub.ui.theme.AppShapes.CardLarge,
                 colors = androidx.compose.material3.CardDefaults.cardColors(
-                    containerColor = if (me.rerere.rikkahub.ui.theme.LocalDarkMode.current) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerHigh
+                    containerColor = groupContainerColor()
                 )
             ) {
                 Row(

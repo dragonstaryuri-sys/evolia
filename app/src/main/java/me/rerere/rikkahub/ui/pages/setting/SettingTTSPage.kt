@@ -102,6 +102,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Close
 import me.rerere.rikkahub.common.ui.components.ConfirmDialog
 import me.rerere.rikkahub.ui.theme.AppShapes
+import me.rerere.rikkahub.ui.theme.groupContainerColor
 import me.rerere.rikkahub.ui.components.ui.ToastType
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material.icons.rounded.Schedule
@@ -595,7 +596,7 @@ private fun TtsTextFilterSettingsDialog(
 
             androidx.compose.material3.Card(
                 colors = androidx.compose.material3.CardDefaults.cardColors(
-                    containerColor = if (LocalDarkMode.current) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerHigh
+                    containerColor = groupContainerColor()
                 ),
                 shape = AppShapes.CardLarge
             ) {
@@ -620,7 +621,7 @@ private fun TtsTextFilterSettingsDialog(
             // 关闭后微信模式下 AI 将不会主动发送语音消息（不执行 TTS 合成与随机语音转换）
             androidx.compose.material3.Card(
                 colors = androidx.compose.material3.CardDefaults.cardColors(
-                    containerColor = if (LocalDarkMode.current) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerHigh
+                    containerColor = groupContainerColor()
                 ),
                 shape = AppShapes.CardLarge
             ) {
@@ -649,7 +650,7 @@ private fun TtsTextFilterSettingsDialog(
             // Global Emoji Filter Switch
             androidx.compose.material3.Card(
                 colors = androidx.compose.material3.CardDefaults.cardColors(
-                    containerColor = if (LocalDarkMode.current) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerHigh
+                    containerColor = groupContainerColor()
                 ),
                 shape = AppShapes.CardLarge
             ) {
@@ -678,7 +679,7 @@ private fun TtsTextFilterSettingsDialog(
             if (rules.isEmpty()) {
                 androidx.compose.material3.Card(
                     colors = androidx.compose.material3.CardDefaults.cardColors(
-                        containerColor = if (LocalDarkMode.current) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerHigh
+                        containerColor = groupContainerColor()
                     ),
                     shape = AppShapes.CardLarge
                 ) {
@@ -717,7 +718,7 @@ private fun TtsTextFilterSettingsDialog(
             }
             androidx.compose.material3.Card(
                 colors = androidx.compose.material3.CardDefaults.cardColors(
-                    containerColor = if (LocalDarkMode.current) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerHigh
+                    containerColor = groupContainerColor()
                 ),
                 shape = AppShapes.CardLarge
             ) {
@@ -941,7 +942,7 @@ private fun TtsFilterRuleItem(
 
     androidx.compose.material3.Card(
         colors = androidx.compose.material3.CardDefaults.cardColors(
-            containerColor = if (LocalDarkMode.current) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerHigh
+            containerColor = groupContainerColor()
         ),
         shape = AppShapes.CardLarge,
         onClick = onEdit
@@ -1346,7 +1347,7 @@ private fun TTSProviderItemContent(
         targetValue = if (isSelected) {
             MaterialTheme.colorScheme.primaryContainer
         } else {
-            if (LocalDarkMode.current) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerHigh
+            groupContainerColor()
         },
         animationSpec = spring(dampingRatio = 0.6f, stiffness = 400f),
         label = "selectionBackground"
