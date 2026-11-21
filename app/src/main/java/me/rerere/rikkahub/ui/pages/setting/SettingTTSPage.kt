@@ -3,6 +3,7 @@ package me.rerere.rikkahub.ui.pages.setting
 import androidx.compose.ui.graphics.RectangleShape
 import me.rerere.rikkahub.common.ui.components.EmptyPlaceholder
 import me.rerere.rikkahub.ui.components.ui.groupedShape
+import me.rerere.rikkahub.ui.components.ui.PresetPickerSheet
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
 import me.rerere.rikkahub.ui.pages.setting.components.SettingsGroup
 import me.rerere.rikkahub.ui.pages.setting.components.SettingGroupItem
@@ -1111,12 +1112,9 @@ private fun TtsFilterRuleEditDialog(
 @Composable
 private fun AddTTSProviderButton(onAdd: (TTSProviderSetting) -> Unit) {
     var showBottomSheet by remember { mutableStateOf(false) }
-    var searchQuery by remember { mutableStateOf("") }
-
 
     IconButton(
         onClick = {
-            searchQuery = ""
             showBottomSheet = true
         }
     ) {
@@ -1124,8 +1122,6 @@ private fun AddTTSProviderButton(onAdd: (TTSProviderSetting) -> Unit) {
     }
 
     if (showBottomSheet) {
-        val bottomSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
         data class TTSPreset(
             val type: kotlin.reflect.KClass<out TTSProviderSetting>,
             val name: String,
@@ -1148,189 +1144,84 @@ private fun AddTTSProviderButton(onAdd: (TTSProviderSetting) -> Unit) {
         }
 
         val context = androidx.compose.ui.platform.LocalContext.current
-        val filteredPresets = remember(searchQuery, allTtsPresets) {
-            if (searchQuery.isBlank()) {
-                allTtsPresets
-            } else {
-                allTtsPresets.filter { preset ->
-                    preset.name.contains(searchQuery, ignoreCase = true) ||
-                    context.getString(preset.description).contains(searchQuery, ignoreCase = true)
+        PresetPickerSheet(
+            title = stringResource(R.string.setting_tts_page_add_provider),
+            searchPlaceholder = stringResource(R.string.setting_provider_page_search_placeholder),
+            presets = allTtsPresets,
+            onSelect = { preset ->
+                val newProvider = when (preset.type) {
+                    TTSProviderSetting.SystemTTS::class -> TTSProviderSetting.SystemTTS(builtIn = true)
+                    TTSProviderSetting.OpenAI::class -> TTSProviderSetting.OpenAI(builtIn = true)
+                    TTSProviderSetting.Mimo::class -> TTSProviderSetting.Mimo(builtIn = true)
+                    TTSProviderSetting.Custom::class -> TTSProviderSetting.Custom(builtIn = true)
+                    TTSProviderSetting.Gemini::class -> TTSProviderSetting.Gemini(builtIn = true)
+                    TTSProviderSetting.Azure::class -> TTSProviderSetting.Azure(builtIn = true)
+                    TTSProviderSetting.ElevenLabs::class -> TTSProviderSetting.ElevenLabs(builtIn = true)
+                    TTSProviderSetting.FishAudio::class -> TTSProviderSetting.FishAudio(builtIn = true)
+                    TTSProviderSetting.MiniMax::class -> TTSProviderSetting.MiniMax(builtIn = true)
+                    else -> TTSProviderSetting.SystemTTS(builtIn = true)
                 }
-            }
-        }
-
-        val scope = rememberCoroutineScope()
-
-        ModalBottomSheet(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shape = AppShapes.BottomSheet,
-            onDismissRequest = {
+                onAdd(newProvider)
                 showBottomSheet = false
             },
-            sheetState = bottomSheetState,
-            sheetGesturesEnabled = false,
-            dragHandle = {
-                IconButton(
-                    onClick = {
-                        scope.launch {
-                            bottomSheetState.hide()
-                            showBottomSheet = false
-                        }
-                    }
-                ) {
-                    Icon(Icons.Rounded.KeyboardArrowDown, null)
-                }
-            }
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .fillMaxHeight(0.85f)
-                    .clipToBounds()
-            ) {
-                Text(
-                    text = stringResource(R.string.setting_tts_page_add_provider),
-                    style = MaterialTheme.typography.headlineSmall,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 16.dp)
-                )
-
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text(stringResource(R.string.setting_provider_page_search_placeholder)) },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = AppShapes.SearchField,
-                    singleLine = true,
-                    leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                    trailingIcon = if (searchQuery.isNotEmpty()) {
-                        {
-                            IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.assistant_page_cancel))
-                            }
-                        }
-                    } else null
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    contentPadding = PaddingValues(bottom = 16.dp)
-                ) {
-                    itemsIndexed(filteredPresets, key = { _, preset -> preset.name }) { index, preset ->
-                        val position = when {
-                            filteredPresets.size == 1 -> ItemPosition.ONLY
-                            index == 0 -> ItemPosition.FIRST
-                            index == filteredPresets.lastIndex -> ItemPosition.LAST
-                            else -> ItemPosition.MIDDLE
-                        }
-
-                        val shape = groupedShape(position)
-
-                        androidx.compose.material3.Surface(
-                            onClick = {
-                                val newProvider = when (preset.type) {
-                                    TTSProviderSetting.SystemTTS::class -> TTSProviderSetting.SystemTTS(builtIn = true)
-                                    TTSProviderSetting.OpenAI::class -> TTSProviderSetting.OpenAI(builtIn = true)
-                                    TTSProviderSetting.Mimo::class -> TTSProviderSetting.Mimo(builtIn = true)
-                                    TTSProviderSetting.Custom::class -> TTSProviderSetting.Custom(builtIn = true)
-                                    TTSProviderSetting.Gemini::class -> TTSProviderSetting.Gemini(builtIn = true)
-                                    TTSProviderSetting.Azure::class -> TTSProviderSetting.Azure(builtIn = true)
-                                    TTSProviderSetting.ElevenLabs::class -> TTSProviderSetting.ElevenLabs(builtIn = true)
-                                    TTSProviderSetting.FishAudio::class -> TTSProviderSetting.FishAudio(builtIn = true)
-                                    TTSProviderSetting.MiniMax::class -> TTSProviderSetting.MiniMax(builtIn = true)
-                                    else -> TTSProviderSetting.SystemTTS(builtIn = true)
-                                }
-                                onAdd(newProvider)
-                                showBottomSheet = false
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = shape,
-                            // K5 弹层嵌套项：原深色纯黑直写与 Provider/MCP 同语义弹层（Lowest）不一致，统一收敛
-                            color = sheetNestedItemColor()
+            onDismissRequest = { showBottomSheet = false },
+            matchesQuery = { preset, query ->
+                preset.name.contains(query, ignoreCase = true) ||
+                    context.getString(preset.description).contains(query, ignoreCase = true)
+            },
+            key = { it.name },
+            itemTitle = { it.name },
+            itemDescription = { stringResource(it.description) },
+            itemIcon = { preset ->
+                when (preset.type) {
+                    TTSProviderSetting.SystemTTS::class -> {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .background(
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                    shape = me.rerere.rikkahub.ui.hooks.rememberAvatarShape(false)
+                                ),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                when (preset.type) {
-                                    TTSProviderSetting.SystemTTS::class -> {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(40.dp)
-                                                .background(
-                                                    color = MaterialTheme.colorScheme.secondaryContainer,
-                                                    shape = me.rerere.rikkahub.ui.hooks.rememberAvatarShape(false)
-                                                ),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.PhoneAndroid,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(24.dp)
-                                            )
-                                        }
-                                    }
-                                    else -> {
-                                        val providerName = when (preset.type) {
-                                            TTSProviderSetting.OpenAI::class -> "OpenAI"
-                                            TTSProviderSetting.Mimo::class -> "Mimo"
-                                            TTSProviderSetting.Custom::class -> "OpenAI"
-                                            TTSProviderSetting.Gemini::class -> "Google"
-                                            TTSProviderSetting.Azure::class -> "Azure"
-                                            TTSProviderSetting.ElevenLabs::class -> "ElevenLabs"
-                                            TTSProviderSetting.FishAudio::class -> "Fish Audio"
-                                            TTSProviderSetting.MiniMax::class -> "MiniMax"
-                                            else -> "Unknown"
-                                        }
-                                        AutoProviderIcon(
-                                            name = providerName,
-                                            modifier = Modifier.size(40.dp)
-                                        )
-                                    }
-                                }
-
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = preset.name,
-                                        style = MaterialTheme.typography.titleMedium
-                                    )
-                                    Text(
-                                        text = stringResource(preset.description),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    if (preset.isLocal) {
-                                        Tag(type = TagType.SUCCESS) {
-                                            Text("Local")
-                                        }
-                                    }
-                                }
-                            }
+                            Icon(
+                                imageVector = Icons.Rounded.PhoneAndroid,
+                                contentDescription = null,
+                                modifier = Modifier.size(24.dp)
+                            )
                         }
                     }
-
-                    item {
-                        Spacer(modifier = Modifier.height(16.dp))
+                    else -> {
+                        val providerName = when (preset.type) {
+                            TTSProviderSetting.OpenAI::class -> "OpenAI"
+                            TTSProviderSetting.Mimo::class -> "Mimo"
+                            TTSProviderSetting.Custom::class -> "OpenAI"
+                            TTSProviderSetting.Gemini::class -> "Google"
+                            TTSProviderSetting.Azure::class -> "Azure"
+                            TTSProviderSetting.ElevenLabs::class -> "ElevenLabs"
+                            TTSProviderSetting.FishAudio::class -> "Fish Audio"
+                            TTSProviderSetting.MiniMax::class -> "MiniMax"
+                            else -> "Unknown"
+                        }
+                        AutoProviderIcon(
+                            name = providerName,
+                            modifier = Modifier.size(40.dp)
+                        )
+                    }
+                }
+            },
+            itemTrailing = { preset ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (preset.isLocal) {
+                        Tag(type = TagType.SUCCESS) {
+                            Text("Local")
+                        }
                     }
                 }
             }
-        }
+        )
     }
 }
 

@@ -2,6 +2,7 @@ package me.rerere.rikkahub.ui.pages.setting
 
 import androidx.compose.ui.graphics.RectangleShape
 import me.rerere.rikkahub.ui.components.ui.groupedShape
+import me.rerere.rikkahub.ui.components.ui.PresetPickerSheet
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
 
 import androidx.compose.animation.core.spring
@@ -604,181 +605,51 @@ private fun AddSearchServiceButton(
     onAdd: (SearchServiceOptions) -> Unit
 ) {
     var showBottomSheet by remember { mutableStateOf(false) }
-    var searchQuery by remember { mutableStateOf("") }
 
     IconButton(
         onClick = {
-            searchQuery = ""
             showBottomSheet = true
         }
     ) {
         Icon(Icons.Rounded.Add, stringResource(R.string.setting_page_search_add_provider))
     }
 
-
     if (showBottomSheet) {
-        val bottomSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        val scope = androidx.compose.runtime.rememberCoroutineScope()
-        
-        ModalBottomSheet(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shape = AppShapes.BottomSheet,
-            onDismissRequest = {
+        PresetPickerSheet(
+            title = stringResource(R.string.setting_page_search_add_provider),
+            searchPlaceholder = stringResource(R.string.setting_provider_page_search_placeholder),
+            presets = SEARCH_SERVICE_PRESETS,
+            onSelect = { preset ->
+                val newService = preset.optionsClass.primaryConstructor!!.callBy(mapOf())
+                onAdd(newService)
                 showBottomSheet = false
             },
-            sheetState = bottomSheetState,
-            sheetGesturesEnabled = false,
-            dragHandle = {
-                IconButton(
-                    onClick = {
-                        scope.launch {
-                            bottomSheetState.hide()
-                            showBottomSheet = false
-                        }
-                    }
-                ) {
-                    Icon(Icons.Rounded.KeyboardArrowDown, null)
-                }
-            }
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .fillMaxHeight(0.85f)
-                    .clipToBounds()
-            ) {
-                // Title
-                Text(
-                    text = stringResource(R.string.setting_page_search_add_provider),
-                    style = MaterialTheme.typography.headlineSmall,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 16.dp)
+            onDismissRequest = { showBottomSheet = false },
+            matchesQuery = { preset, query ->
+                preset.name.contains(query, ignoreCase = true) ||
+                    preset.description.contains(query, ignoreCase = true)
+            },
+            key = { it.name },
+            itemTitle = { it.name },
+            itemDescription = { it.description },
+            itemIcon = { preset ->
+                AutoAIIcon(
+                    name = preset.name,
+                    modifier = Modifier.size(40.dp)
                 )
-                
-                // Search bar
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text(stringResource(R.string.setting_provider_page_search_placeholder)) },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = AppShapes.SearchField,
-                    singleLine = true,
-                    leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                    trailingIcon = if (searchQuery.isNotEmpty()) {
-                        {
-                            IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Clear")
-                            }
-                        }
-                    } else null
-                )
-                
-                Spacer(modifier = Modifier.height(16.dp))
-                
-                // Filter presets based on search
-                val filteredPresets = remember(searchQuery) {
-                    if (searchQuery.isBlank()) {
-                        SEARCH_SERVICE_PRESETS
-                    } else {
-                        SEARCH_SERVICE_PRESETS.filter { preset ->
-                            preset.name.contains(searchQuery, ignoreCase = true) ||
-                            preset.description.contains(searchQuery, ignoreCase = true)
-                        }
-                    }
-                }
-                
-                CompositionLocalProvider(
-                    LocalOverscrollFactory provides null
+            },
+            itemTrailing = { preset ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    val lazyListState = rememberLazyListState()
-                    val nestedScrollConnection = remember {
-                        object : NestedScrollConnection {
-                            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                                if (lazyListState.firstVisibleItemIndex > 0 || lazyListState.firstVisibleItemScrollOffset > 0) {
-                                    return Offset.Zero
-                                }
-                                return Offset.Zero
-                            }
-                        }
-                    }
-                    LazyColumn(
-                        state = lazyListState,
-                        modifier = Modifier
-                            .weight(1f)
-                            .clipToBounds()
-                            .nestedScroll(nestedScrollConnection),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        contentPadding = PaddingValues(bottom = 16.dp)
-                    ) {
-                        itemsIndexed(filteredPresets, key = { _, preset -> preset.name }) { index, preset ->
-                            val position = when {
-                                filteredPresets.size == 1 -> ItemPosition.ONLY
-                                index == 0 -> ItemPosition.FIRST
-                                index == filteredPresets.lastIndex -> ItemPosition.LAST
-                                else -> ItemPosition.MIDDLE
-                            }
-                            
-                            val shape = groupedShape(position)
-                            
-                            Surface(
-                                onClick = {
-                                    val newService = preset.optionsClass.primaryConstructor!!.callBy(mapOf())
-                                    onAdd(newService)
-                                    showBottomSheet = false
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = shape,
-                                // K5 弹层嵌套项：原深色纯黑直写与 Provider/MCP 同语义弹层（Lowest）不一致，统一收敛
-                            color = sheetNestedItemColor()
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    AutoAIIcon(
-                                        name = preset.name,
-                                        modifier = Modifier.size(40.dp)
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = preset.name,
-                                            style = MaterialTheme.typography.titleMedium
-                                        )
-                                        Text(
-                                            text = preset.description,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    // Show capability tags
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        if (preset.hasScraping) {
-                                            Tag(type = TagType.INFO) {
-                                                Text("Scrape")
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        
-                        item {
-                            Spacer(modifier = Modifier.height(16.dp))
+                    if (preset.hasScraping) {
+                        Tag(type = TagType.INFO) {
+                            Text("Scrape")
                         }
                     }
                 }
             }
-        }
+        )
     }
 }
 

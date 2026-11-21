@@ -52,6 +52,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import me.rerere.rikkahub.common.ui.components.ConfirmDialog
+import me.rerere.rikkahub.ui.components.ui.PresetPickerSheet
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -722,7 +723,6 @@ private fun AddButton(
     onAdd: (ProviderSetting) -> Unit
 ) {
     var showBottomSheet by remember { mutableStateOf(false) }
-    var searchQuery by remember { mutableStateOf("") }
     var showCustomProviderDialog by remember { mutableStateOf(false) }
 
     // Custom provider dialog state
@@ -732,7 +732,6 @@ private fun AddButton(
 
     IconButton(
         onClick = {
-            searchQuery = ""
             showBottomSheet = true
         }
     ) {
@@ -742,204 +741,72 @@ private fun AddButton(
 
     // Provider selection bottom sheet
     if (showBottomSheet) {
-        val bottomSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        val scope = rememberCoroutineScope()
-
-        ModalBottomSheet(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shape = AppShapes.BottomSheet,
-            onDismissRequest = {
+        PresetPickerSheet(
+            title = stringResource(R.string.setting_provider_page_choose_provider),
+            searchPlaceholder = stringResource(R.string.setting_provider_page_search_placeholder),
+            presets = PROVIDER_PRESETS,
+            onSelect = { preset ->
+                onAdd(preset.toProviderSetting())
                 showBottomSheet = false
             },
-            sheetState = bottomSheetState,
-            sheetGesturesEnabled = false,
-            dragHandle = {
-                IconButton(
+            onDismissRequest = { showBottomSheet = false },
+            matchesQuery = { preset, query ->
+                preset.name.contains(query, ignoreCase = true) ||
+                    preset.description.contains(query, ignoreCase = true)
+            },
+            key = { it.name },
+            itemTitle = { it.name },
+            itemDescription = { it.description },
+            itemIcon = { preset ->
+                AutoProviderIcon(
+                    name = preset.name,
+                    baseUrl = preset.baseUrl,
+                    modifier = Modifier.size(40.dp)
+                )
+            },
+            header = {
+                // Add Custom Provider card at the top
+                Card(
                     onClick = {
-                        scope.launch {
-                            bottomSheetState.hide()
-                            showBottomSheet = false
-                        }
-                    }
-                ) {
-                    Icon(Icons.Rounded.KeyboardArrowDown, null)
-                }
-            }
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .fillMaxHeight(0.85f)
-                    .clipToBounds()
-            ) {
-                // Title
-                Text(
-                    text = stringResource(R.string.setting_provider_page_choose_provider),
-                    style = MaterialTheme.typography.headlineSmall,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 16.dp)
-                )
-
-                // Search bar
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text(stringResource(R.string.setting_provider_page_search_placeholder)) },
+                        showBottomSheet = false
+                        customDialogState.open(ProviderSetting.OpenAI())
+                    },
                     modifier = Modifier.fillMaxWidth(),
-                    shape = AppShapes.SearchField,
-                    singleLine = true,
-                    leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                    trailingIcon = if (searchQuery.isNotEmpty()) {
-                        {
-                            IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Clear")
-                            }
-                        }
-                    } else null
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Filter presets based on search
-                val filteredPresets = remember(searchQuery) {
-                    if (searchQuery.isBlank()) {
-                        PROVIDER_PRESETS
-                    } else {
-                        PROVIDER_PRESETS.filter { preset ->
-                            preset.name.contains(searchQuery, ignoreCase = true) ||
-                            preset.description.contains(searchQuery, ignoreCase = true)
-                        }
-                    }
-                }
-
-                CompositionLocalProvider(
-                    LocalOverscrollFactory provides null
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer
+                    ),
+                    shape = AppShapes.CardMedium
                 ) {
-                    val lazyListState = rememberLazyListState()
-                    // Consume scroll events to prevent sheet from closing when scrolling
-                    val nestedScrollConnection = remember {
-                        object : NestedScrollConnection {
-                            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                                // Only consume if we're not at the top and scrolling up
-                                if (lazyListState.firstVisibleItemIndex > 0 || lazyListState.firstVisibleItemScrollOffset > 0) {
-                                    return Offset.Zero // Let the list handle it
-                                }
-                                return Offset.Zero
-                            }
-                        }
-                    }
-                    LazyColumn(
-                        state = lazyListState,
+                    Row(
                         modifier = Modifier
-                            .weight(1f)
-                            .clipToBounds()
-                            .nestedScroll(nestedScrollConnection),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        contentPadding = PaddingValues(bottom = 16.dp)
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                    // Add Custom Provider card at the top
-                    item {
-                        Card(
-                            onClick = {
-                                showBottomSheet = false
-                                customDialogState.open(ProviderSetting.OpenAI())
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer
-                            ),
-                            shape = AppShapes.CardMedium
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Add,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(40.dp),
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = stringResource(R.string.setting_provider_page_add_custom_provider),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.setting_provider_page_add_custom_provider_desc),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
-                                    )
-                                }
-                            }
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(40.dp),
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.setting_provider_page_add_custom_provider),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Text(
+                                text = stringResource(R.string.setting_provider_page_add_custom_provider_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
+                            )
                         }
-                        Spacer(modifier = Modifier.height(12.dp))
-                    }
-
-                    // Provider presets
-                    itemsIndexed(filteredPresets, key = { _, preset -> preset.name }) { index, preset ->
-                        val position = when {
-                            filteredPresets.size == 1 -> ItemPosition.ONLY
-                            index == 0 -> ItemPosition.FIRST
-                            index == filteredPresets.lastIndex -> ItemPosition.LAST
-                            else -> ItemPosition.MIDDLE
-                        }
-
-                        val shape = groupedShape(position)
-
-                        Surface(
-                            onClick = {
-                                val provider = preset.toProviderSetting()
-                                onAdd(provider)
-                                showBottomSheet = false
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = shape,
-                            color = sheetNestedItemColor()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                AutoProviderIcon(
-                                    name = preset.name,
-                                    baseUrl = preset.baseUrl,
-                                    modifier = Modifier.size(40.dp)
-                                )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = preset.name,
-                                        style = MaterialTheme.typography.titleMedium
-                                    )
-                                    Text(
-                                        text = preset.description,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    item {
-                        Spacer(modifier = Modifier.height(16.dp))
-                    }
                     }
                 }
+                Spacer(modifier = Modifier.height(12.dp))
             }
-        }
+        )
     }
 
     // Custom provider dialog (old behavior)
