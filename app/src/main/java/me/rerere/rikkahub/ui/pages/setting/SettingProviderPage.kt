@@ -71,6 +71,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -248,11 +249,8 @@ fun SettingProviderPage(vm: SettingVM = koinViewModel()) {
                     providerToDelete = provider
                     showDeleteDialog = true
                 },
-                onReorder = { from, to ->
-                    val newProviders = settings.providers.toMutableList().apply {
-                        add(to, removeAt(from))
-                    }
-                    vm.updateSettings(settings.copy(providers = newProviders))
+                onPersistOrder = { ordered ->
+                    vm.updateSettings(settings.copy(providers = ordered))
                 },
                 onAddProvider = { provider ->
                     vm.updateSettings(
@@ -300,14 +298,29 @@ private fun ProviderListView(
     searchQuery: String,
     onNavigateToDetail: (ProviderSetting) -> Unit,
     onDeleteRequest: (ProviderSetting) -> Unit,
-    onReorder: (Int, Int) -> Unit,
+    onPersistOrder: (List<ProviderSetting>) -> Unit,
     onAddProvider: (ProviderSetting) -> Unit
 ) {
     val lazyListState = rememberLazyListState()
     val density = LocalDensity.current
 
+    // 拖动排序期间的本地即时列表：onMove 同步交换，松手后才一次性持久化（与 TTS 页同一方案）。
+    // 禁止 onMove 直接回调持久化——异步 DataStore 回流期间连续 onMove 基于旧快照重复交换会错位。
+    // 搜索/标签过滤状态下（providers != allProviders）索引不对应全量列表，禁用排序持久化防丢数据。
+    var dragOrdered by remember { mutableStateOf<List<ProviderSetting>?>(null) }
+    val isUnfiltered = providers == allProviders
+    val displayProviders = dragOrdered ?: providers
+    // 外部列表回流后解除本地覆盖（写入成功无缝衔接；写入失败自动回弹）
+    LaunchedEffect(providers) {
+        dragOrdered = null
+    }
     val reorderableState = rememberReorderableLazyListState(lazyListState) { from, to ->
-        onReorder(from.index, to.index)
+        if (isUnfiltered) {
+            val base = dragOrdered ?: providers
+            dragOrdered = base.toMutableList().apply {
+                add(to.index, removeAt(from.index))
+            }
+        }
     }
 
     // State for swipe neighbor tracking
@@ -400,11 +413,11 @@ private fun ProviderListView(
             }
         }
 
-        itemsIndexed(providers, key = { _, it -> it.id }) { index, provider ->
+        itemsIndexed(displayProviders, key = { _, it -> it.id }) { index, provider ->
                 val position = when {
-                    providers.size == 1 -> ItemPosition.ONLY
+                    displayProviders.size == 1 -> ItemPosition.ONLY
                     index == 0 -> ItemPosition.FIRST
-                    index == providers.lastIndex -> ItemPosition.LAST
+                    index == displayProviders.lastIndex -> ItemPosition.LAST
                     else -> ItemPosition.MIDDLE
                 }
 
@@ -470,6 +483,8 @@ private fun ProviderListView(
                                                 onDragStarted = {
                                                 },
                                                 onDragStopped = {
+                                                    // 松手后一次性持久化本地交换结果
+                                                    dragOrdered?.let(onPersistOrder)
                                                 }
                                             )
                                     ) {

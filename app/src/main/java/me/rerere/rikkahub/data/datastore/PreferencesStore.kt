@@ -48,6 +48,7 @@ import org.koin.core.component.get
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -459,11 +460,15 @@ class SettingsStore(
 
     private suspend fun persistLocked(settings: Settings) {
         if (settings.init) return
-        val settingsToSave = settings
-        secretKeyManager.handleExplicitSecretDeletions(settingsFlow.value, settingsToSave)
-        val migratedSettings = secretKeyManager.migrateSecretsFromSettings(settingsToSave)
-        settingsFlow.value = secretKeyManager.populateSecretsForExport(migratedSettings)
-        dataStore.edit { preferences ->
+        // Keystore 密钥读写（SecureStore = EncryptedSharedPreferences，逐 provider 解密）与
+        // 全量 JSON 序列化是 CPU/IO 密集操作，可能耗时数百 ms；调用方常在主线程
+        // （viewModelScope.launch），必须整体切到 IO，否则每次开关切换都会全局卡顿 UI。
+        withContext(Dispatchers.IO) {
+            val settingsToSave = settings
+            secretKeyManager.handleExplicitSecretDeletions(settingsFlow.value, settingsToSave)
+            val migratedSettings = secretKeyManager.migrateSecretsFromSettings(settingsToSave)
+            settingsFlow.value = secretKeyManager.populateSecretsForExport(migratedSettings)
+            dataStore.edit { preferences ->
             preferences[DYNAMIC_COLOR] = settingsToSave.dynamicColor
             preferences[THEME_ID] = settingsToSave.themeId
             preferences[DEVELOPER_MODE] = settingsToSave.developerMode
@@ -524,6 +529,7 @@ class SettingsStore(
             preferences[CALL_RINGTONE_CUSTOM_PATH] = settingsToSave.callRingtoneCustomPath
             preferences[PRINT_CONFIG] = JsonInstant.encodeToString(settingsToSave.printerConfig)
             preferences[RADIO_PLAYLIST] = JsonInstant.encodeToString(settingsToSave.radioPlaylist)
+            }
         }
     }
 

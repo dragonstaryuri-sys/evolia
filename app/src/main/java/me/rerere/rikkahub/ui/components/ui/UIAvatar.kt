@@ -111,16 +111,9 @@ fun UIAvatar(
 
     val avatarShape = shape ?: rememberAvatarShape(loading)
 
-    Surface(
-        shape = avatarShape,
-        modifier = modifier.size(32.dp),
-        onClick = {
-            onClick?.invoke()
-            if (onUpdate != null) showPickOption = true
-        },
-        tonalElevation = 4.dp,
-        color = MaterialTheme.colorScheme.secondaryContainer,
-    ) {
+    // 无 onClick/onUpdate 回调时渲染纯展示 Surface：带 onClick 的 Surface 会拦截触摸事件，
+    // 导致外层容器（如 FilterChip / ListItem）的头像区域点击失效，必须改为不可点击
+    val avatarContent: @Composable () -> Unit = {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier.fillMaxSize()
@@ -174,6 +167,26 @@ fun UIAvatar(
                 }
             }
         }
+    }
+
+    if (onClick != null || onUpdate != null) {
+        Surface(
+            shape = avatarShape,
+            modifier = modifier.size(32.dp),
+            onClick = {
+                onClick?.invoke()
+                if (onUpdate != null) showPickOption = true
+            },
+            tonalElevation = 4.dp,
+            color = MaterialTheme.colorScheme.secondaryContainer,
+        ) { avatarContent() }
+    } else {
+        Surface(
+            shape = avatarShape,
+            modifier = modifier.size(32.dp),
+            tonalElevation = 4.dp,
+            color = MaterialTheme.colorScheme.secondaryContainer,
+        ) { avatarContent() }
     }
 
     if (showPickOption) {

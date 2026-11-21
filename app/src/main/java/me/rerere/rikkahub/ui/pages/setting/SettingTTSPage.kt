@@ -116,11 +116,27 @@ fun SettingTTSPage(vm: SettingVM = koinViewModel()) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     val lazyListState = rememberLazyListState()
+    // 拖动排序期间的本地即时列表：onMove 同步交换本地列表，松手后才一次性持久化。
+    // 禁止在 onMove 里直接 vm.updateSettings(旧重组快照.copy(...))——异步 DataStore 回流
+    // 期间连续 onMove 会基于同一旧快照重复交换，索引错乱导致拖完弹回错位。
+    var dragOrdered by remember { mutableStateOf<List<TTSProviderSetting>?>(null) }
+    val displayTtsProviders = dragOrdered ?: settings.ttsProviders
+    // settings 回流后解除本地覆盖：写入成功回流新序无缝衔接；写入失败回流旧序则自动回弹
+    LaunchedEffect(settings.ttsProviders) {
+        dragOrdered = null
+    }
     val reorderableState = rememberReorderableLazyListState(lazyListState) { from, to ->
-        val newProviders = settings.ttsProviders.toMutableList().apply {
-            add(to.index, removeAt(from.index))
+        // from/to.index 是 LazyColumn 的绝对索引（含「通话设置」header item），
+        // 必须减去 header 数才是 ttsProviders 子列表索引——直接使用会删错元素并越界
+        // 崩溃（IndexOutOfBoundsException，拖动「无法到正常位置」的根因）
+        val fromIdx = from.index - 1
+        val toIdx = to.index - 1
+        if (fromIdx >= 0 && toIdx >= 0) {
+            val base = dragOrdered ?: settings.ttsProviders
+            dragOrdered = base.toMutableList().apply {
+                add(toIdx, removeAt(fromIdx))
+            }
         }
-        vm.updateSettings(settings.copy(ttsProviders = newProviders))
     }
 
     var showFilterSettingsDialog by remember { mutableStateOf(false) }
@@ -177,7 +193,7 @@ fun SettingTTSPage(vm: SettingVM = koinViewModel()) {
         var neighborsUnlocked by remember { mutableStateOf(false) }
 
         val density = androidx.compose.ui.platform.LocalDensity.current
-        val canDelete = settings.ttsProviders.size > 1
+        val canDelete = displayTtsProviders.size > 1
 
         if (dragOffset == 0f && neighborsUnlocked) {
             neighborsUnlocked = false
@@ -261,12 +277,12 @@ fun SettingTTSPage(vm: SettingVM = koinViewModel()) {
                 Spacer(Modifier.height(12.dp))
             }
 
-            itemsIndexed(settings.ttsProviders, key = { _, provider -> provider.id }) { index, provider ->
+            itemsIndexed(displayTtsProviders, key = { _, provider -> provider.id }) { index, provider ->
                 val isSelected = settings.selectedTTSProviderId == provider.id
                 val position = when {
-                    settings.ttsProviders.size == 1 -> ItemPosition.ONLY
+                    displayTtsProviders.size == 1 -> ItemPosition.ONLY
                     index == 0 -> ItemPosition.FIRST
-                    index == settings.ttsProviders.lastIndex -> ItemPosition.LAST
+                    index == displayTtsProviders.lastIndex -> ItemPosition.LAST
                     else -> ItemPosition.MIDDLE
                 }
 
@@ -294,8 +310,7 @@ fun SettingTTSPage(vm: SettingVM = koinViewModel()) {
 
                 ReorderableItem(
                     state = reorderableState,
-                    key = provider.id,
-                    animateItemModifier = Modifier
+                    key = provider.id
                 ) { isDragging ->
                     key(isSelected) {
                         PhysicsSwipeToDelete(
@@ -340,6 +355,10 @@ fun SettingTTSPage(vm: SettingVM = koinViewModel()) {
                                         onDragStarted = {
                                         },
                                         onDragStopped = {
+                                            // 松手后一次性持久化本地交换结果
+                                            dragOrdered?.let { ordered ->
+                                                vm.updateSettings(settings.copy(ttsProviders = ordered))
+                                            }
                                         }
                                     )
                                 ) {

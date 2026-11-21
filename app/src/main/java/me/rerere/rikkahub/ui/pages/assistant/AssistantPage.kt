@@ -40,6 +40,7 @@ import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.runtime.getValue
@@ -186,12 +187,21 @@ fun AssistantPage(vm: AssistantVM = koinViewModel()) {
 
     // Move lazyListState outside for canScroll detection
     val lazyListState = rememberLazyListState()
+    // 拖动排序期间的本地即时列表：onMove 同步交换，松手后才一次性持久化（与 TTS/Provider 页同一方案）。
+    // 禁止在 onMove 里直接 vm.updateSettings(旧重组快照.copy(...))——异步 DataStore 回流期间
+    // 连续 onMove 会基于同一旧快照重复交换，索引错乱导致拖完弹回错位。
+    var dragOrdered by remember { mutableStateOf<List<Assistant>?>(null) }
+    val displayFilteredAssistants = dragOrdered ?: filteredAssistants
+    // settings 回流后解除本地覆盖：写入成功无缝衔接；写入失败自动回弹
+    LaunchedEffect(settings.assistants) {
+        dragOrdered = null
+    }
     val reorderableState = rememberReorderableLazyListState(lazyListState) { from, to ->
         if (!isFiltering) {
-            val newAssistants = settings.assistants.toMutableList().apply {
+            val base = dragOrdered ?: settings.assistants
+            dragOrdered = base.toMutableList().apply {
                 add(to.index, removeAt(from.index))
             }
-            vm.updateSettings(settings.copy(assistants = newAssistants))
         }
     }
 
@@ -282,11 +292,11 @@ fun AssistantPage(vm: AssistantVM = koinViewModel()) {
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 state = lazyListState,
             ) {
-                itemsIndexed(filteredAssistants, key = { _, assistant -> assistant.id }) { index, assistant ->
+                itemsIndexed(displayFilteredAssistants, key = { _, assistant -> assistant.id }) { index, assistant ->
                     val position = when {
-                        filteredAssistants.size == 1 -> ItemPosition.ONLY
+                        displayFilteredAssistants.size == 1 -> ItemPosition.ONLY
                         index == 0 -> ItemPosition.FIRST
-                        index == filteredAssistants.lastIndex -> ItemPosition.LAST
+                        index == displayFilteredAssistants.lastIndex -> ItemPosition.LAST
                         else -> ItemPosition.MIDDLE
                     }
 
@@ -375,6 +385,10 @@ fun AssistantPage(vm: AssistantVM = koinViewModel()) {
                                                 onDragStarted = {
                                                 },
                                                 onDragStopped = {
+                                                    // 松手后一次性持久化本地交换结果
+                                                    dragOrdered?.let { ordered ->
+                                                        vm.updateSettings(settings.copy(assistants = ordered))
+                                                    }
                                                 }
                                             )
                                         ) {
