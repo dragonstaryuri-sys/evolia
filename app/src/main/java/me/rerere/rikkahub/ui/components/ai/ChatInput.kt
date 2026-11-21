@@ -2188,7 +2188,7 @@ internal fun ModesPickerSheet(
                 Icon(Icons.Rounded.KeyboardArrowDown, null)
             }
         },
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
     ) {
         Column(
             modifier = Modifier
@@ -2327,7 +2327,7 @@ internal fun LorebooksPickerSheet(
                 Icon(Icons.Rounded.KeyboardArrowDown, null)
             }
         },
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
     ) {
         Column(
             modifier = Modifier

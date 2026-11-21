@@ -54,6 +54,7 @@ import kotlinx.coroutines.launch
 import me.rerere.ai.provider.BuiltInTools
 import me.rerere.ai.provider.Model
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
+import me.rerere.rikkahub.ui.theme.sheetNestedItemColor
 import me.rerere.ai.registry.ModelRegistry
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
@@ -371,7 +372,7 @@ private fun SearchToggleItem(
     isDarkMode: Boolean
 ) {
     // Use surfaceContainerHigh for Light Mode consistency
-    val containerColor = if (isDarkMode) MaterialTheme.colorScheme.surfaceContainerLowest else MaterialTheme.colorScheme.surfaceContainerHigh
+    val containerColor = sheetNestedItemColor()
     val contentColor = MaterialTheme.colorScheme.onSurface
     
     Row(
@@ -446,10 +447,8 @@ private fun SearchProviderItem(
     // Animated colors for smooth selection transition
     val targetContainerColor = if (isSelected) {
         MaterialTheme.colorScheme.primaryContainer
-    } else if (isDarkMode) {
-        MaterialTheme.colorScheme.surfaceContainerLowest
     } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh
+        sheetNestedItemColor()
     }
     val targetContentColor = if (isSelected) {
         MaterialTheme.colorScheme.onPrimaryContainer
@@ -503,7 +502,7 @@ private fun BuiltInSearchSetting(
     val isDarkMode = LocalDarkMode.current
     val isAmoled = amoledMode && isDarkMode
     
-    val containerColor = if (isDarkMode) MaterialTheme.colorScheme.surfaceContainerLowest else MaterialTheme.colorScheme.surfaceContainerHigh
+    val containerColor = sheetNestedItemColor()
     val contentColor = if (isAmoled) Color.White else MaterialTheme.colorScheme.onSurface
 
     CompositionLocalProvider(LocalAbsoluteTonalElevation provides 0.dp) {

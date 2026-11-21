@@ -121,6 +121,7 @@ import me.rerere.rikkahub.ui.pages.setting.components.ProviderConfigure
 import me.rerere.rikkahub.ui.pages.setting.components.toProviderSetting
 import me.rerere.rikkahub.ui.theme.AppShapes
 import me.rerere.rikkahub.ui.theme.groupContainerColor
+import me.rerere.rikkahub.ui.theme.sheetNestedItemColor
 import me.rerere.rikkahub.utils.ImageUtils
 import org.koin.androidx.compose.koinViewModel
 import sh.calvin.reorderable.ReorderableItem
@@ -903,7 +904,7 @@ private fun AddButton(
                             },
                             modifier = Modifier.fillMaxWidth(),
                             shape = shape,
-                            color = if (me.rerere.rikkahub.ui.theme.LocalDarkMode.current) MaterialTheme.colorScheme.surfaceContainerLowest else MaterialTheme.colorScheme.surfaceContainerHigh
+                            color = sheetNestedItemColor()
                         ) {
                             Row(
                                 modifier = Modifier

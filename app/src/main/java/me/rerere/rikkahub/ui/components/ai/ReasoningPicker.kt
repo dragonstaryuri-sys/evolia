@@ -124,7 +124,7 @@ fun ReasoningPicker(
             onDismissRequest()
         },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         shape = AppShapes.BottomSheet,
     ) {
         Column(

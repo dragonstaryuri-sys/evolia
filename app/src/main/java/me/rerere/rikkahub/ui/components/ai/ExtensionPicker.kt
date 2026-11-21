@@ -38,6 +38,7 @@ import me.rerere.rikkahub.ui.components.ui.HapticSwitch
 import me.rerere.rikkahub.ui.components.ui.ToggleSurface
 import me.rerere.rikkahub.ui.theme.AppShapes
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
+import me.rerere.rikkahub.ui.theme.sheetNestedItemColor
 
 /**
  * 工具与搜索页的候选扩展（2026-11-19 拆卡需求）：
@@ -225,11 +226,7 @@ private fun ExtensionPickerCard(
     Card(
         shape = AppShapes.CardLarge,
         colors = CardDefaults.cardColors(
-            containerColor = if (LocalDarkMode.current) {
-                MaterialTheme.colorScheme.surfaceContainerLowest
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerHigh
-            }
+            containerColor = sheetNestedItemColor()
         ),
     ) {
         Row(

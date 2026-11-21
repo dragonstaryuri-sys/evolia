@@ -59,6 +59,7 @@ import me.rerere.rikkahub.core.data.model.MessageNode
 import me.rerere.rikkahub.ui.context.LocalAssistant
 import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.ui.theme.AppShapes
+import me.rerere.rikkahub.ui.theme.sheetNestedItemColor
 import me.rerere.rikkahub.ui.context.LocalTTSState
 import me.rerere.rikkahub.utils.copyMessageToClipboard
 import me.rerere.rikkahub.utils.toLocalString
@@ -250,7 +251,7 @@ fun ChatMessageActionsSheet(
 
                 shape = me.rerere.rikkahub.ui.theme.AppShapes.CardMedium,
                 colors = CardDefaults.cardColors(
-                    containerColor = if(me.rerere.rikkahub.ui.theme.LocalDarkMode.current) MaterialTheme.colorScheme.surfaceContainerLowest else MaterialTheme.colorScheme.surfaceContainerHigh
+                    containerColor = sheetNestedItemColor()
                 )
             ) {
                 Row(
@@ -285,7 +286,7 @@ fun ChatMessageActionsSheet(
 
                 shape = me.rerere.rikkahub.ui.theme.AppShapes.CardMedium,
                 colors = CardDefaults.cardColors(
-                    containerColor = if(me.rerere.rikkahub.ui.theme.LocalDarkMode.current) MaterialTheme.colorScheme.surfaceContainerLowest else MaterialTheme.colorScheme.surfaceContainerHigh
+                    containerColor = sheetNestedItemColor()
                 )
             ) {
                 Row(
@@ -317,7 +318,7 @@ fun ChatMessageActionsSheet(
 
                     shape = me.rerere.rikkahub.ui.theme.AppShapes.CardMedium,
                     colors = CardDefaults.cardColors(
-                        containerColor = if(me.rerere.rikkahub.ui.theme.LocalDarkMode.current) MaterialTheme.colorScheme.surfaceContainerLowest else MaterialTheme.colorScheme.surfaceContainerHigh
+                        containerColor = sheetNestedItemColor()
                     )
                 ) {
                     Row(
@@ -348,7 +349,7 @@ fun ChatMessageActionsSheet(
                 },
                 shape = me.rerere.rikkahub.ui.theme.AppShapes.CardMedium,
                 colors = CardDefaults.cardColors(
-                    containerColor = if(me.rerere.rikkahub.ui.theme.LocalDarkMode.current) MaterialTheme.colorScheme.surfaceContainerLowest else MaterialTheme.colorScheme.surfaceContainerHigh
+                    containerColor = sheetNestedItemColor()
                 )
             ) {
                 Row(

@@ -112,6 +112,7 @@ import me.rerere.rikkahub.common.ui.components.ConfirmDialog
 import me.rerere.rikkahub.ui.theme.extendColors
 import me.rerere.rikkahub.ui.theme.AppShapes
 import me.rerere.rikkahub.ui.theme.groupContainerColor
+import me.rerere.rikkahub.ui.theme.sheetNestedItemColor
 import me.rerere.rikkahub.ui.hooks.HapticPattern
 import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
 import me.rerere.rikkahub.ui.pages.setting.components.MCP_PRESETS
@@ -405,7 +406,7 @@ private fun McpServerAddSheet(
                     onClick = { onPresetAdd(preset) },
                     modifier = Modifier.fillMaxWidth(),
                     shape = AppShapes.CardMedium,
-                    color = if (LocalDarkMode.current) MaterialTheme.colorScheme.surfaceContainerLowest else MaterialTheme.colorScheme.surfaceContainerHigh
+                    color = sheetNestedItemColor()
                 ) {
                     Row(
                         modifier = Modifier.padding(16.dp),

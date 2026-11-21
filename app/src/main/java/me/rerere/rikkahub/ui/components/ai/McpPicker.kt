@@ -3,6 +3,7 @@ package me.rerere.rikkahub.ui.components.ai
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
 import me.rerere.rikkahub.common.ui.components.InlineSpinner
 import me.rerere.rikkahub.ui.theme.AppShapes
+import me.rerere.rikkahub.ui.theme.sheetNestedItemColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
@@ -176,7 +177,7 @@ fun McpPicker(
             Card(
                 shape = me.rerere.rikkahub.ui.theme.AppShapes.CardLarge,
                 colors = CardDefaults.cardColors(
-                    containerColor = if (LocalDarkMode.current) MaterialTheme.colorScheme.surfaceContainerLowest else MaterialTheme.colorScheme.surfaceContainerHigh
+                    containerColor = sheetNestedItemColor()
                 )
             ) {
                 Row(

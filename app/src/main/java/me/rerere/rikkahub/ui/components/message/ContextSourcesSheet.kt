@@ -56,6 +56,7 @@ import me.rerere.rikkahub.core.data.db.entity.MemoryType
 import me.rerere.rikkahub.core.data.model.Avatar
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
 import me.rerere.rikkahub.ui.theme.AppShapes
+import me.rerere.rikkahub.ui.theme.sheetNestedItemColor
 
 private val json = Json { ignoreUnknownKeys = true }
 
@@ -209,7 +210,7 @@ private fun ModeItem(
     Surface(
         onClick = onClick,
         shape = shape,
-        color = if (isDarkMode) MaterialTheme.colorScheme.surfaceContainerLowest else MaterialTheme.colorScheme.surfaceContainerHigh
+        color = sheetNestedItemColor()
     ) {
         Row(
             modifier = Modifier
@@ -301,7 +302,7 @@ private fun MemoryItem(
     Surface(
         onClick = onClick,
         shape = shape,
-        color = if (isDarkMode) MaterialTheme.colorScheme.surfaceContainerLowest else MaterialTheme.colorScheme.surfaceContainerHigh
+        color = sheetNestedItemColor()
     ) {
         Row(
             modifier = Modifier
@@ -424,7 +425,7 @@ private fun LorebookEntryItem(
     Surface(
         onClick = onClick,
         shape = shape,
-        color = if (isDarkMode) MaterialTheme.colorScheme.surfaceContainerLowest else MaterialTheme.colorScheme.surfaceContainerHigh
+        color = sheetNestedItemColor()
     ) {
         Row(
             modifier = Modifier
