@@ -466,6 +466,8 @@ Export.kt:339,404 推迟至 Phase 2 穿参改造（成功 MEDIUM / 失败 LONG�
 | V-10 | BackupPage 上传中态 | Q11 波浪语义 | 现状 | 区块级等待用 CircularWavy 24dp；行内小场景仍 InlineSpinner；两语义同屏可区分 | Phase 1 |
 | V-11 | HapticSwitch 异步场景手工行为验证（SettingMiniAppsPage 开关） | Q13 严格态生效 | 无（行为验证非截图） | 模拟写入失败（如断网/异常注入）：滑块回弹 + 出现失败提示；成功路径滑块即时翻转 | Phase 1 |
 | V-12 | K2 迁移后 HistoryCallPage 列表 | §4 卡片分类落地 | 迁移前（CardMedium+High） | 通话列表卡=CardLarge+surfaceContainerLow；CallDetailPage 播放器卡保持 High 强调 | Phase 3 |
+| V-13 | 语音消息条 + 文本气泡同框（DARK） | Q10 圆角 18 vs 20dp 观感 | 18dp 现状 | 2dp 差异肉眼不可辨，语音条与文本气泡圆角同构（20dp） | Phase 1.10 |
+| V-14 | Evolia 输入条（LIGHT，Low vs High） | D-3 退化三元亮色取值 | Low（现状） | High 下输入条整体与页面背景形成可见层级；Low 下外框与背景几乎同色 | Phase 1 |
 
 ### 5.5a 验收结果登记（2026-11-21，模拟器实测）
 
@@ -476,6 +478,8 @@ Export.kt:339,404 推迟至 Phase 2 穿参改造（成功 MEDIUM / 失败 LONG�
 | V-03 | **通过（用户实测）**：删除记忆弹出「删除记忆？」dangerous 确认弹窗 | 用户手工实测确认 |
 | V-04 | **通过**：TTS 添加弹层预设项纯黑→Lowest，与容器层级过渡自然 | tts-add-sheet-prefix/postfix.png 前后对比 |
 | V-05 | **通过（部分）**：迁移页 DARK 抽样观感一致；全矩阵留 Phase V | settings-home / tts-tab DARK 前后对照 |
+| V-13 | **通过，结案采纳 A（20dp）**：DARK 下语音条+文本气泡同框，18dp 与 20dp 观感无显著差异；语音条归一 20dp 与消息气泡同构 | visual-baseline/q10/dark-voice-18dp.png / dark-voice-20dp.png |
+| V-14 | **通过，结案采纳 High**：动态取色（樱花）下 LIGHT 实测——Low 外框 #FFF0F1 与页面 #FFF8F7 几乎同色；High 外框 #F6E4E5 形成清晰层级。原三元两分支相同属笔误，改为 暗 Low / 亮 High | visual-baseline/d3/light-chat-input-low.png / light-chat-input-high.png |
 
 ### 5.6 基线建立时机
 
@@ -548,7 +552,7 @@ Export.kt:339,404 推迟至 Phase 2 穿参改造（成功 MEDIUM / 失败 LONG�
 | 1.7 | 拓展家族 12 个裸 AlertDialog 补三色 + AppShapes.Dialog；卸载确认改 ConfirmDialog（支持自定义 content 扩展）；InputDialog 接入 3 处 | 视觉规范化 | — |
 | 1.8 | AssistantAgentTaskPage 时间弹窗 → EvoliaTimePickerDialog（复核确认可直接替换） | 按钮配色规范化 | — |
 | 1.9 | PrintStatusBadge → Tag(type)（按需扩 TagType）；BackupPage CircularWavy 5 处统一 24dp（Q11-B 语义落地） | 徽章配色统一 | Q11 |
-| 1.10 | 非 token 圆角归并：4dp/2dp/6dp→Indicator(8dp)、100dp→ButtonPill、18dp 语音气泡（Q10 视验证结果）、40dp picker（Q1）、35dp InputBar 收编（Q8） | 部分视觉变化 | Q1/Q8/Q10 |
+| 1.10 | 非 token 圆角归并：4dp/2dp/6dp→Indicator(8dp)、100dp→ButtonPill、18dp 语音气泡→20dp（Q10 已结案）、40dp picker（Q1）、35dp InputBar 收编（Q8） | 部分视觉变化 | Q1/Q8/Q10 |
 | 1.11 | 手写键盘避让 3 处 → ImeAware；InlineSpinner 尺寸收敛三档（Q5-B） | — | Q5 |
 | 1.12 | `groupedShape()` 纯函数抽取 + 组位形状 18 处替换（先单测后替换）；Export.kt 成功 toast 时序修复；结束原因映射统一（HistoryCallPage 补 timeout/error 分支）；formatDateTime util 统一 | — | — |
 
@@ -652,8 +656,8 @@ Phase V（依赖 Phase 1~4 全部完成）
 | 编号 | 事项 | 暂缓原因 | 恢复条件 |
 |---|---|---|---|
 | D-1 | ~~Q1 Minimal picker 40dp~~ **已结案（2026-11-21 产品拍板）**：采纳方案 B——收编 token `AppShapes.PickerSheet`(40dp) + 登记「面板型 picker」语义；V-07 截图降级为留档项 | — | — |
-| D-2 | Q10 语音气泡 18dp | 视觉未验证（**产品已同意**模拟器截图实测后再定） | 验收卡截图对比后 |
-| D-3 | ChatInput:347/713 Low/Low 退化三元亮色取值 | 替换会改变亮色外观（Low→High），疑似笔误但无法静态确认意图 | 截图 + 产品确认 |
+| D-2 | ~~Q10 语音气泡 18dp~~ **已结案（2026-11-21 模拟器实测）**：采纳 A——语音条 18→20dp，与消息气泡圆角同构；V-13 证据见 `visual-baseline/q10/` | — | — |
+| D-3 | ~~ChatInput:347/713 Low/Low 退化三元亮色取值~~ **已结案（2026-11-21 模拟器实测）**：改为暗 Low / 亮 High；V-14 证据见 `visual-baseline/d3/`（Low 与背景几乎同色，High 层级清晰；如需回退为单行改动） | — | — |
 | D-4 | ~~McpPicker:179 / ExtensionPicker:228 的 Lowest 是否笔误~~ **已解决（第三轮）**：两者均核实位于 McpPickerButton/ExtensionPickerButton 的 ModalBottomSheet 内，属 K5 弹层嵌套项，归入 Q17 清单 | — | — |
 | D-5 | ~~Q6 i18n 语言基线~~ **已结案（2026-11-21 产品拍板）**：采纳方案 A——英文基线+中文翻译，维持现有 res 结构；Phase 0-C 可执行 | — | — |
 | D-6 | OneUITopAppBar API 扩展排期 | 需先验证 49 存量页面影响面 | Phase 3 立项 |
@@ -708,7 +712,7 @@ Phase V（依赖 Phase 1~4 全部完成）
 | Q7 死代码 | **方案 A** | 直接删除 8 处（git 历史可回溯），Phase 0-C 执行 |
 | Q8 ChatInput 35dp | **方案 A** | 收编 token `AppShapes.InputBar`(35dp)，视觉不变 |
 | Q9 助手行 | **方案 C** | 弱共享「头像+名称+Tag 行」子组件；AssistantPage/HomePage 整体保持分治 |
-| Q10 语音气泡 18dp | **暂缓（已同意实测）** | 模拟器截图对比 18 vs 20dp 后定；纳入 Phase 1.10 前置 |
+| Q10 语音气泡 18dp | **方案 A（已实测结案）** | 18→20dp 与消息气泡同构；DARK 同框截图无显著差异（V-13） |
 | Q11 波浪/Spinner | **方案 B** | 语义分界：行内/按钮内状态=InlineSpinner，区块级过程等待=CircularWavy 统一 24dp |
 
 **影响**：Phase 1 全部前置决策（Q2/Q5/Q11/Q13~Q15/Q17）已齐备，可开工；Phase 0-C 的 i18n 规范定案生效；仅剩 Q10（D-2）、Q16（D-12）、D-3 三项待定，均不阻塞 Phase 0/1 主体。
