@@ -18,6 +18,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.common.ui.components.EvoliaDatePickerDialog
 import me.rerere.rikkahub.core.data.db.entity.ProfileHistoryEntity
+import me.rerere.rikkahub.ui.components.ime.ImeAwareScrollColumn
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.nav.OneUITopAppBar
 import me.rerere.rikkahub.ui.components.ui.UIAvatar
@@ -69,15 +70,11 @@ fun SettingUserProfilePage() {
         // 关键点 1：禁用默认 Insets 处理，避免冲突
         contentWindowInsets = WindowInsets(0)
     ) { padding ->
-        Column(
+        // Phase 1.11: ImeAwareScrollColumn（内部 fillMaxSize + imePadding + verticalScroll + BringIntoView）
+        ImeAwareScrollColumn(
             modifier = Modifier
                 .padding(padding)
-                .fillMaxSize()
-                // 关键点 2：imePadding 应用于滚动容器外层，确保键盘弹出时高度正确缩减
-                // 同时加上 navigationBarsPadding 确保底部不被导航栏遮挡
-                .imePadding()
                 .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {

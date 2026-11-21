@@ -171,7 +171,7 @@ fun CallDetailPage(callId: String) {
                             if (!reason.isNullOrBlank()) {
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "结束原因：${describeEndReason(reason)}",
+                                    text = "结束原因：${callEndReasonLabel(reason)}",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -361,7 +361,8 @@ private fun TranscriptRow(message: UIMessage, userName: String, assistantName: S
     }
 }
 
-private fun describeEndReason(reason: String): String = when (reason) {
+// Phase 1.12: 结束原因映射唯一实现（HistoryCallPage 同包复用；含 timeout/error 分支）
+internal fun callEndReasonLabel(reason: String): String = when (reason) {
     "rejected" -> "用户拒绝"
     "missed" -> "未接听（超时）"
     "permission_denied" -> "麦克风权限不足"

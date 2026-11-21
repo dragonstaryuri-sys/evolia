@@ -1,6 +1,7 @@
 package me.rerere.rikkahub.ui.pages.backup
 
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import me.rerere.rikkahub.ui.components.ime.ImeAwareScrollColumn
 import me.rerere.rikkahub.ui.components.nav.OneUITopAppBar
 import me.rerere.rikkahub.ui.theme.AppShapes
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
@@ -237,12 +238,9 @@ private fun WebDavPage(
         vm.updateSettings(settings.copy(webDavConfig = newConfig))
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp)
-            .imePadding(),
+    // Phase 1.11: ImeAwareScrollColumn（获焦输入框自动滚入键盘可视区）
+    ImeAwareScrollColumn(
+        modifier = Modifier.padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Card(

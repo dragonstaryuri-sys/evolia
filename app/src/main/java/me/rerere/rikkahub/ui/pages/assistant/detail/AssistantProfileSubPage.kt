@@ -19,6 +19,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import me.rerere.rikkahub.ui.components.ime.ImeAwareScrollColumn
 import me.rerere.rikkahub.ui.components.ui.HapticSwitch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -49,11 +50,8 @@ fun AssistantProfileSubPage(
     vm: AssistantDetailVM,
     onNavigateToExtendedEdit: () -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .imePadding(),
+    // Phase 1.11: ImeAwareScrollColumn
+    ImeAwareScrollColumn(
         verticalArrangement = Arrangement.spacedBy(0.dp)
     ) {
         // ═══════════════════════════════════════════════════════════════════

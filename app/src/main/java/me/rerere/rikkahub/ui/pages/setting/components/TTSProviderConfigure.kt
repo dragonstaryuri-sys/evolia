@@ -611,7 +611,7 @@ private fun MimoTTSConfiguration(
                         enabled = !isConvertingAudio
                     ) {
                         if (isConvertingAudio) {
-                            InlineSpinner(size = 18.dp, strokeWidth = 2.dp)
+                            InlineSpinner(size = 20.dp, strokeWidth = 2.dp)
                             Spacer(Modifier.size(8.dp))
                             Text("处理中…")
                         } else {
@@ -1454,7 +1454,7 @@ private fun MiniMaxTTSConfiguration(
                         },
                         trailingIcon = {
                             if (isLoadingExistingVoices) {
-                                InlineSpinner(size = 18.dp, strokeWidth = 2.dp)
+                                InlineSpinner(size = 20.dp, strokeWidth = 2.dp)
                             } else {
                                 ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
                             }
@@ -1572,7 +1572,7 @@ private fun MiniMaxTTSConfiguration(
                     enabled = !isGenerating && localApiKey.isNotBlank() && localDesignPrompt.isNotBlank()
                 ) {
                     if (isGenerating) {
-                        InlineSpinner(size = 18.dp, strokeWidth = 2.dp)
+                        InlineSpinner(size = 20.dp, strokeWidth = 2.dp)
                         Spacer(Modifier.size(8.dp))
                         Text("设计中…")
                     } else {
@@ -1659,7 +1659,7 @@ private fun MiniMaxTTSConfiguration(
                         },
                         trailingIcon = {
                             if (isLoadingExistingVoices) {
-                                InlineSpinner(size = 18.dp, strokeWidth = 2.dp)
+                                InlineSpinner(size = 20.dp, strokeWidth = 2.dp)
                             } else {
                                 ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
                             }
@@ -1776,7 +1776,7 @@ private fun MiniMaxTTSConfiguration(
                     enabled = !isGenerating && localApiKey.isNotBlank()
                 ) {
                     if (isGenerating && uploadingPurpose == "voice_clone") {
-                        InlineSpinner(size = 18.dp, strokeWidth = 2.dp)
+                        InlineSpinner(size = 20.dp, strokeWidth = 2.dp)
                         Spacer(Modifier.size(8.dp))
                         Text("上传中…")
                     } else {
@@ -1825,7 +1825,7 @@ private fun MiniMaxTTSConfiguration(
                         enabled = !isGenerating && localApiKey.isNotBlank()
                     ) {
                         if (isGenerating && uploadingPurpose == "prompt_audio") {
-                            InlineSpinner(size = 18.dp, strokeWidth = 2.dp)
+                            InlineSpinner(size = 20.dp, strokeWidth = 2.dp)
                             Spacer(Modifier.size(8.dp))
                             Text("上传中…")
                         } else {
@@ -1948,7 +1948,7 @@ private fun MiniMaxTTSConfiguration(
                         voiceIdError == null
                 ) {
                     if (isGenerating) {
-                        InlineSpinner(size = 18.dp, strokeWidth = 2.dp)
+                        InlineSpinner(size = 20.dp, strokeWidth = 2.dp)
                         Spacer(Modifier.size(8.dp))
                         Text("复刻中…")
                     } else {

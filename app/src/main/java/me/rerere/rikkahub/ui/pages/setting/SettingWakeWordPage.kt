@@ -598,7 +598,7 @@ fun SettingWakeWordPage(vm: SettingVM = koinViewModel()) {
                             enabled = !triggerLoading
                         ) {
                             if (triggerLoading) {
-                                InlineSpinner(size = 18.dp, strokeWidth = 2.dp)
+                                InlineSpinner(size = 20.dp, strokeWidth = 2.dp)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(stringResource(R.string.setting_wake_word_test_launching))
                             } else {

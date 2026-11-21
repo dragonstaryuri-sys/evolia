@@ -228,13 +228,3 @@ private fun formatCreateTime(timeMs: Long): String =
         .atZone(java.time.ZoneId.systemDefault())
         .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
 
-private fun callEndReasonLabel(reason: String): String = when (reason) {
-    "rejected" -> "用户拒绝"
-    "missed" -> "未接听（超时）"
-    "permission_denied" -> "麦克风权限不足"
-    "init_failed" -> "语音会话初始化失败"
-    "user_hangup" -> "用户挂断"
-    "agent_hangup" -> "助手挂断"
-    "cancelled" -> "已取消"
-    else -> reason
-}

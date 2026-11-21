@@ -214,6 +214,7 @@ fun ChatExportSheet(
                         ) {
                             Button(
                                 onClick = {
+                                    // Phase 1.12: 成功提示移入 onSuccess（原实现失败时用户会先后收到矛盾提示）
                                     scope.launch {
                                         runCatching {
                                             exportToImage(
@@ -225,6 +226,12 @@ fun ChatExportSheet(
                                                 settings = settings,
                                                 options = imageExportOptions
                                             )
+                                        }.onSuccess {
+                                            toaster.show(
+                                                imageSuccessMessage,
+                                                type = ToastType.Success
+                                            )
+                                            onDismissRequest()
                                         }.onFailure {
                                             it.printStackTrace()
                                             toaster.show(
@@ -233,11 +240,6 @@ fun ChatExportSheet(
                                             )
                                         }
                                     }
-                                    toaster.show(
-                                        imageSuccessMessage,
-                                        type = ToastType.Success
-                                    )
-                                    onDismissRequest()
                                 }
                             ) {
                                 Text(stringResource(R.string.mermaid_export))

@@ -421,7 +421,7 @@ private fun OnlineASRConfiguration(
                         placeholder = { Text("TeleAI/TeleSpeechASR") },
                         trailingIcon = {
                             if (loadingModels) {
-                                InlineSpinner(size = 18.dp, strokeWidth = 2.dp)
+                                InlineSpinner(size = 20.dp, strokeWidth = 2.dp)
                             } else {
                                 ExposedDropdownMenuDefaults.TrailingIcon(expanded = modelExpanded)
                             }
