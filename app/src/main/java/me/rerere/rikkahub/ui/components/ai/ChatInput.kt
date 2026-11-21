@@ -339,7 +339,7 @@ fun ChatInput(
             // Floating Input Bar
             Surface(
                 shape = RoundedCornerShape(cornerRadius),
-                color = if (LocalDarkMode.current) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerLow, // Material You Surface Color
+                color = if (LocalDarkMode.current) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerHigh, // Material You Surface Color
                 tonalElevation = 8.dp,
                 border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.background),
                 modifier = Modifier.fillMaxWidth()
@@ -705,7 +705,7 @@ fun ChatInput(
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(40.dp),
-                        color = if (LocalDarkMode.current) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerLow,
+                        color = if (LocalDarkMode.current) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerHigh,
                         tonalElevation = 8.dp
                     ) {
                         FilesPicker(
