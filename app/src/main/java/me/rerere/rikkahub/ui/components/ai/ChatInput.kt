@@ -314,7 +314,8 @@ fun ChatInput(
             // Medias (shown above suggestions when both exist)
             if (state.messageContent.isNotEmpty()) {
                 MediaFileInputRow(
-                    state = state,
+                    messageContent = state.messageContent,
+                    onContentChange = { state.messageContent = it },
                     onDelete = onDeleteFile
                 )
             }
@@ -1048,129 +1049,6 @@ internal fun QuotePreviewCard(
     }
 }
 
-@Composable
-private fun MediaFileInputRow(
-    state: ChatInputState,
-    onDelete: (Uri) -> Unit
-) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp)
-            .horizontalScroll(rememberScrollState())
-    ) {
-        state.messageContent.filterIsInstance<UIMessagePart.Image>().fastForEach { image ->
-            Box {
-                Surface(
-                    modifier = Modifier.size(48.dp),
-                    shape = AppShapes.Indicator,
-                    tonalElevation = 4.dp
-                ) {
-                    AsyncImage(
-                        model = image.url,
-                        contentDescription = null,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = null,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .size(20.dp)
-                        .clickable {
-                            // Remove image
-                            state.messageContent =
-                                state.messageContent.filterNot { it == image }
-                            // Delete image
-                            onDelete(image.url.toUri())
-                        }
-                        .align(Alignment.TopEnd)
-                        .background(MaterialTheme.colorScheme.secondary),
-                    tint = MaterialTheme.colorScheme.onSecondary
-                )
-            }
-        }
-        state.messageContent.filterIsInstance<UIMessagePart.Video>().fastForEach { video ->
-            Box {
-                Surface(
-                    modifier = Modifier.size(48.dp),
-                    shape = AppShapes.Indicator,
-                    tonalElevation = 4.dp
-                ) {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Rounded.VideoLibrary, null)
-                    }
-                }
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = null,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .size(20.dp)
-                        .clickable {
-                            // Remove image
-                            state.messageContent =
-                                state.messageContent.filterNot { it == video }
-                            // Delete image
-                            onDelete(video.url.toUri())
-                        }
-                        .align(Alignment.TopEnd)
-                        .background(MaterialTheme.colorScheme.secondary),
-                    tint = MaterialTheme.colorScheme.onSecondary
-                )
-            }
-        }
-        state.messageContent.filterIsInstance<UIMessagePart.Audio>().fastForEach { audio ->
-            Box {
-                Surface(
-                    modifier = Modifier.size(48.dp),
-                    shape = AppShapes.Indicator,
-                    tonalElevation = 4.dp
-                ) {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Rounded.AudioFile, null)
-                    }
-                }
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = null,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .size(20.dp)
-                        .clickable {
-                            // Remove image
-                            state.messageContent =
-                                state.messageContent.filterNot { it == audio }
-                            // Delete image
-                            onDelete(audio.url.toUri())
-                        }
-                        .align(Alignment.TopEnd)
-                        .background(MaterialTheme.colorScheme.secondary),
-                    tint = MaterialTheme.colorScheme.onSecondary
-                )
-            }
-        }
-        state.messageContent.filterIsInstance<UIMessagePart.Document>()
-            .fastForEach { document ->
-                me.rerere.rikkahub.ui.components.ui.DocumentChip(
-                    fileName = document.fileName,
-                    mimeType = document.mime,
-                    onRemove = {
-                        state.messageContent = state.messageContent.filterNot { it == document }
-                        onDelete(document.url.toUri())
-                    }
-                )
-            }
-    }
-}
 
 @Composable
 private fun ChatSuggestionsRow(
