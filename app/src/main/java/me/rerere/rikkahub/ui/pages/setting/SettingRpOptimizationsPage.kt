@@ -168,7 +168,7 @@ fun SettingRpOptimizationsPage(vm: SettingVM = koinViewModel()) {
                                         modifier = Modifier
                                             .background(
                                                 MaterialTheme.colorScheme.surfaceVariant,
-                                                RoundedCornerShape(4.dp)
+                                                AppShapes.Indicator
                                             )
                                             .padding(horizontal = 6.dp, vertical = 2.dp),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant

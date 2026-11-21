@@ -54,6 +54,10 @@ object AppShapes {
     val CardSmallInner8 = RoundedCornerShape(8.dp)    // For 8dp padding inside CardSmall
 
     // Optical roundness for elements INSIDE message bubbles
+    // Chat page special tokens（Phase 1.10 收编：Q1/Q8 产品拍板保留视觉特色）
+    val PickerSheet = RoundedCornerShape(topStart = 40.dp, topEnd = 40.dp)  // 面板型顶层 picker（光学圆角：40 = 24 按钮角 + 16 内边距）
+    val InputBar = RoundedCornerShape(35.dp)                                // 聊天悬浮输入条
+
     // Message bubbles use 20dp outer radius with 12dp padding
     // Formula: 20dp - 12dp = 8dp inner radius
     val MessageBubbleInner = RoundedCornerShape(8.dp)  // For code blocks, reasoning cards inside bubbles

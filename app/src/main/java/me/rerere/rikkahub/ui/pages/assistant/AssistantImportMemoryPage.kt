@@ -224,7 +224,7 @@ fun AssistantImportMemoryPage(
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 LinearProgressIndicator(
                                     progress = { vm.l1Progress },
-                                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))
+                                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(AppShapes.Indicator)
                                 )
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text(stringResource(R.string.import_memory_l1_generating, vm.currentL1SessionName), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))

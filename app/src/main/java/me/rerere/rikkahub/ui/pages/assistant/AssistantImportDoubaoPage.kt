@@ -306,7 +306,7 @@ fun AssistantImportDoubaoPage(
 
                         LinearProgressIndicator(
                             progress = { progress },
-                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))
+                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(AppShapes.Indicator)
                         )
 
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

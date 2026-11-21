@@ -299,7 +299,7 @@ fun ChatInput(
 
 
         // Corner radius for pill-shaped input bar (35dp outer, 28dp inner)
-        val cornerRadius = 35.dp
+        val cornerRadius = 35.dp  // Q8-A: AppShapes.InputBar 同值（保留局部 val 以维持动画计算）
         val innerCornerSize = 28.dp
 
         Column(

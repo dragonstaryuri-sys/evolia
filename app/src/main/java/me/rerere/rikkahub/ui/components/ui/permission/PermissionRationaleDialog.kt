@@ -200,7 +200,7 @@ private fun PermissionItem(
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.errorContainer
                             ),
-                            shape = RoundedCornerShape(4.dp)
+                            shape = AppShapes.Indicator
                         ) {
                             Text(
                                 text = stringResource(R.string.permission_required),
@@ -216,7 +216,7 @@ private fun PermissionItem(
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.8f)
                             ),
-                            shape = RoundedCornerShape(4.dp)
+                            shape = AppShapes.Indicator
                         ) {
                             Text(
                                 text = stringResource(R.string.permission_permanently_denied),

@@ -209,7 +209,7 @@ fun MinimalChatInput(
     // Picker sheet styling - optical roundness: outer (40dp) = button corners (24dp) + padding (16dp)
     // Sheet uses surfaceContainerLow always, buttons inside handle OLED colors
     val pickerSheetColor = MaterialTheme.colorScheme.surfaceContainerLow
-    val pickerSheetShape = RoundedCornerShape(topStart = 40.dp, topEnd = 40.dp)
+    val pickerSheetShape = AppShapes.PickerSheet  // Q1-B: 面板型 picker token（40dp 光学圆角）
 
     // Camera permission - must be in parent, not inside ModalBottomSheet
     val cameraPermission = rememberPermissionState(PermissionCamera)
