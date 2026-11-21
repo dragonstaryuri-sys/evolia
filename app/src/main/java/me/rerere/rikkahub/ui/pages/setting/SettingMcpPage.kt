@@ -114,8 +114,6 @@ import me.rerere.rikkahub.ui.theme.extendColors
 import me.rerere.rikkahub.ui.theme.AppShapes
 import me.rerere.rikkahub.ui.theme.groupContainerColor
 import me.rerere.rikkahub.ui.theme.sheetNestedItemColor
-import me.rerere.rikkahub.ui.hooks.HapticPattern
-import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
 import me.rerere.rikkahub.ui.pages.setting.components.MCP_PRESETS
 import me.rerere.rikkahub.ui.pages.setting.components.McpPreset
 import me.rerere.rikkahub.ui.pages.setting.components.findMcpPresetByUrl
@@ -444,7 +442,6 @@ private fun McpServerItem(
 ) {
     val mcpManager = koinInject<McpManager>()
     val status by mcpManager.getStatus(item).collectAsStateWithLifecycle(McpStatus.Idle)
-    val haptics = rememberPremiumHaptics()
 
     PhysicsSwipeToDelete(
         onDelete = onDelete,
@@ -504,7 +501,6 @@ private fun McpServerItem(
                     }
                 )
                 .clickable {
-                    haptics.perform(HapticPattern.Pop)
                     onEdit(item)
                 }
                 .padding(16.dp),

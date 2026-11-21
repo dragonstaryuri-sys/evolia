@@ -1222,8 +1222,6 @@
   <!-- UI Customization Page -->
   <string name="ui_customization_message_jumper_title">Message Jumper</string>
   <string name="ui_customization_haptics_title">Haptics</string>
-  <string name="ui_customization_ui_haptic_feedback_title">UI Haptic Feedback</string>
-  <string name="ui_customization_ui_haptic_feedback_desc">Enable tactile feedback when tapping buttons and controls</string>
   <string name="ui_customization_media_title">Media</string>
   <string name="ui_customization_code_blocks_title">Code Blocks</string>
   <!-- RP Optimizations Page -->

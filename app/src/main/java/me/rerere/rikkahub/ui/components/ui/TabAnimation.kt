@@ -19,8 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import me.rerere.rikkahub.ui.hooks.HapticPattern
-import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -46,7 +44,6 @@ fun TabAnimation(
     onClick: () -> Unit,
     content: @Composable () -> Unit
 ) {
-    val haptics = rememberPremiumHaptics()
     val isSelected = index == selectedIndex
     val scale = remember { Animatable(1f) }
     val offsetX = remember { Animatable(0f) }
@@ -114,7 +111,6 @@ fun TabAnimation(
         selected = isSelected,
         text = content,
         onClick = {
-            haptics.perform(HapticPattern.Tick)
             onClick()
         },
         selectedContentColor = contentColor,

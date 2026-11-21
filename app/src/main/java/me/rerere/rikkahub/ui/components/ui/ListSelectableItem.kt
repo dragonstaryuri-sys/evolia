@@ -26,8 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
-import me.rerere.rikkahub.ui.hooks.HapticPattern
-import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
 import me.rerere.rikkahub.ui.theme.AppShapes
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -39,7 +37,6 @@ fun ListSelectableItem(
     enabled: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    val haptics = rememberPremiumHaptics()
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
@@ -79,7 +76,6 @@ fun ListSelectableItem(
                 indication = null, // Custom scale indication used instead
                 enabled = enabled,
                 onClick = {
-                    haptics.perform(HapticPattern.Pop)
                     onSelectChange(!isSelected)
                 }
             ),
@@ -117,7 +113,6 @@ fun ListSelectableItem(
                                 interactionSource = interactionSource,
                                 indication = null,
                                 onClick = {
-                                    haptics.perform(HapticPattern.Pop)
                                     onSelectChange(!isSelected)
                                 }
                             )

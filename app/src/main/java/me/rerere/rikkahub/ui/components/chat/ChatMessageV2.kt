@@ -107,8 +107,6 @@ import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.utils.formatNumber
 import me.rerere.rikkahub.utils.copyMessageToClipboard
-import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
-import me.rerere.rikkahub.ui.hooks.HapticPattern
 import me.rerere.rikkahub.data.datastore.getEffectiveDisplaySetting
 import me.rerere.rikkahub.BuildConfig
 import kotlin.uuid.Uuid
@@ -611,7 +609,6 @@ fun ChatMessageTurn(
                     },
                     onOpenMenu = { showActionsSheet = true },
                     showRegenerate = showRegenerate,
-                    enableHaptics = effectiveDisplay.enableUIHaptics,
                     wechatMode = wechatMode,
                     userAvatar = effectiveDisplay.userAvatar,
                     userNickname = effectiveDisplay.userNickname,
@@ -637,7 +634,6 @@ fun ChatMessageTurn(
                     maxWidth = maxBubbleWidth,
                     showTokenUsage = effectiveDisplay.showTokenUsage,
                     showAssistantBubbles = effectiveDisplay.showAssistantBubbles,
-                    enableHaptics = effectiveDisplay.enableUIHaptics,
                     onCitationClick = onCitationClick,
                     onActivityPillClick = { type ->
                         initialTimelineExpandedType = type
@@ -817,7 +813,6 @@ private fun UserMessageTurn(
     onRegenerate: () -> Unit,
     onOpenMenu: () -> Unit,
     showRegenerate: Boolean,
-    enableHaptics: Boolean,
     wechatMode: Boolean,
     userAvatar: Avatar,
     userNickname: String,
@@ -827,7 +822,6 @@ private fun UserMessageTurn(
     onAudioLongClick: (node: MessageNode, audio: UIMessagePart.Audio) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val haptics = rememberPremiumHaptics(enabled = enableHaptics)
     val navController = LocalNavController.current
     // 微信模式气泡：浅色沿用微信原生配色，深色切换为对应的深色配色，避免白底黑字在深色主题下刺眼
     val isDarkMode = me.rerere.rikkahub.ui.theme.LocalDarkMode.current
@@ -981,7 +975,6 @@ private fun UserMessageTurn(
                                 containerColor = if (wechatMode) wechatBubbleColor else null,
                                 contentColor = if (wechatMode) wechatBubbleContentColor else null,
                                 onClick = {
-                                    haptics.perform(HapticPattern.Pop)
                                     if (selecting) {
                                         if (node.id in selectedItems) selectedItems.remove(node.id)
                                         else selectedItems.add(node.id)
@@ -1095,7 +1088,7 @@ private fun UserMessageTurn(
                     Box(
                         modifier = Modifier
                             .clip(androidx.compose.foundation.shape.CircleShape)
-                            .clickable { haptics.perform(HapticPattern.Pop); onCopy() }
+                            .clickable { onCopy() }
                             .padding(8.dp)
                     ) {
                         Icon(
@@ -1109,7 +1102,7 @@ private fun UserMessageTurn(
                         Box(
                             modifier = Modifier
                                 .clip(androidx.compose.foundation.shape.CircleShape)
-                                .clickable { haptics.perform(HapticPattern.Pop); onRegenerate() }
+                                .clickable { onRegenerate() }
                                 .padding(8.dp)
                         ) {
                             Icon(
@@ -1123,7 +1116,7 @@ private fun UserMessageTurn(
                     Box(
                         modifier = Modifier
                             .clip(androidx.compose.foundation.shape.CircleShape)
-                            .clickable { haptics.perform(HapticPattern.Pop); onOpenMenu() }
+                            .clickable { onOpenMenu() }
                             .padding(8.dp)
                     ) {
                         Icon(
@@ -1233,7 +1226,6 @@ private fun AssistantMessageTurn(
     maxWidth: androidx.compose.ui.unit.Dp,
     showTokenUsage: Boolean,
     showAssistantBubbles: Boolean,
-    enableHaptics: Boolean,
     onCitationClick: (String) -> Unit,
     onActivityPillClick: (ActivityType?) -> Unit,
     onBubbleClick: (MessageNode) -> Unit,
@@ -1257,7 +1249,6 @@ private fun AssistantMessageTurn(
     val effectiveDisplay = settings.getEffectiveDisplaySetting(assistant)
     val showIcon = effectiveDisplay.showModelIcon
     val showModelName = effectiveDisplay.showModelName
-    val haptics = rememberPremiumHaptics(enabled = enableHaptics)
     val showName = showModelName && (!isLastTurn || !loading) && !wechatMode
     val nameAlpha by animateFloatAsState(
         targetValue = if (showName) 1f else 0f,
@@ -1479,7 +1470,6 @@ private fun AssistantMessageTurn(
 
                     is AssistantRenderItem.TextItem -> {
                         val onClickBubble: () -> Unit = {
-                            haptics.perform(HapticPattern.Pop)
                             if (selecting) {
                                 if (node.id in selectedItems) selectedItems.remove(node.id)
                                 else selectedItems.add(node.id)
@@ -1679,7 +1669,7 @@ private fun AssistantMessageTurn(
                     }
                     ActivityPillRow(
                         state = activityState,
-                        onClick = { haptics.perform(HapticPattern.Pop); onActivityPillClick(it) },
+                        onClick = { onActivityPillClick(it) },
                         connectsToBubbleBelow = false,
                         modifier = Modifier.height(36.dp)
                     )
@@ -1754,7 +1744,7 @@ private fun AssistantMessageTurn(
                 if (activityState !is ActivityState.Hidden) {
                     ActivityPillRow(
                         state = activityState,
-                        onClick = { haptics.perform(HapticPattern.Pop); onActivityPillClick(it) },
+                        onClick = { onActivityPillClick(it) },
                         connectsToBubbleBelow = false,
                         modifier = Modifier.height(36.dp)
                     )

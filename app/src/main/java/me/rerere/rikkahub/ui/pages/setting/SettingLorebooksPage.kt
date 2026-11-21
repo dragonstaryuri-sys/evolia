@@ -74,8 +74,6 @@ import me.rerere.rikkahub.ui.components.ui.PhysicsSwipeToDelete
 import me.rerere.rikkahub.ui.components.ui.ToastAction
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalToaster
-import me.rerere.rikkahub.ui.hooks.HapticPattern
-import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
 import me.rerere.rikkahub.ui.theme.AppShapes
 import me.rerere.rikkahub.common.ui.components.AppFab
 import me.rerere.rikkahub.common.ui.components.EmptyPlaceholder
@@ -92,7 +90,6 @@ fun SettingLorebooksPage(vm: SettingVM = koinViewModel()) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val lazyListState = rememberLazyListState()
-    val haptics = rememberPremiumHaptics()
     val toaster = LocalToaster.current
     val context = LocalContext.current
 
@@ -111,13 +108,11 @@ fun SettingLorebooksPage(vm: SettingVM = koinViewModel()) {
             when (val result = LorebookExportImport.importFromUri(context, uri)) {
                 is LorebookExportImport.ImportResult.Success -> {
                     vm.updateSettings(settings.copy(lorebooks = settings.lorebooks + result.lorebook))
-                    haptics.perform(HapticPattern.Success)
                     toaster.show(
                         message = context.getString(R.string.lorebook_import_success, result.lorebook.name),
                     )
                 }
                 is LorebookExportImport.ImportResult.Error -> {
-                    haptics.perform(HapticPattern.Error)
                     toaster.show(
                         message = result.message,
                     )
@@ -137,7 +132,6 @@ fun SettingLorebooksPage(vm: SettingVM = koinViewModel()) {
                 actions = {
                     IconButton(
                         onClick = {
-                            haptics.perform(HapticPattern.Tick)
                             importLauncher.launch(arrayOf("application/json", "*/*"))
                         }
                     ) {
@@ -171,7 +165,6 @@ fun SettingLorebooksPage(vm: SettingVM = koinViewModel()) {
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .clickable {
-                                    haptics.perform(HapticPattern.Tick)
                                     navController.navigate(Screen.SettingModes()) {
                                         popUpTo(Screen.SettingLorebooks) { inclusive = true }
                                     }
@@ -331,7 +324,6 @@ fun SettingLorebooksPage(vm: SettingVM = koinViewModel()) {
                             lorebook = lorebook,
                             position = position,
                             onClick = {
-                                haptics.perform(HapticPattern.Tick)
                                 navController.navigate(Screen.SettingLorebookDetail(lorebook.id.toString()))
                             }
                         )
@@ -373,7 +365,8 @@ fun SettingLorebooksPage(vm: SettingVM = koinViewModel()) {
 }
 
 @Composable
-private fun LorebookCard(
+// Phase 2.7b: 世界书卡片唯一实现（SettingModesPage 的 LorebookListCard 逐行等价副本已合并）
+internal fun LorebookCard(
     lorebook: Lorebook,
     position: ItemPosition,
     onClick: () -> Unit

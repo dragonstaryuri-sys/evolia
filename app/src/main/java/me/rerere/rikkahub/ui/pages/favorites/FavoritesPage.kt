@@ -32,8 +32,6 @@ import org.koin.androidx.compose.koinViewModel
 import java.time.Instant
 import java.time.ZoneId
 import kotlinx.serialization.decodeFromString
-import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
-import me.rerere.rikkahub.ui.hooks.HapticPattern
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -86,7 +84,6 @@ fun FavoritesPage() {
 
 @Composable
 private fun FavoriteCard(favorite: FavoriteEntity, onClick: () -> Unit) {
-    val haptics = rememberPremiumHaptics()
     val messages = remember(favorite.content) {
         try {
             JsonInstant.decodeFromString<List<UIMessage>>(favorite.content)
@@ -97,7 +94,6 @@ private fun FavoriteCard(favorite: FavoriteEntity, onClick: () -> Unit) {
 
     Surface(
         onClick = {
-            haptics.perform(HapticPattern.Pop)
             onClick()
         },
         shape = AppShapes.CardLarge,

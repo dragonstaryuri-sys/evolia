@@ -39,8 +39,6 @@ import me.rerere.rikkahub.ui.components.richtext.MarkdownBlock
 import me.rerere.rikkahub.ui.components.ui.UIAvatar
 import me.rerere.rikkahub.ui.components.ui.ImagePreviewDialog
 import me.rerere.rikkahub.ui.components.ui.icons.HeartIcon
-import me.rerere.rikkahub.ui.hooks.HapticPattern
-import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.theme.AppShapes
@@ -256,7 +254,6 @@ private fun DetailAuthorHeader(
     settings: me.rerere.rikkahub.data.datastore.Settings,
     onToggleFavorite: () -> Unit
 ) {
-    val haptics = rememberPremiumHaptics()
     val defaultUserStr = stringResource(R.string.diary_filter_user)
     val authorName = if (diary.assistantId == "USER") {
         if (settings.displaySetting.userNickname.isBlank()) defaultUserStr else settings.displaySetting.userNickname
@@ -277,7 +274,6 @@ private fun DetailAuthorHeader(
         // 收藏按钮：实心爱心 = 已收藏（primary），空心爱心 = 未收藏
         IconButton(
             onClick = {
-                haptics.perform(HapticPattern.Pop)
                 onToggleFavorite()
             },
             modifier = Modifier.size(40.dp)

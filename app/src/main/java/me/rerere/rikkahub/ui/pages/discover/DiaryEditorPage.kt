@@ -54,8 +54,6 @@ import me.rerere.rikkahub.ui.components.ui.permission.rememberPermissionState
 import me.rerere.rikkahub.ui.components.ui.ImagePreviewDialog
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalToaster
-import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
-import me.rerere.rikkahub.ui.hooks.HapticPattern
 import me.rerere.rikkahub.ui.theme.AppShapes
 import org.koin.androidx.compose.koinViewModel
 import java.io.File
@@ -76,7 +74,6 @@ fun DiaryEditorPage(
 ) {
     val navController = LocalNavController.current
     val toaster = LocalToaster.current
-    val haptics = rememberPremiumHaptics()
     val scope = rememberCoroutineScope()
     val isNew = diaryId == "new"
     val isSaving by vm.isSaving.collectAsStateWithLifecycle()
@@ -298,7 +295,6 @@ fun DiaryEditorPage(
                     } else {
                         IconButton(
                             onClick = {
-                                haptics.perform(HapticPattern.Pop)
                                 onSave()
                             }
                         ) {
@@ -443,7 +439,6 @@ fun DiaryEditorPage(
                         schedules.forEach { schedule ->
                             Card(
                                 onClick = {
-                                    haptics.perform(HapticPattern.Pop)
                                     val item = "\n- [${if (schedule.isCompleted) "x" else " "}] ${schedule.title}"
                                     content += item
                                 },

@@ -19,8 +19,6 @@ import me.rerere.rikkahub.core.data.db.entity.TokenUsageEntity
 import me.rerere.rikkahub.discover.R
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.nav.OneUITopAppBar
-import me.rerere.rikkahub.ui.hooks.HapticPattern
-import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
 import org.koin.androidx.compose.koinViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -33,7 +31,6 @@ fun TokenReportScreen(
     val agentRankings by viewModel.agentRankings.collectAsState()
     val todayUsage by viewModel.todayTotalUsage.collectAsState()
     val dailyHistory by viewModel.dailyHistory.collectAsState()
-    val haptics = rememberPremiumHaptics()
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -64,7 +61,6 @@ fun TokenReportScreen(
                 }
                 items(agentRankings, key = { it.assistantId }) { ranking ->
                     AgentUsageItem(ranking, viewModel) {
-                        haptics.perform(HapticPattern.Pop)
                     }
                 }
             }

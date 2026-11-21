@@ -50,8 +50,6 @@ import me.rerere.rikkahub.ui.components.ui.icons.HeartIcon
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.ui.context.LocalToaster
-import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
-import me.rerere.rikkahub.ui.hooks.HapticPattern
 import me.rerere.rikkahub.service.OcrFailureEvent
 import me.rerere.rikkahub.ui.theme.AppShapes
 import org.koin.androidx.compose.koinViewModel
@@ -67,7 +65,6 @@ fun DiaryListPage(
     vm: DiaryVM = koinViewModel()
 ) {
     val navController = LocalNavController.current
-    val haptics = rememberPremiumHaptics()
     val toaster = LocalToaster.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -181,11 +178,9 @@ fun DiaryListPage(
                 assistants = settings.assistants,
                 userAvatar = settings.displaySetting.userAvatar,
                 onSelect = { id ->
-                    haptics.perform(HapticPattern.Tick)
                     pendingAuthorId = id
                 },
                 onConfirm = {
-                    haptics.perform(HapticPattern.Pop)
                     showAddDiaryAuthorSheet = false
                     if (pendingAuthorId == "USER") {
                         // 是 USER，再弹日记类型选择
@@ -210,12 +205,10 @@ fun DiaryListPage(
         ) {
             AddDiaryTypeSheetContent(
                 onScan = {
-                    haptics.perform(HapticPattern.Pop)
                     showAddDiaryTypeSheet = false
                     navController.navigate(Screen.DiaryEditor(diaryId = "new", entryType = "scan"))
                 },
                 onDirect = {
-                    haptics.perform(HapticPattern.Pop)
                     showAddDiaryTypeSheet = false
                     navController.navigate(Screen.DiaryEditor(diaryId = "new", entryType = "text"))
                 },
@@ -236,14 +229,12 @@ fun DiaryListPage(
                         actions = {
                             // 搜索按钮
                             IconButton(onClick = {
-                                haptics.perform(HapticPattern.Pop)
                                 navController.navigate(Screen.DiarySearch)
                             }) {
                                 Icon(Icons.Rounded.Search, null)
                             }
                             // 添加按钮：先弹"为谁新建"选择
                             IconButton(onClick = {
-                                haptics.perform(HapticPattern.Pop)
                                 pendingAuthorId = "USER" // 默认选中自己
                                 showAddDiaryAuthorSheet = true
                             }) {
@@ -251,7 +242,6 @@ fun DiaryListPage(
                             }
                             // 设置按钮（自动日记管理）
                             IconButton(onClick = {
-                                haptics.perform(HapticPattern.Pop)
                                 showAutoDiarySheet = true
                             }) {
                                 Icon(Icons.Rounded.Settings, null)
@@ -262,7 +252,6 @@ fun DiaryListPage(
                         personnelIds = personnelIds,
                         selectedIds = selectedAssistantIds,
                         onToggle = { id ->
-                            haptics.perform(HapticPattern.Pop)
                             vm.togglePersonnelFilter(id)
                         },
                         getAssistantName = { id ->
@@ -326,7 +315,6 @@ fun DiaryListPage(
                         datesWithDiaries = datesWithDiaries,
                         diariesAtSelectedDate = diariesAtSelectedDate,
                         onDateSelect = {
-                            haptics.perform(HapticPattern.Pop)
                             vm.selectedDate.value = it
                         },
                         onDiaryClick = { navController.navigate(Screen.DiaryDetail(it)) },
@@ -360,7 +348,6 @@ fun DiaryListPage(
                             contentDescription = stringResource(R.string.diary_view_calendar),
                             selected = viewMode == DiaryViewMode.CALENDAR,
                             onClick = {
-                                haptics.perform(HapticPattern.Tick)
                                 vm.viewMode.value = DiaryViewMode.CALENDAR
                             }
                         )
@@ -371,7 +358,6 @@ fun DiaryListPage(
                             contentDescription = stringResource(R.string.diary_view_list),
                             selected = viewMode == DiaryViewMode.LIST,
                             onClick = {
-                                haptics.perform(HapticPattern.Tick)
                                 vm.viewMode.value = DiaryViewMode.LIST
                             }
                         )
@@ -382,7 +368,6 @@ fun DiaryListPage(
                             contentDescription = stringResource(R.string.diary_view_favorite),
                             selected = viewMode == DiaryViewMode.FAVORITES,
                             onClick = {
-                                haptics.perform(HapticPattern.Tick)
                                 vm.viewMode.value = DiaryViewMode.FAVORITES
                             }
                         )
@@ -769,7 +754,6 @@ fun DiarySummaryCard(
     onDelete: () -> Unit
 ) {
     val settings = LocalSettings.current
-    val haptics = rememberPremiumHaptics()
     val clipboard = LocalClipboardManager.current
     val toaster = LocalToaster.current
     val copiedMessage = stringResource(R.string.diary_copied)
@@ -815,7 +799,6 @@ fun DiarySummaryCard(
                 // 复制按钮
                 IconButton(
                     onClick = {
-                        haptics.perform(HapticPattern.Pop)
                         clipboard.setText(AnnotatedString(diary.content))
                         toaster.show(copiedMessage)
                     },
@@ -827,7 +810,6 @@ fun DiarySummaryCard(
                 // 删除按钮
                 IconButton(
                     onClick = {
-                        haptics.perform(HapticPattern.Pop)
                         showDeleteConfirm = true
                     },
                     modifier = Modifier.size(32.dp)

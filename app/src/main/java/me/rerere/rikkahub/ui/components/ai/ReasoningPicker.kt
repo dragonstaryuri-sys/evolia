@@ -215,7 +215,6 @@ private fun ReasoningOptionItem(
     position: ItemPosition = ItemPosition.SINGLE,
     isAmoled: Boolean  // Only use Color.Black when actually in OLED mode
 ) {
-    val haptics = me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics()
 
     // Animated corner radius - selected items animate to fully round
     val topCorner by androidx.compose.animation.core.animateDpAsState(
@@ -249,7 +248,6 @@ private fun ReasoningOptionItem(
                 color = if (selected) MaterialTheme.colorScheme.primaryContainer else if (isAmoled) Color.Black else MaterialTheme.colorScheme.surfaceContainerHigh
             )
             .clickable {
-                haptics.perform(me.rerere.rikkahub.ui.hooks.HapticPattern.Pop)
                 onClick()
             }
             .padding(16.dp),

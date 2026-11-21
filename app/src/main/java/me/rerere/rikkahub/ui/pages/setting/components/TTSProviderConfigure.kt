@@ -85,8 +85,6 @@ import me.rerere.rikkahub.ui.theme.AppShapes
 import me.rerere.rikkahub.ui.components.ui.OutlinedNumberInput
 import me.rerere.rikkahub.ui.components.ui.HapticSwitch
 import me.rerere.rikkahub.ui.context.LocalTTSState
-import me.rerere.rikkahub.ui.hooks.HapticPattern
-import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
 import me.rerere.tts.model.TTSVoice
 import me.rerere.tts.provider.TTSProviderSetting
 import me.rerere.tts.provider.providers.MiniMaxSimpleVoice
@@ -1968,7 +1966,6 @@ private fun MiniMaxVoicePicker(
     onSelect: (TTSVoice) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val haptics = rememberPremiumHaptics()
     var searchQuery by remember { mutableStateOf("") }
     var filterGender by remember { mutableIntStateOf(0) } // 0: All, 1: Male, 2: Female, 3: Custom
 
@@ -2000,10 +1997,10 @@ private fun MiniMaxVoicePicker(
                 // 维度矩阵
                 Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        SegmentedButton(selected = filterGender == 0, onClick = { haptics.perform(HapticPattern.Pop); filterGender = 0 }, shape = SegmentedButtonDefaults.itemShape(index = 0, count = 4)) { Text(stringResource(R.string.setting_tts_page_azure_filter_gender_all), style = MaterialTheme.typography.labelSmall) }
-                        SegmentedButton(selected = filterGender == 1, onClick = { haptics.perform(HapticPattern.Pop); filterGender = 1 }, shape = SegmentedButtonDefaults.itemShape(index = 1, count = 4)) { Text(stringResource(R.string.setting_tts_page_azure_filter_male), style = MaterialTheme.typography.labelSmall) }
-                        SegmentedButton(selected = filterGender == 2, onClick = { haptics.perform(HapticPattern.Pop); filterGender = 2 }, shape = SegmentedButtonDefaults.itemShape(index = 2, count = 4)) { Text(stringResource(R.string.setting_tts_page_azure_filter_female), style = MaterialTheme.typography.labelSmall) }
-                        SegmentedButton(selected = filterGender == 3, onClick = { haptics.perform(HapticPattern.Pop); filterGender = 3 }, shape = SegmentedButtonDefaults.itemShape(index = 3, count = 4)) { Text("自定义", style = MaterialTheme.typography.labelSmall) }
+                        SegmentedButton(selected = filterGender == 0, onClick = { filterGender = 0 }, shape = SegmentedButtonDefaults.itemShape(index = 0, count = 4)) { Text(stringResource(R.string.setting_tts_page_azure_filter_gender_all), style = MaterialTheme.typography.labelSmall) }
+                        SegmentedButton(selected = filterGender == 1, onClick = { filterGender = 1 }, shape = SegmentedButtonDefaults.itemShape(index = 1, count = 4)) { Text(stringResource(R.string.setting_tts_page_azure_filter_male), style = MaterialTheme.typography.labelSmall) }
+                        SegmentedButton(selected = filterGender == 2, onClick = { filterGender = 2 }, shape = SegmentedButtonDefaults.itemShape(index = 2, count = 4)) { Text(stringResource(R.string.setting_tts_page_azure_filter_female), style = MaterialTheme.typography.labelSmall) }
+                        SegmentedButton(selected = filterGender == 3, onClick = { filterGender = 3 }, shape = SegmentedButtonDefaults.itemShape(index = 3, count = 4)) { Text("自定义", style = MaterialTheme.typography.labelSmall) }
                     }
                 }
 
@@ -2012,7 +2009,7 @@ private fun MiniMaxVoicePicker(
                     items(filteredVoices) { voice ->
                         val isSelected = voice.id == currentVoiceId
                         ListItem(
-                            modifier = Modifier.clickable { haptics.perform(HapticPattern.Pop); onSelect(voice) },
+                            modifier = Modifier.clickable { onSelect(voice) },
                             headlineContent = { Text(voice.name, color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) },
                             supportingContent = { Text("${when (voice.gender?.lowercase()) { "male" -> "男声"; "female" -> "女声"; else -> "自定义" }} | ${voice.id} | ${voice.description ?: ""}", style = MaterialTheme.typography.labelSmall) },
                             trailingContent = if (isSelected) { { Icon(Icons.Rounded.Visibility, tint = MaterialTheme.colorScheme.primary, contentDescription = null) } } else null,
@@ -2037,7 +2034,6 @@ private fun MiniMaxStylePicker(
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val haptics = rememberPremiumHaptics()
     var searchQuery by remember { mutableStateOf("") }
     val filteredStyles by remember(searchQuery, supportedStyles) {
         derivedStateOf {
@@ -2069,7 +2065,7 @@ private fun MiniMaxStylePicker(
                     items(filteredStyles) { style ->
                         val isSelected = style == currentStyle
                         ListItem(
-                            modifier = Modifier.clickable { haptics.perform(HapticPattern.Pop); onSelect(style) },
+                            modifier = Modifier.clickable { onSelect(style) },
                             headlineContent = { Text(style, color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) },
                             trailingContent = if (isSelected) { { Icon(Icons.Rounded.Visibility, tint = MaterialTheme.colorScheme.primary, contentDescription = null) } } else null,
                             colors = ListItemDefaults.colors(containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f) else MaterialTheme.colorScheme.surface)
@@ -2093,7 +2089,6 @@ private fun AzureVoicePicker(
     onSelect: (TTSVoice) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val haptics = rememberPremiumHaptics()
     var searchQuery by remember { mutableStateOf("") }
 
     // 过滤器状态
@@ -2176,17 +2171,17 @@ private fun AzureVoicePicker(
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                         SegmentedButton(
                             selected = filterType == 0,
-                            onClick = { haptics.perform(HapticPattern.Pop); filterType = 0 },
+                            onClick = { filterType = 0 },
                             shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3)
                         ) { Text(stringResource(R.string.setting_tts_page_azure_filter_all), style = MaterialTheme.typography.labelSmall) }
                         SegmentedButton(
                             selected = filterType == 1,
-                            onClick = { haptics.perform(HapticPattern.Pop); filterType = 1 },
+                            onClick = { filterType = 1 },
                             shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3)
                         ) { Text(stringResource(R.string.setting_tts_page_azure_filter_neural), style = MaterialTheme.typography.labelSmall) }
                         SegmentedButton(
                             selected = filterType == 2,
-                            onClick = { haptics.perform(HapticPattern.Pop); filterType = 2 },
+                            onClick = { filterType = 2 },
                             shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3)
                         ) { Text(stringResource(R.string.setting_tts_page_azure_filter_standard), style = MaterialTheme.typography.labelSmall) }
                     }
@@ -2195,17 +2190,17 @@ private fun AzureVoicePicker(
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                         SegmentedButton(
                             selected = filterGender == 0,
-                            onClick = { haptics.perform(HapticPattern.Pop); filterGender = 0 },
+                            onClick = { filterGender = 0 },
                             shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3)
                         ) { Text(stringResource(R.string.setting_tts_page_azure_filter_gender_all), style = MaterialTheme.typography.labelSmall) }
                         SegmentedButton(
                             selected = filterGender == 1,
-                            onClick = { haptics.perform(HapticPattern.Pop); filterGender = 1 },
+                            onClick = { filterGender = 1 },
                             shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3)
                         ) { Text(stringResource(R.string.setting_tts_page_azure_filter_male), style = MaterialTheme.typography.labelSmall) }
                         SegmentedButton(
                             selected = filterGender == 2,
-                            onClick = { haptics.perform(HapticPattern.Pop); filterGender = 2 },
+                            onClick = { filterGender = 2 },
                             shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3)
                         ) { Text(stringResource(R.string.setting_tts_page_azure_filter_female), style = MaterialTheme.typography.labelSmall) }
                     }
@@ -2225,7 +2220,6 @@ private fun AzureVoicePicker(
                         ListItem(
                             modifier = Modifier
                                 .clickable {
-                                    haptics.perform(HapticPattern.Pop)
                                     onSelect(voice)
                                 },
                             headlineContent = {
@@ -2287,7 +2281,6 @@ private fun AzureStylePicker(
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val haptics = rememberPremiumHaptics()
     var searchQuery by remember { mutableStateOf("") }
     val filteredStyles by remember(searchQuery, supportedStyles) {
         derivedStateOf {
@@ -2341,7 +2334,6 @@ private fun AzureStylePicker(
                         ListItem(
                             modifier = Modifier
                                 .clickable {
-                                    haptics.perform(HapticPattern.Pop)
                                     onSelect(style)
                                 },
                             headlineContent = {
@@ -2927,7 +2919,6 @@ private fun FishAudioVoicePicker(
     onRefresh: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val haptics = rememberPremiumHaptics()
     var searchQuery by remember { mutableStateOf("") }
 
     val filteredVoices by remember(voices, searchQuery) {
@@ -3011,7 +3002,6 @@ private fun FishAudioVoicePicker(
                         val isSelected = voice.id == currentVoiceId
                         ListItem(
                             modifier = Modifier.clickable {
-                                haptics.perform(HapticPattern.Pop)
                                 onSelect(voice)
                             },
                             headlineContent = {

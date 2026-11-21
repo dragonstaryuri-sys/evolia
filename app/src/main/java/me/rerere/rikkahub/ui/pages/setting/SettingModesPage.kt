@@ -100,8 +100,6 @@ import me.rerere.rikkahub.ui.components.ui.Select
 import me.rerere.rikkahub.ui.components.ui.ToastAction
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalToaster
-import me.rerere.rikkahub.ui.hooks.HapticPattern
-import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
 import me.rerere.rikkahub.ui.theme.AppShapes
 import me.rerere.rikkahub.common.ui.components.AppFab
 import me.rerere.rikkahub.common.ui.components.FabVariant
@@ -128,7 +126,6 @@ fun SettingModesPage(
     val settings by vm.settings.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val lazyListState = rememberLazyListState()
-    val haptics = rememberPremiumHaptics()
     val toaster = LocalToaster.current
     val context = LocalContext.current
     val navController = LocalNavController.current
@@ -163,13 +160,11 @@ fun SettingModesPage(
             when (val result = LorebookExportImport.importFromUri(context, uri)) {
                 is LorebookExportImport.ImportResult.Success -> {
                     vm.updateSettings(settings.copy(lorebooks = settings.lorebooks + result.lorebook))
-                    haptics.perform(HapticPattern.Success)
                     toaster.show(
                         message = context.getString(R.string.lorebook_import_success, result.lorebook.name),
                     )
                 }
                 is LorebookExportImport.ImportResult.Error -> {
-                    haptics.perform(HapticPattern.Error)
                     toaster.show(
                         message = result.message,
                     )
@@ -192,7 +187,6 @@ fun SettingModesPage(
                 add(toIndex, removeAt(fromIndex))
             }
             vm.updateSettings(settings.copy(modes = newModes))
-            haptics.perform(HapticPattern.Pop)
         }
     }
 
@@ -237,7 +231,6 @@ fun SettingModesPage(
                                     if (pagerState.currentPage == 0)
                                         Modifier.background(MaterialTheme.colorScheme.primaryContainer)
                                     else Modifier.clickable {
-                                        haptics.perform(HapticPattern.Tick)
                                         scope.launch { pagerState.animateScrollToPage(0) }
                                     }
                                 )
@@ -262,7 +255,6 @@ fun SettingModesPage(
                                     if (pagerState.currentPage == 1)
                                         Modifier.background(MaterialTheme.colorScheme.primaryContainer)
                                     else Modifier.clickable {
-                                        haptics.perform(HapticPattern.Tick)
                                         scope.launch { pagerState.animateScrollToPage(1) }
                                     }
                                 )
@@ -428,10 +420,8 @@ fun SettingModesPage(
                                         onClick = {},
                                         modifier = Modifier.longPressDraggableHandle(
                                             onDragStarted = {
-                                                haptics.perform(HapticPattern.Pop)
                                             },
                                             onDragStopped = {
-                                                haptics.perform(HapticPattern.Thud)
                                             }
                                         )
                                     ) {
@@ -467,7 +457,6 @@ fun SettingModesPage(
                     LorebooksPageContent(
                         settings = settings,
                         vm = vm,
-                        haptics = haptics,
                         contentPadding = contentPadding,
                         onImport = { lorebookImportLauncher.launch(arrayOf("application/json", "*/*")) }
                     )
@@ -951,7 +940,6 @@ private fun ModeAttachmentItem(
 private fun LorebooksPageContent(
     settings: me.rerere.rikkahub.data.datastore.Settings,
     vm: SettingVM,
-    haptics: me.rerere.rikkahub.ui.hooks.PremiumHaptics,
     contentPadding: PaddingValues,
     onImport: () -> Unit
 ) {
@@ -1074,11 +1062,10 @@ private fun LorebooksPageContent(
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) { _ ->
-                        LorebookListCard(
+                        LorebookCard(
                             lorebook = lorebook,
                             position = position,
                             onClick = {
-                                haptics.perform(HapticPattern.Tick)
                                 navController.navigate(Screen.SettingLorebookDetail(lorebook.id.toString()))
                             }
                         )
@@ -1106,7 +1093,6 @@ private fun LorebooksPageContent(
         // Import FAB only - Add button is in bottomBar
         AppFab(
             onClick = {
-                haptics.perform(HapticPattern.Tick)
                 onImport()
             },
             modifier = Modifier
@@ -1120,110 +1106,3 @@ private fun LorebooksPageContent(
     }
 }
 
-@Composable
-private fun LorebookListCard(
-    lorebook: Lorebook,
-    position: ItemPosition,
-    onClick: () -> Unit
-) {
-    val bookShape = when (position) {
-        ItemPosition.ONLY -> RoundedCornerShape(
-            topStart = 16.dp, topEnd = 6.dp,
-            bottomStart = 16.dp, bottomEnd = 6.dp
-        )
-        ItemPosition.FIRST -> RoundedCornerShape(
-            topStart = 16.dp, topEnd = 6.dp,
-            bottomStart = 6.dp, bottomEnd = 6.dp
-        )
-        ItemPosition.MIDDLE -> AppShapes.Indicator
-        ItemPosition.LAST -> RoundedCornerShape(
-            topStart = 6.dp, topEnd = 6.dp,
-            bottomStart = 16.dp, bottomEnd = 6.dp
-        )
-    }
-
-    Card(
-        onClick = onClick,
-        colors = CardDefaults.cardColors(
-            containerColor = groupContainerColor()
-        ),
-        shape = AppShapes.CardLarge
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Book cover or placeholder
-            Surface(
-                shape = bookShape,
-                color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.size(width = 50.dp, height = 70.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    when (val cover = lorebook.cover) {
-                        is Avatar.Image -> {
-                            coil3.compose.AsyncImage(
-                                model = cover.url,
-                                contentDescription = null,
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = androidx.compose.ui.layout.ContentScale.Crop
-                            )
-                        }
-                        is Avatar.Emoji -> {
-                            Text(
-                                text = cover.content,
-                                fontSize = 24.sp
-                            )
-                        }
-                        else -> {
-                            Icon(
-                                Icons.Rounded.Book,
-                                contentDescription = null,
-                                modifier = Modifier.size(28.dp),
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Book info
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = lorebook.name.ifEmpty { stringResource(R.string.lorebooks_page_unnamed) },
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = lorebook.description.ifEmpty {
-                        stringResource(R.string.lorebooks_page_no_description)
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = stringResource(R.string.lorebooks_page_entries_count, lorebook.entries.size),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-
-            // Arrow indicator for navigation
-            Icon(
-                Icons.Rounded.ChevronRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}

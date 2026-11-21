@@ -50,8 +50,6 @@ import me.rerere.rikkahub.common.ui.components.ConfirmDialog
 import me.rerere.rikkahub.common.ui.components.EvoliaDatePickerDialog
 import me.rerere.rikkahub.common.ui.components.EvoliaTimePickerDialog
 import me.rerere.rikkahub.ui.components.nav.BackButton
-import me.rerere.rikkahub.ui.hooks.HapticPattern
-import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
 import org.koin.androidx.compose.koinViewModel
 import java.time.Instant
 import java.time.LocalDate
@@ -79,7 +77,6 @@ fun SchedulePlannerScreen(
     val selectedDate by viewModel.selectedDate.collectAsState()
     val dayEvents by viewModel.eventsForDate.collectAsState()
     val selectedCategory by todoViewModel.selectedCategory.collectAsState()
-    val haptics = rememberPremiumHaptics()
 
     // 按日期缓存各天已加载的日程快照：翻页动画期间，退场页保留其当日数据
     val eventsCache = remember { mutableStateMapOf<LocalDate, List<ScheduleEventWithTask>>() }
@@ -101,7 +98,6 @@ fun SchedulePlannerScreen(
                         Text(
                             text = dateLabel,
                             modifier = Modifier.clickable {
-                                haptics.perform(HapticPattern.Thud)
                                 showDatePicker = true
                             }
                         )
@@ -113,7 +109,6 @@ fun SchedulePlannerScreen(
                         // 分类切换仅在待办视图有意义（时间轴视图的日程均为 user 类）
                         if (viewMode == PlannerView.TODO) {
                             IconButton(onClick = {
-                                haptics.perform(HapticPattern.Thud)
                                 val next = if (selectedCategory == "user") "assistant" else "user"
                                 todoViewModel.setCategory(next)
                             }) {
@@ -138,7 +133,6 @@ fun SchedulePlannerScreen(
                     SegmentedButton(
                         selected = viewMode == PlannerView.TIMELINE,
                         onClick = {
-                            haptics.perform(HapticPattern.Pop)
                             viewModel.setViewMode(PlannerView.TIMELINE)
                         },
                         shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
@@ -147,7 +141,6 @@ fun SchedulePlannerScreen(
                     SegmentedButton(
                         selected = viewMode == PlannerView.TODO,
                         onClick = {
-                            haptics.perform(HapticPattern.Pop)
                             viewModel.setViewMode(PlannerView.TODO)
                         },
                         shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
@@ -208,7 +201,6 @@ fun SchedulePlannerScreen(
                 ScheduleTodoContent(
                     viewModel = todoViewModel,
                     onArrangeTime = { task ->
-                        haptics.perform(HapticPattern.Thud)
                         formRequest = EventFormRequest.forTask(task, selectedDate, defaultStartMinute())
                     },
                     modifier = Modifier.padding(padding)
@@ -337,7 +329,6 @@ private fun TimelineContent(
 ) {
     val scrollState = rememberScrollState()
     val density = LocalDensity.current
-    val haptics = rememberPremiumHaptics()
     // 左右滑动切日的触发阈值：水平拖动超过该距离即切换（与垂直滚动互不干扰）
     val swipeThresholdPx = with(density) { SwipeDayThreshold.toPx() }
 
@@ -372,7 +363,6 @@ private fun TimelineContent(
                     onDragStart = { swipeAccumulated = 0f },
                     onDragEnd = {
                         if (kotlin.math.abs(swipeAccumulated) >= swipeThresholdPx) {
-                            haptics.perform(HapticPattern.Thud)
                             if (swipeAccumulated < 0) onSwipeDay(1) else onSwipeDay(-1)
                         }
                     },
@@ -449,7 +439,6 @@ private fun TimelineContent(
                 val task = positioned.item.task
                 Surface(
                     onClick = {
-                        haptics.perform(HapticPattern.Pop)
                         onEventClick(positioned.item)
                     },
                     modifier = Modifier
@@ -681,7 +670,6 @@ private fun EventEditSheet(
     onDismiss: () -> Unit
 ) {
     val isEdit = form.editEventId != null
-    val haptics = rememberPremiumHaptics()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     // 表单内部状态：以 formId 为 key，重新打开时整体重置
@@ -762,7 +750,6 @@ private fun EventEditSheet(
                 label = stringResource(R.string.schedule_event_date),
                 value = dateLabel,
                 onClick = {
-                    haptics.perform(HapticPattern.Pop)
                     showDatePicker = true
                 }
             )
@@ -805,7 +792,6 @@ private fun EventEditSheet(
                     modifier = Modifier
                         .clip(MaterialTheme.shapes.small)
                         .clickable {
-                            haptics.perform(HapticPattern.Pop)
                             pickingTimeFor = TimeField.START
                         }
                         .padding(horizontal = 6.dp, vertical = 4.dp)
@@ -830,7 +816,6 @@ private fun EventEditSheet(
                     modifier = Modifier
                         .clip(MaterialTheme.shapes.small)
                         .clickable {
-                            haptics.perform(HapticPattern.Pop)
                             pickingTimeFor = TimeField.END
                         }
                         .padding(horizontal = 6.dp, vertical = 4.dp)
@@ -863,7 +848,6 @@ private fun EventEditSheet(
                             FilterChip(
                                 selected = candidateFilter == option,
                                 onClick = {
-                                    haptics.perform(HapticPattern.Pop)
                                     viewModel.setCandidateFilter(option)
                                 },
                                 label = { Text(label, style = MaterialTheme.typography.labelSmall) }
@@ -887,7 +871,6 @@ private fun EventEditSheet(
                                 val isSelected = selectedTaskId == todo.id
                                 Surface(
                                     onClick = {
-                                        haptics.perform(HapticPattern.Pop)
                                         selectedTaskId = todo.id
                                         title = todo.title
                                     },

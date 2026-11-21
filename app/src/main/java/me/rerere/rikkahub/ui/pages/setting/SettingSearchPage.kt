@@ -98,8 +98,6 @@ import me.rerere.rikkahub.ui.components.ui.OutlinedNumberInput
 import me.rerere.rikkahub.ui.components.ui.PhysicsSwipeToDelete
 import me.rerere.rikkahub.ui.components.ui.Tag
 import me.rerere.rikkahub.ui.components.ui.TagType
-import me.rerere.rikkahub.ui.hooks.HapticPattern
-import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
 import me.rerere.rikkahub.ui.theme.AppShapes
 import me.rerere.rikkahub.ui.theme.groupContainerColor
 import me.rerere.rikkahub.ui.theme.sheetNestedItemColor
@@ -263,7 +261,6 @@ fun SettingSearchPage(vm: SettingVM = koinViewModel()) {
                     }
 
                     AddSearchServiceButton(
-                        enableHaptics = settings.displaySetting.enableUIHaptics
                     ) { newService ->
                         vm.updateSettings(
                             settings.copy(
@@ -290,7 +287,6 @@ fun SettingSearchPage(vm: SettingVM = koinViewModel()) {
         },
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)
     ) {
-        val haptics = rememberPremiumHaptics(enabled = settings.displaySetting.enableUIHaptics)
         val density = LocalDensity.current
         
         // State for swipe neighbor tracking
@@ -384,7 +380,6 @@ fun SettingSearchPage(vm: SettingVM = koinViewModel()) {
                         ) { _ ->
                             SearchServiceItemContent(
                                 service = service,
-                                haptics = haptics,
                                 onClick = {
                                     editingService = service
                                 },
@@ -393,10 +388,8 @@ fun SettingSearchPage(vm: SettingVM = koinViewModel()) {
                                         onClick = {},
                                         modifier = Modifier.longPressDraggableHandle(
                                             onDragStarted = {
-                                                haptics.perform(HapticPattern.Pop)
                                             },
                                             onDragStopped = {
-                                                haptics.perform(HapticPattern.Thud)
                                             }
                                         )
                                     ) {
@@ -608,7 +601,6 @@ fun SettingSearchPage(vm: SettingVM = koinViewModel()) {
 
 @Composable
 private fun AddSearchServiceButton(
-    enableHaptics: Boolean,
     onAdd: (SearchServiceOptions) -> Unit
 ) {
     var showBottomSheet by remember { mutableStateOf(false) }
@@ -623,7 +615,6 @@ private fun AddSearchServiceButton(
         Icon(Icons.Rounded.Add, stringResource(R.string.setting_page_search_add_provider))
     }
 
-    val haptics = rememberPremiumHaptics(enabled = enableHaptics)
 
     if (showBottomSheet) {
         val bottomSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -734,7 +725,6 @@ private fun AddSearchServiceButton(
                             
                             Surface(
                                 onClick = {
-                                    haptics.perform(HapticPattern.Pop)
                                     val newService = preset.optionsClass.primaryConstructor!!.callBy(mapOf())
                                     onAdd(newService)
                                     showBottomSheet = false
@@ -796,7 +786,6 @@ private fun AddSearchServiceButton(
 @Composable
 private fun SearchServiceItemContent(
     service: SearchServiceOptions,
-    haptics: me.rerere.rikkahub.ui.hooks.PremiumHaptics,
     onClick: () -> Unit,
     dragHandle: @Composable () -> Unit
 ) {
@@ -809,7 +798,6 @@ private fun SearchServiceItemContent(
             .clip(RectangleShape)
             .background(groupContainerColor())
             .clickable {
-                haptics.perform(HapticPattern.Pop)
                 onClick()
             }
             .padding(16.dp),

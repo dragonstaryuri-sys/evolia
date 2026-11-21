@@ -58,8 +58,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import me.rerere.rikkahub.ui.hooks.HapticPattern
-import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
 import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
 import me.rerere.rikkahub.common.ui.theme.LocalDarkTheme
@@ -206,7 +204,6 @@ private fun AppToastItem(
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
-    val haptics = rememberPremiumHaptics()
     val density = LocalDensity.current
 
     // Physics parameters
@@ -256,7 +253,6 @@ private fun AppToastItem(
     fun swipeOff(direction: Float) {
         if (isFlying || isDismissed) return
         isFlying = true
-        haptics.perform(HapticPattern.Pop)
         scope.launch {
             // Fly horizontally off screen - fast
             launch {
@@ -291,7 +287,6 @@ private fun AppToastItem(
                                     swipeOff(direction)
                                 } else {
                                     if (isUnlocked) {
-                                        haptics.perform(HapticPattern.Thud)
                                         isUnlocked = false
                                     }
                                     offsetX.animateTo(
@@ -318,10 +313,8 @@ private fun AppToastItem(
                             val isOverThreshold = newOffset.absoluteValue >= unlockThresholdPx
 
                             if (wasUnderThreshold && isOverThreshold && !isUnlocked) {
-                                haptics.perform(HapticPattern.Pop)
                                 isUnlocked = true
                             } else if (!wasUnderThreshold && !isOverThreshold && isUnlocked) {
-                                haptics.perform(HapticPattern.Tick)
                                 isUnlocked = false
                             }
                         }

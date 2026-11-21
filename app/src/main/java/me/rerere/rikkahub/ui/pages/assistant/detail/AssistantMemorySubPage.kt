@@ -118,8 +118,6 @@ import me.rerere.rikkahub.ui.components.ui.TagType
 import me.rerere.rikkahub.ui.components.ui.groupedShape
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.hooks.EditStateContent
-import me.rerere.rikkahub.ui.hooks.HapticPattern
-import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
 import me.rerere.rikkahub.ui.hooks.useEditState
 import me.rerere.rikkahub.ui.theme.AppShapes
 import me.rerere.rikkahub.ui.theme.groupContainerColor
@@ -198,7 +196,6 @@ fun AssistantMemorySettings(
     val isConsolidating by assistantDetailVM.isConsolidating.collectAsStateWithLifecycle()
     val isArchivingL1 by assistantDetailVM.isArchivingL1.collectAsStateWithLifecycle()
     val isRegeneratingSegment by assistantDetailVM.isRegeneratingSegment.collectAsStateWithLifecycle()
-    val haptics = rememberPremiumHaptics()
 
     // Detail Memory Local State
     var localDetailThreshold by remember(assistant.detailMemoryThreshold) {
@@ -544,8 +541,7 @@ fun AssistantMemorySettings(
                                                     onValueChange = {
                                                         if (it != localDetailThreshold) {
                                                             localDetailThreshold =
-                                                                it; haptics.perform(HapticPattern.Pop)
-                                                        }
+                                                                it;                                                        }
                                                     },
                                                     onValueChangeFinished = {
                                                         onUpdateAssistant(
@@ -729,7 +725,6 @@ private fun MemorySettingsItem(
     trailing: @Composable (() -> Unit)? = null,
     onClick: (() -> Unit)? = null
 ) {
-    val haptics = rememberPremiumHaptics()
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
@@ -759,7 +754,6 @@ private fun MemorySettingsItem(
     Surface(
         onClick = {
             if (onClick != null) {
-                haptics.perform(HapticPattern.Pop)
                 onClick()
             }
         },
@@ -883,7 +877,6 @@ private fun RagSettingsCard(
     var localThreshold by remember(assistant.ragSimilarityThreshold) {
         mutableFloatStateOf(assistant.ragSimilarityThreshold)
     }
-    val haptics = rememberPremiumHaptics()
 
     Column(
         modifier = Modifier.clip(AppShapes.CardMedium),
@@ -904,7 +897,6 @@ private fun RagSettingsCard(
                         onValueChange = {
                             if (it != localLimit) {
                                 localLimit = it
-                                haptics.perform(HapticPattern.Pop)
                             }
                         },
                         onValueChangeFinished = {
@@ -940,7 +932,6 @@ private fun RagSettingsCard(
                             onValueChange = { newValue ->
                                 if (newValue != localThreshold) {
                                     localThreshold = newValue
-                                    haptics.perform(HapticPattern.Pop)
                                 }
                             },
                             onValueChangeFinished = {
@@ -1683,7 +1674,6 @@ private fun MemoryItem(
     var showDeleteConfirmation by remember { mutableStateOf(false) }
     var showRegenerateDialog by remember { mutableStateOf(false) }
     var regenerateRequirement by remember { mutableStateOf("") }
-    val haptics = rememberPremiumHaptics()
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
@@ -1816,7 +1806,6 @@ private fun MemoryItem(
                 if (memory.type == MemoryType.SEGMENT) {
                     IconButton(
                         onClick = {
-                            haptics.perform(HapticPattern.Pop)
                             regenerateRequirement = ""
                             showRegenerateDialog = true
                         },
@@ -1835,7 +1824,6 @@ private fun MemoryItem(
                 if (memory.type == 0 || memory.type == MemoryType.SEGMENT) {
                     IconButton(
                         onClick = {
-                            haptics.perform(HapticPattern.Pop)
                             showDeleteConfirmation = true
                         },
                         modifier = Modifier.size(28.dp)

@@ -42,8 +42,6 @@ import me.rerere.rikkahub.ui.components.ui.PhysicsSwipeToDelete
 import me.rerere.rikkahub.ui.components.ui.UIAvatar
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalToaster
-import me.rerere.rikkahub.ui.hooks.HapticPattern
-import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
 import me.rerere.rikkahub.ui.hooks.useEditState
 import me.rerere.rikkahub.ui.pages.assistant.AssistantVM
 import me.rerere.rikkahub.ui.pages.assistant.AssistantCreationSheet
@@ -128,7 +126,6 @@ fun AgentListPage() {
     val toaster = LocalToaster.current
     val scope = rememberCoroutineScope()
     val repo = org.koin.compose.koinInject<me.rerere.rikkahub.core.data.repository.ConversationRepository>()
-    val haptics = rememberPremiumHaptics(enabled = settings.displaySetting.enableUIHaptics)
 
     // Import state
     var pendingImportResult by remember { mutableStateOf<me.rerere.rikkahub.utils.AssistantExportImport.ImportResult.Configurable?>(null) }
@@ -333,8 +330,8 @@ fun AgentListPage() {
                                     IconButton(
                                         onClick = {},
                                         modifier = Modifier.longPressDraggableHandle(
-                                            onDragStarted = { haptics.perform(HapticPattern.Pop) },
-                                            onDragStopped = { haptics.perform(HapticPattern.Thud) }
+                                            onDragStarted = { },
+                                            onDragStopped = { }
                                         )
                                     ) {
                                         Icon(Icons.Rounded.DragIndicator, null)

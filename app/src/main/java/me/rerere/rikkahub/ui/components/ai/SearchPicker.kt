@@ -420,7 +420,6 @@ private fun SearchProviderItem(
     index: Int = 0,
     totalCount: Int = 1
 ) {
-    val haptics = me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics()
     
     // Animated corner radius - selected items animate to fully round
     val topCorner by androidx.compose.animation.core.animateDpAsState(
@@ -476,7 +475,6 @@ private fun SearchProviderItem(
             .clip(animatedShape)
             .background(containerColor)
             .clickable {
-                haptics.perform(me.rerere.rikkahub.ui.hooks.HapticPattern.Pop)
                 onClick()
             }
             .padding(horizontal = 16.dp, vertical = 12.dp),

@@ -154,8 +154,6 @@ import me.rerere.rikkahub.service.voice.VoiceRecorderResult
 import me.rerere.rikkahub.ui.components.chat.VoiceRecordButton
 import me.rerere.rikkahub.core.data.model.LocalToolOption
 import me.rerere.rikkahub.ui.hooks.rememberAmoledDarkMode
-import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
-import me.rerere.rikkahub.ui.hooks.HapticPattern
 import me.rerere.rikkahub.utils.createChatAttachmentFiles
 import me.rerere.rikkahub.utils.createChatFilesByContents
 import me.rerere.rikkahub.utils.getFileMimeType
@@ -223,7 +221,6 @@ fun ChatInput(
 ) {
     val context = LocalContext.current
     val toaster = LocalToaster.current
-    val haptics = rememberPremiumHaptics(enabled = settings.displaySetting.enableUIHaptics)
     val scope = rememberCoroutineScope()
 
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -233,7 +230,6 @@ fun ChatInput(
         if (!wechatMode) {
             keyboardController?.hide()
         }
-        haptics.perform(HapticPattern.Send)
         if (state.loading && !wechatMode) {
             onCancelClick()
         } else onSendClick()
@@ -241,7 +237,6 @@ fun ChatInput(
 
     fun sendMessageWithoutAnswer() {
         keyboardController?.hide()
-        haptics.perform(HapticPattern.Thud)
         if (state.loading) {
             if (!wechatMode) onCancelClick()
         } else onLongSendClick()
@@ -253,7 +248,6 @@ fun ChatInput(
     }
 
     fun expandToggle(type: ExpandState) {
-        haptics.perform(HapticPattern.Pop)
         if (expand == type) {
             dismissExpand()
         } else {
@@ -2045,7 +2039,6 @@ fun VoiceCallButton(
     onStartCall: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
-    val haptics = rememberPremiumHaptics()
 
     BigIconTextButton(
         shape = shape,
@@ -2053,7 +2046,6 @@ fun VoiceCallButton(
             Icon(Icons.Rounded.Call, null)
         }
     ) {
-        haptics.perform(HapticPattern.Pop)
         // 不再强制关闭深度思考（Reasoning）：通话也可以保持深度思考开启，
         // 由用户自己在设置里控制。
         // 唤起通话逻辑
@@ -2153,7 +2145,6 @@ internal fun ModesPickerSheet(
     onUpdateConversation: (Conversation) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val haptics = rememberPremiumHaptics()
     val amoledMode by rememberAmoledDarkMode()
     val isDarkMode = LocalDarkMode.current
     val cornerRadius = 28.dp
@@ -2298,7 +2289,6 @@ internal fun LorebooksPickerSheet(
     onNavigateToLorebook: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val haptics = rememberPremiumHaptics()
     val amoledMode by rememberAmoledDarkMode()
     val isDarkMode = LocalDarkMode.current
 

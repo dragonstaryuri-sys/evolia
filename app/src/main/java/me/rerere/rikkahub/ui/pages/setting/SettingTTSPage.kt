@@ -90,8 +90,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.core.spring
 import me.rerere.rikkahub.ui.components.ui.ItemPosition
 import me.rerere.rikkahub.ui.components.ui.PhysicsSwipeToDelete
-import me.rerere.rikkahub.ui.hooks.HapticPattern
-import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.draw.clipToBounds
@@ -172,7 +170,6 @@ fun SettingTTSPage(vm: SettingVM = koinViewModel()) {
                 )
             }
             if (selectedTab == 0) {
-                val haptics = rememberPremiumHaptics(enabled = settings.displaySetting.enableUIHaptics)
 
         var draggingIndex by remember { mutableIntStateOf(-1) }
         var dragOffset by remember { mutableFloatStateOf(0f) }
@@ -328,10 +325,8 @@ fun SettingTTSPage(vm: SettingVM = koinViewModel()) {
                         TTSProviderItemContent(
                             provider = provider,
                             isSelected = isSelected,
-                            haptics = haptics,
                             onSelect = {
                                 if (!isSelected) {
-                                    haptics.perform(HapticPattern.Pop)
                                     vm.updateSettings(settings.copy(selectedTTSProviderId = provider.id))
                                 }
                             },
@@ -343,10 +338,8 @@ fun SettingTTSPage(vm: SettingVM = koinViewModel()) {
                                     onClick = {},
                                     modifier = Modifier.longPressDraggableHandle(
                                         onDragStarted = {
-                                            haptics.perform(HapticPattern.Pop)
                                         },
                                         onDragStopped = {
-                                            haptics.perform(HapticPattern.Thud)
                                         }
                                     )
                                 ) {
@@ -1101,7 +1094,6 @@ private fun AddTTSProviderButton(onAdd: (TTSProviderSetting) -> Unit) {
     var showBottomSheet by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
 
-    val haptics = rememberPremiumHaptics()
 
     IconButton(
         onClick = {
@@ -1223,7 +1215,6 @@ private fun AddTTSProviderButton(onAdd: (TTSProviderSetting) -> Unit) {
 
                         androidx.compose.material3.Surface(
                             onClick = {
-                                haptics.perform(HapticPattern.Pop)
                                 val newProvider = when (preset.type) {
                                     TTSProviderSetting.SystemTTS::class -> TTSProviderSetting.SystemTTS(builtIn = true)
                                     TTSProviderSetting.OpenAI::class -> TTSProviderSetting.OpenAI(builtIn = true)
@@ -1329,7 +1320,6 @@ private fun AddTTSProviderButton(onAdd: (TTSProviderSetting) -> Unit) {
 private fun TTSProviderItemContent(
     provider: TTSProviderSetting,
     isSelected: Boolean,
-    haptics: me.rerere.rikkahub.ui.hooks.PremiumHaptics,
     onSelect: () -> Unit,
     onEdit: () -> Unit,
     dragHandle: @Composable () -> Unit
@@ -1359,7 +1349,6 @@ private fun TTSProviderItemContent(
             .clip(RectangleShape)
             .background(backgroundColor)
             .clickable {
-                haptics.perform(HapticPattern.Pop)
                 onSelect()
             }
             .padding(16.dp),
@@ -1451,7 +1440,6 @@ private fun TTSProviderItemContent(
 
         IconButton(
             onClick = {
-                haptics.perform(HapticPattern.Pop)
                 onEdit()
             }
         ) {

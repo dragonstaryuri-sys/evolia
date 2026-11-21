@@ -106,7 +106,6 @@ fun RikkahubTheme(
         LocalDarkMode provides darkTheme,
         LocalExtendColors provides extendColors,
         me.rerere.rikkahub.common.ui.theme.LocalDarkTheme provides darkTheme,
-        me.rerere.rikkahub.common.ui.theme.LocalUIHapticsEnabled provides settings.displaySetting.enableUIHaptics
     ) {
         // Create typography from font settings
         val fontSettings = me.rerere.rikkahub.ui.hooks.rememberFontSettings()

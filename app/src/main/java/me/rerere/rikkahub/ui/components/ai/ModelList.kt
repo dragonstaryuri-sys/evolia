@@ -67,9 +67,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import me.rerere.rikkahub.ui.components.ui.groupedShape
-import me.rerere.rikkahub.ui.hooks.HapticPattern
 import me.rerere.rikkahub.ui.theme.AppShapes
-import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -394,7 +392,6 @@ internal fun ColumnScope.ModelList(
             }
         }
     }
-    val haptics = rememberPremiumHaptics(enabled = settings.value.displaySetting.enableUIHaptics)
 
     // Calculate the LazyColumn item index for each provider header
     val providerPositions = remember(providers, favoriteModels, providerListItems) {
@@ -528,10 +525,8 @@ internal fun ColumnScope.ModelList(
                                     contentDescription = null,
                                     modifier = Modifier.longPressDraggableHandle(
                                         onDragStarted = {
-                                            haptics.perform(HapticPattern.DragStart)
                                         },
                                         onDragStopped = {
-                                            haptics.perform(HapticPattern.DragEnd)
                                         }
                                     )
                                 )

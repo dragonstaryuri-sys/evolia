@@ -54,9 +54,7 @@ import me.rerere.rikkahub.R
 import me.rerere.rikkahub.ui.theme.AppShapes
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
 import me.rerere.rikkahub.ui.theme.groupContainerColor
-import me.rerere.rikkahub.ui.hooks.HapticPattern
 import me.rerere.rikkahub.ui.hooks.rememberAvatarShape
-import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
@@ -67,7 +65,6 @@ fun AsrTab(
     val settings by vm.settings.collectAsStateWithLifecycle()
     val providers = settings.asrProviders
     var editingProvider by remember { mutableStateOf<ASRProviderSetting?>(null) }
-    val haptics = rememberPremiumHaptics(enabled = settings.displaySetting.enableUIHaptics)
 
     LazyColumn(
         modifier = Modifier
@@ -81,17 +78,14 @@ fun AsrTab(
             ASRProviderItem(
                 provider = provider,
                 isSelected = isSelected,
-                haptics = haptics,
                 onSelect = {
                     if (!isSelected) {
-                        haptics.perform(HapticPattern.Pop)
                         vm.updateSettings(
                             settings.copy(selectedASRProviderId = provider.id)
                         )
                     }
                 },
                 onEdit = {
-                    haptics.perform(HapticPattern.Pop)
                     editingProvider = provider
                 }
             )
@@ -189,7 +183,6 @@ fun AsrTab(
 private fun ASRProviderItem(
     provider: ASRProviderSetting,
     isSelected: Boolean,
-    haptics: me.rerere.rikkahub.ui.hooks.PremiumHaptics,
     onSelect: () -> Unit,
     onEdit: () -> Unit
 ) {
@@ -222,7 +215,6 @@ private fun ASRProviderItem(
             .clip(RoundedCornerShape(shapeRadius))
             .background(backgroundColor)
             .clickable {
-                haptics.perform(HapticPattern.Pop)
                 onSelect()
             }
             .padding(16.dp),

@@ -31,8 +31,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import me.rerere.rikkahub.ui.hooks.HapticPattern
-import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
 import me.rerere.rikkahub.ui.theme.AppShapes
 import me.rerere.rikkahub.ui.theme.groupContainerColor
 
@@ -85,7 +83,6 @@ fun AssistantSettingsItem(
     showChevron: Boolean = false,
     onClick: (() -> Unit)? = null
 ) {
-    val haptics = rememberPremiumHaptics()
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     
@@ -110,7 +107,6 @@ fun AssistantSettingsItem(
                         interactionSource = interactionSource,
                         indication = null
                     ) {
-                        haptics.perform(HapticPattern.Pop)
                         onClick()
                     }
                 } else Modifier

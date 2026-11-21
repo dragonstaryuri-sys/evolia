@@ -77,8 +77,6 @@ import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.core.data.model.Conversation
 import me.rerere.rikkahub.ui.components.ui.Tooltip
 import me.rerere.rikkahub.ui.context.LocalNavController
-import me.rerere.rikkahub.ui.hooks.HapticPattern
-import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
 import me.rerere.rikkahub.ui.theme.extendColors
 import me.rerere.rikkahub.ui.theme.groupContainerColor
 import me.rerere.rikkahub.utils.toLocalString
@@ -366,7 +364,6 @@ private fun ConversationItem(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val haptics = rememberPremiumHaptics()
 
     // Fade-in animation for recently restored items
     var hasAnimated by remember { mutableStateOf(!isRecentlyRestored) }
@@ -419,11 +416,9 @@ private fun ConversationItem(
                 interactionSource = interactionSource,
                 indication = LocalIndication.current,
                 onClick = {
-                    haptics.perform(HapticPattern.Tick)
                     onClick(conversation)
                 },
                 onLongClick = {
-                    haptics.perform(HapticPattern.Buildup)
                     showDropdownMenu = true
                 }
             )
@@ -486,7 +481,6 @@ private fun ConversationItem(
                         )
                     },
                     onClick = {
-                        haptics.perform(HapticPattern.Pop)
                         onPin(conversation)
                         showDropdownMenu = false
                     },
@@ -503,7 +497,6 @@ private fun ConversationItem(
                         Text(stringResource(R.string.chat_page_edit_title))
                     },
                     onClick = {
-                        haptics.perform(HapticPattern.Pop)
                         editedTitle = conversation.title
                         showEditTitleDialog = true
                         showDropdownMenu = false
@@ -518,7 +511,6 @@ private fun ConversationItem(
                         Text(stringResource(id = R.string.chat_page_regenerate_title))
                     },
                     onClick = {
-                        haptics.perform(HapticPattern.Tick)
                         onRegenerateTitle(conversation)
                         showDropdownMenu = false
                     },
@@ -533,7 +525,6 @@ private fun ConversationItem(
                             Text(stringResource(id = R.string.chat_page_consolidate))
                         },
                         onClick = {
-                            haptics.perform(HapticPattern.Pop)
                             onConsolidate(conversation)
                             showDropdownMenu = false
                         },
@@ -548,7 +539,6 @@ private fun ConversationItem(
                         Text(stringResource(id = R.string.chat_page_delete))
                     },
                     onClick = {
-                        haptics.perform(HapticPattern.Error)
                         onDelete(conversation)
                         showDropdownMenu = false
                     },

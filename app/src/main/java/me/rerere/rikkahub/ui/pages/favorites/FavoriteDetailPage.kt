@@ -27,8 +27,6 @@ import me.rerere.rikkahub.ui.components.chat.ChatMessageTurn
 import me.rerere.rikkahub.ui.components.chat.groupIntoTurns
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalSettings
-import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
-import me.rerere.rikkahub.ui.hooks.HapticPattern
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 import kotlinx.serialization.decodeFromString
@@ -41,7 +39,6 @@ fun FavoriteDetailPage(id: Long) {
     val favorite by vm.favorite.collectAsStateWithLifecycle()
     val navController = LocalNavController.current
     val settings = LocalSettings.current
-    val haptics = rememberPremiumHaptics()
 
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
@@ -105,7 +102,6 @@ fun FavoriteDetailPage(id: Long) {
         ConfirmDialog(
             onDismissRequest = { showDeleteConfirm = false },
             onConfirm = {
-                haptics.perform(HapticPattern.Pop)
                 favoritesVM.deleteFavorite(id)
                 navController.navigateUp()
                 showDeleteConfirm = false

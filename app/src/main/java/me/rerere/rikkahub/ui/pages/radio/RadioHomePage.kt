@@ -67,8 +67,6 @@ import me.rerere.rikkahub.common.ui.components.AppFab
 import me.rerere.rikkahub.common.ui.components.ConfirmDialog
 import me.rerere.rikkahub.common.ui.components.EmptyPlaceholder
 import me.rerere.rikkahub.core.data.db.entity.RadioChannelEntity
-import me.rerere.rikkahub.ui.hooks.HapticPattern
-import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.nav.OneUITopAppBar
 import me.rerere.rikkahub.ui.components.ui.ToastType
@@ -446,7 +444,6 @@ private fun RadioHomeTabIcon(
     selected: Boolean,
     onClick: () -> Unit
 ) {
-    val haptics = rememberPremiumHaptics()
     Box(
         modifier = Modifier
             .size(44.dp)
@@ -463,7 +460,6 @@ private fun RadioHomeTabIcon(
         IconButton(
             onClick = {
                 if (!selected) {
-                    haptics.perform(HapticPattern.Tick)
                     onClick()
                 }
             },

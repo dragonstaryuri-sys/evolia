@@ -22,8 +22,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
-import me.rerere.rikkahub.ui.hooks.HapticPattern
-import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -38,7 +36,6 @@ fun ToggleSurface(
     onLongClick: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
-    val haptics = rememberPremiumHaptics()
 
     // Physics-based Color Animation
     val animatedBackgroundColor by animateColorAsState(
@@ -87,12 +84,10 @@ fun ToggleSurface(
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = {
-                    haptics.perform(HapticPattern.Pop)
                     onClick()
                 },
                 onLongClick = onLongClick?.let { action ->
                     {
-                        haptics.perform(HapticPattern.Thud)
                         action()
                     }
                 }

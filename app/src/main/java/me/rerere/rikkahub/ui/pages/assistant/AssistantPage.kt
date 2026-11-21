@@ -111,9 +111,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.foundation.lazy.itemsIndexed
 import me.rerere.rikkahub.ui.components.ui.ItemPosition
 import me.rerere.rikkahub.ui.components.ui.PhysicsSwipeToDelete
-import me.rerere.rikkahub.ui.hooks.HapticPattern
 import me.rerere.rikkahub.ui.hooks.heroAnimation
-import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
 import me.rerere.rikkahub.utils.AssistantExportImport
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.rounded.CloudDownload
@@ -268,7 +266,6 @@ fun AssistantPage(vm: AssistantVM = koinViewModel()) {
 
 
             val density = androidx.compose.ui.platform.LocalDensity.current
-            val haptics = rememberPremiumHaptics(enabled = settings.displaySetting.enableUIHaptics)
 
             // Reset neighborsUnlocked when offset returns to 0
             if (dragOffset == 0f && neighborsUnlocked) {
@@ -364,7 +361,6 @@ fun AssistantPage(vm: AssistantVM = koinViewModel()) {
                                 assistant = assistant,
                                 settings = settings,
                                 memories = memories,
-                                haptics = haptics,
                                 onClick = {
                                     navController.navigate(Screen.AssistantDetail(id = assistant.id.toString()))
                                 },
@@ -377,10 +373,8 @@ fun AssistantPage(vm: AssistantVM = koinViewModel()) {
                                             onClick = {},
                                             modifier = Modifier.longPressDraggableHandle(
                                                 onDragStarted = {
-                                                    haptics.perform(HapticPattern.Pop)
                                                 },
                                                 onDragStopped = {
-                                                    haptics.perform(HapticPattern.Thud)
                                                 }
                                             )
                                         ) {
@@ -547,7 +541,6 @@ private fun AssistantItemContent(
     assistant: Assistant,
     settings: Settings,
     memories: List<AssistantMemory>,
-    haptics: me.rerere.rikkahub.ui.hooks.PremiumHaptics,
     onClick: () -> Unit,
     onCopy: () -> Unit,
     dragHandle: @Composable () -> Unit
@@ -558,7 +551,6 @@ private fun AssistantItemContent(
             .clip(RectangleShape)
             .background(groupContainerColor())
             .clickable {
-                haptics.perform(HapticPattern.Pop)
                 onClick()
             }
             .padding(16.dp),

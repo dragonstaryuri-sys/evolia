@@ -38,9 +38,6 @@ import me.rerere.rikkahub.common.ui.components.EvoliaDatePickerDialog
 import me.rerere.rikkahub.common.ui.components.EvoliaTimePickerDialog
 import me.rerere.rikkahub.common.ui.components.ExpandableCard
 import me.rerere.rikkahub.common.ui.theme.LocalDarkTheme
-import me.rerere.rikkahub.ui.hooks.HapticPattern
-import me.rerere.rikkahub.ui.hooks.PremiumHaptics
-import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
 import me.rerere.rikkahub.common.PowerUtils
 import me.rerere.rikkahub.ui.components.ui.ToastAction
 import me.rerere.rikkahub.ui.context.LocalToaster
@@ -77,7 +74,6 @@ fun ScheduleTodoContent(
     // 保持 scheduledTaskIds 处于活跃收集状态，供删除前的联动确认判断使用
     val scheduledTaskIds by viewModel.scheduledTaskIds.collectAsState()
     val context = LocalContext.current
-    val haptics = rememberPremiumHaptics()
 
     var editingSchedule by remember { mutableStateOf<ScheduleEntity?>(null) }
     var showEditDialog by remember { mutableStateOf(false) }
@@ -133,7 +129,6 @@ fun ScheduleTodoContent(
     }
 
     val requestDelete: (ScheduleEntity) -> Unit = { task ->
-        haptics.perform(HapticPattern.Thud)
         val hasEvents = task.id in scheduledTaskIds
         if (hasEvents) {
             pendingDelete = task
@@ -185,7 +180,6 @@ fun ScheduleTodoContent(
                                     FilterChip(
                                         selected = scheduleFilter == option,
                                         onClick = {
-                                            haptics.perform(HapticPattern.Pop)
                                             viewModel.setScheduleFilter(option)
                                         },
                                         label = { Text(label) }
@@ -230,7 +224,6 @@ fun ScheduleTodoContent(
                                 onExpandedChange = { toggleGroupExpanded(diff) },
                                 schedules = items,
                                 onToggle = {
-                                    haptics.perform(HapticPattern.Pop)
                                     showToggleUndoToast(it)
                                     viewModel.toggleComplete(it)
                                 },
@@ -239,7 +232,6 @@ fun ScheduleTodoContent(
                                     showEditDialog = true
                                 },
                                 onSchedule = {
-                                    haptics.perform(HapticPattern.Thud)
                                     onArrangeTime(it)
                                 },
                                 onDelete = {
@@ -254,7 +246,6 @@ fun ScheduleTodoContent(
                     SwipeableScheduleItem(
                         schedule = schedule,
                         onToggle = {
-                            haptics.perform(HapticPattern.Pop)
                             showToggleUndoToast(schedule)
                             viewModel.toggleComplete(schedule)
                         },
@@ -263,7 +254,6 @@ fun ScheduleTodoContent(
                             showEditDialog = true
                         },
                         onSchedule = {
-                            haptics.perform(HapticPattern.Thud)
                             onArrangeTime(schedule)
                         },
                         onDelete = {
@@ -411,7 +401,6 @@ private fun SwipeableScheduleItem(
     onSchedule: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val haptics = rememberPremiumHaptics()
 
     // confirmValueChange 回调被 rememberSaveable 首帧捕获后不再更新，直接引用参数会持有
     // 首帧的旧闭包（编辑待办后再滑动会用旧实体写回旧数据），经 rememberUpdatedState 转发最新回调
@@ -430,7 +419,6 @@ private fun SwipeableScheduleItem(
                 SwipeToDismissBoxValue.StartToEnd -> {
                     if (!actionConsumed) {
                         actionConsumed = true
-                        haptics.perform(HapticPattern.Pop)
                         currentOnToggle()
                     }
                     // 不真正移除卡片：切换状态后回弹，由数据层驱动刷新
@@ -440,7 +428,6 @@ private fun SwipeableScheduleItem(
                 SwipeToDismissBoxValue.EndToStart -> {
                     if (!actionConsumed) {
                         actionConsumed = true
-                        haptics.perform(HapticPattern.Thud)
                         currentOnDelete()
                     }
                     false
@@ -651,7 +638,6 @@ private fun ScheduleEditDialog(
     var startTime by remember { mutableLongStateOf(initialSchedule?.startTime ?: System.currentTimeMillis()) }
     var endTime by remember { mutableStateOf(initialSchedule?.endTime) }
 
-    val haptics = rememberPremiumHaptics()
 
     // 统一处理保存逻辑
     val handleSave = {
@@ -733,7 +719,6 @@ private fun ScheduleEditDialog(
                                 selected = category == cat,
                                 onClick = {
                                     if (category != cat) {
-                                        haptics.perform(HapticPattern.Pop)
                                         category = cat
                                     }
                                 },
@@ -756,7 +741,6 @@ private fun ScheduleEditDialog(
                     label = stringResource(R.string.schedule_priority),
                     value = priority,
                     onValueChange = { priority = it },
-                    haptics = haptics,
                     labelProvider = {
                         when(it) {
                             2 -> stringResource(R.string.schedule_priority_2)
@@ -770,7 +754,6 @@ private fun ScheduleEditDialog(
                     label = stringResource(R.string.schedule_urgency),
                     value = urgency,
                     onValueChange = { urgency = it },
-                    haptics = haptics,
                     labelProvider = {
                         when(it) {
                             2 -> stringResource(R.string.schedule_urgency_2)
@@ -784,7 +767,6 @@ private fun ScheduleEditDialog(
                     label = stringResource(R.string.schedule_difficulty),
                     value = difficulty,
                     onValueChange = { difficulty = it },
-                    haptics = haptics,
                     labelProvider = {
                         when(it) {
                             2 -> stringResource(R.string.schedule_difficulty_2)
@@ -822,7 +804,6 @@ private fun PropertySelector(
     label: String,
     value: Int,
     onValueChange: (Int) -> Unit,
-    haptics: PremiumHaptics,
     labelProvider: @Composable (Int) -> String
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -837,7 +818,6 @@ private fun PropertySelector(
                     selected = value == index,
                     onClick = {
                         if (value != index) {
-                            haptics.perform(HapticPattern.Pop)
                             onValueChange(index)
                         }
                     },

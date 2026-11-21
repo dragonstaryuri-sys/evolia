@@ -26,8 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEach
-import me.rerere.rikkahub.ui.hooks.HapticPattern
-import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
 import me.rerere.rikkahub.ui.theme.AppShapes
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -43,7 +41,6 @@ fun <T> Select(
     trailing: @Composable () -> Unit = {}
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val haptics = rememberPremiumHaptics()
 
     // Physics: Standard spring for rotation
     val rotation by animateFloatAsState(
@@ -59,7 +56,6 @@ fun <T> Select(
         modifier = modifier,
         expanded = expanded,
         onExpandedChange = { newExpanded ->
-            haptics.perform(HapticPattern.Pop)
             expanded = newExpanded 
         }
     ) {
@@ -99,7 +95,6 @@ fun <T> Select(
             options.fastForEach { option ->
                 DropdownMenuItem(
                     onClick = {
-                        haptics.perform(HapticPattern.Pop)
                         onOptionSelected(option)
                         expanded = false
                     },

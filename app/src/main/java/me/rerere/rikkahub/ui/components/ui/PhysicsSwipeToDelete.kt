@@ -49,8 +49,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
-import me.rerere.rikkahub.ui.hooks.HapticPattern
-import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
 import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
 
@@ -102,7 +100,6 @@ fun PhysicsSwipeToDelete(
     content: @Composable (shape: Shape) -> Unit
 ) {
     val density = LocalDensity.current
-    val haptics = rememberPremiumHaptics()
     val scope = rememberCoroutineScope()
 
     val dragFriction = if (deleteEnabled) 0.6f else 0.15f
@@ -205,7 +202,6 @@ fun PhysicsSwipeToDelete(
             if (deleteEnabled) {
                 PhysicsSwipeActionButton(
                     onClick = {
-                        haptics.perform(HapticPattern.Error)
                         onDelete()
                     },
                     containerColor = MaterialTheme.colorScheme.errorContainer,
@@ -235,13 +231,12 @@ fun PhysicsSwipeToDelete(
                             onDragEnd?.invoke()
                             scope.launch {
                                 if (!deleteEnabled) {
-                                    if (offsetX.value.absoluteValue > 10f) haptics.perform(HapticPattern.Thud)
-                                    offsetX.animateTo(0f, spring(0.55f, Spring.StiffnessMediumLow))
+                                    if (offsetX.value.absoluteValue > 10f)                                    offsetX.animateTo(0f, spring(0.55f, Spring.StiffnessMediumLow))
                                 } else if (offsetX.value.absoluteValue > unlockThresholdPx) {
-                                    if (!isUnlocked) { haptics.perform(HapticPattern.Pop); isUnlocked = true }
+                                    if (!isUnlocked) { isUnlocked = true }
                                     offsetX.animateTo(-revealDistancePx, spring(0.6f, 300f))
                                 } else {
-                                    if (isUnlocked) { haptics.perform(HapticPattern.Thud); isUnlocked = false }
+                                    if (isUnlocked) { isUnlocked = false }
                                     offsetX.animateTo(0f, spring(0.55f, Spring.StiffnessLow))
                                 }
                             }
@@ -261,9 +256,7 @@ fun PhysicsSwipeToDelete(
                                 val newOffset = (currentOffset + dragAmount * friction).coerceIn(-revealDistancePx * 1.5f, 0f)
                                 scope.launch { offsetX.snapTo(newOffset) }
                                 if (currentOffset.absoluteValue < unlockThresholdPx && newOffset.absoluteValue >= unlockThresholdPx && !isUnlocked) {
-                                    haptics.perform(HapticPattern.Pop)
                                 } else if (currentOffset.absoluteValue >= unlockThresholdPx && newOffset.absoluteValue < unlockThresholdPx && currentOffset.absoluteValue > 0) {
-                                    haptics.perform(HapticPattern.Tick)
                                 }
                             }
                         }

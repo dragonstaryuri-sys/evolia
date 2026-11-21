@@ -114,8 +114,6 @@ import me.rerere.rikkahub.ui.components.ui.decodeProviderSetting
 import me.rerere.rikkahub.ui.components.ui.groupedShape
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalToaster
-import me.rerere.rikkahub.ui.hooks.HapticPattern
-import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
 import me.rerere.rikkahub.ui.hooks.useEditState
 import me.rerere.rikkahub.ui.pages.setting.components.PROVIDER_PRESETS
 import me.rerere.rikkahub.ui.pages.setting.components.ProviderConfigure
@@ -167,7 +165,6 @@ fun SettingProviderPage(vm: SettingVM = koinViewModel()) {
     }
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    val haptics = rememberPremiumHaptics(enabled = settings.displaySetting.enableUIHaptics)
 
     Scaffold(
         topBar = {
@@ -186,7 +183,6 @@ fun SettingProviderPage(vm: SettingVM = koinViewModel()) {
                         )
                     }
                     AddButton(
-                        enableHaptics = settings.displaySetting.enableUIHaptics
                     ) {
                         vm.updateSettings(
                             settings.copy(
@@ -244,7 +240,6 @@ fun SettingProviderPage(vm: SettingVM = koinViewModel()) {
                 providers = filteredProviders,
                 allProviders = settings.providers,
                 settings = settings,
-                haptics = haptics,
                 searchQuery = searchQuery,
                 onNavigateToDetail = { provider ->
                     navController.navigate(Screen.SettingProviderDetail(providerId = provider.id.toString()))
@@ -302,7 +297,6 @@ private fun ProviderListView(
     providers: List<ProviderSetting>,
     allProviders: List<ProviderSetting>,
     settings: me.rerere.rikkahub.data.datastore.Settings,
-    haptics: me.rerere.rikkahub.ui.hooks.PremiumHaptics,
     searchQuery: String,
     onNavigateToDetail: (ProviderSetting) -> Unit,
     onDeleteRequest: (ProviderSetting) -> Unit,
@@ -468,17 +462,14 @@ private fun ProviderListView(
                                 provider = provider,
                                 animatedShape = animatedShape,
                                 providerTags = settings.providerTags,
-                                haptics = haptics,
                                 dragHandle = {
                                     IconButton(
                                         onClick = {},
                                         modifier = Modifier
                                             .longPressDraggableHandle(
                                                 onDragStarted = {
-                                                    haptics.perform(HapticPattern.Pop)
                                                 },
                                                 onDragStopped = {
-                                                    haptics.perform(HapticPattern.Thud)
                                                 }
                                             )
                                     ) {
@@ -713,7 +704,6 @@ private fun handleImageQRCode(
 
 @Composable
 private fun AddButton(
-    enableHaptics: Boolean,
     onAdd: (ProviderSetting) -> Unit
 ) {
     var showBottomSheet by remember { mutableStateOf(false) }
@@ -734,7 +724,6 @@ private fun AddButton(
         Icon(Icons.Rounded.Add, "Add")
     }
 
-    val haptics = rememberPremiumHaptics(enabled = enableHaptics)
 
     // Provider selection bottom sheet
     if (showBottomSheet) {
@@ -840,7 +829,6 @@ private fun AddButton(
                     item {
                         Card(
                             onClick = {
-                                haptics.perform(HapticPattern.Pop)
                                 showBottomSheet = false
                                 customDialogState.open(ProviderSetting.OpenAI())
                             },
@@ -893,7 +881,6 @@ private fun AddButton(
 
                         Surface(
                             onClick = {
-                                haptics.perform(HapticPattern.Pop)
                                 val provider = preset.toProviderSetting()
                                 onAdd(provider)
                                 showBottomSheet = false
@@ -993,7 +980,6 @@ private fun ProviderItemContent(
     provider: ProviderSetting,
     animatedShape: Shape,
     providerTags: List<DataTag>,
-    haptics: me.rerere.rikkahub.ui.hooks.PremiumHaptics,
     dragHandle: @Composable () -> Unit,
     onClick: () -> Unit
 ) {
@@ -1020,7 +1006,6 @@ private fun ProviderItemContent(
                 }
             )
             .clickable {
-                haptics.perform(HapticPattern.Pop)
                 onClick()
             }
             .padding(16.dp),

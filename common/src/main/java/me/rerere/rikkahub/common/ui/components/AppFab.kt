@@ -5,8 +5,6 @@ import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import me.rerere.rikkahub.ui.hooks.HapticPattern
-import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
 import me.rerere.rikkahub.ui.theme.AppShapes
 
 /** FAB 视觉变体：主操作（主题默认色）/ 次级操作（中性灰）。 */
@@ -23,7 +21,6 @@ fun AppFab(
     variant: FabVariant = FabVariant.Primary,
     content: @Composable () -> Unit,
 ) {
-    val haptics = rememberPremiumHaptics()
     val isSecondary = variant == FabVariant.Secondary
     val containerColor = if (isSecondary) {
         MaterialTheme.colorScheme.surfaceContainerHigh
@@ -38,7 +35,6 @@ fun AppFab(
 
     FloatingActionButton(
         onClick = {
-            haptics.perform(HapticPattern.Pop)
             onClick()
         },
         modifier = modifier,

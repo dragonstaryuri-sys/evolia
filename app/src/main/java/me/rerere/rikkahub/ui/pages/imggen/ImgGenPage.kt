@@ -300,7 +300,6 @@ private fun ImageGenScreen(
     val selectedImageUri by vm.selectedImageUri.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val toaster = LocalToaster.current
-    val haptics = me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics()
 
     // Animation phase tracking
     // Phases: 0=Idle, 1=Generating, 2=ImageArrived, 3=Printing, 4=Ejecting, 5=Falling, 6=Settled
@@ -332,20 +331,16 @@ private fun ImageGenScreen(
             kotlinx.coroutines.delay(200)
 
             animationPhase = 3 // Printing - image starts emerging
-            haptics.perform(me.rerere.rikkahub.ui.hooks.HapticPattern.Tick)
             kotlinx.coroutines.delay(300)
-            haptics.perform(me.rerere.rikkahub.ui.hooks.HapticPattern.Tick)
             kotlinx.coroutines.delay(300)
 
             animationPhase = 4 // Ejecting
-            haptics.perform(me.rerere.rikkahub.ui.hooks.HapticPattern.Pop)
             kotlinx.coroutines.delay(250)
 
             animationPhase = 5 // Falling
             kotlinx.coroutines.delay(400)
 
             animationPhase = 6 // Settled
-            haptics.perform(me.rerere.rikkahub.ui.hooks.HapticPattern.Thud)
 
             // Scroll to top to show newest image
             listState.animateScrollToItem(0)
@@ -528,7 +523,6 @@ private fun FloatingInputBar(
     onShowSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val haptics = me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics()
 
     val launcher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -660,10 +654,8 @@ private fun FloatingInputBar(
                 Button(
                     onClick = {
                         if (!isGenerating) {
-                            haptics.perform(me.rerere.rikkahub.ui.hooks.HapticPattern.Pop)
                             vm.generateImage()
                         } else {
-                            haptics.perform(me.rerere.rikkahub.ui.hooks.HapticPattern.Thud)
                             vm.cancelGeneration()
                         }
                     },

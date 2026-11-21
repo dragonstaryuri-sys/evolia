@@ -69,8 +69,6 @@ import me.rerere.rikkahub.BuildConfig
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.UpdateDialog
-import me.rerere.rikkahub.ui.hooks.HapticPattern
-import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
 import me.rerere.rikkahub.utils.UiState
 import me.rerere.rikkahub.utils.UpdateChecker
 import me.rerere.rikkahub.utils.UpdateInfo
@@ -300,7 +298,6 @@ private fun AboutItem(
     trailing: ImageVector? = null,
     onClick: (() -> Unit)?
 ) {
-    val haptics = rememberPremiumHaptics()
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
@@ -313,7 +310,6 @@ private fun AboutItem(
     Surface(
         onClick = {
             if (onClick != null) {
-                haptics.perform(HapticPattern.Pop)
                 onClick()
             }
         },

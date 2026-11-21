@@ -91,8 +91,6 @@ import me.rerere.rikkahub.ui.components.ui.Select
 import me.rerere.rikkahub.ui.components.ui.ToastAction
 import me.rerere.rikkahub.ui.components.ui.groupedShape
 import me.rerere.rikkahub.ui.context.LocalToaster
-import me.rerere.rikkahub.ui.hooks.HapticPattern
-import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
 import me.rerere.rikkahub.ui.theme.AppShapes
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
 import me.rerere.rikkahub.ui.theme.groupContainerColor
@@ -127,7 +125,6 @@ fun SettingLorebookDetailPage(
     val lorebook = settings.lorebooks.find { it.id.toString() == id }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val lazyListState = rememberLazyListState()
-    val haptics = rememberPremiumHaptics()
     val toaster = LocalToaster.current
     val context = LocalContext.current
     val embeddingService: EmbeddingService = koinInject()
@@ -197,10 +194,8 @@ fun SettingLorebookDetailPage(
                 context.contentResolver.openOutputStream(uri)?.use {
                     it.write(pendingExportContent.toByteArray())
                 }
-                haptics.perform(HapticPattern.Success)
                 toaster.show(context.getString(R.string.lorebook_export_success))
             } catch (e: Exception) {
-                haptics.perform(HapticPattern.Error)
                 toaster.show(context.getString(R.string.lorebook_export_error))
             }
             pendingExportContent = ""
@@ -267,11 +262,9 @@ fun SettingLorebookDetailPage(
                 updateLorebook(currentLorebook.copy(
                     entries = currentLorebook.entries.map { idToUpdated[it.id] ?: it }
                 ))
-                haptics.perform(HapticPattern.Success)
                 toaster.show(context.getString(R.string.lorebook_embedding_reembed_success, idToUpdated.size))
             } catch (e: Exception) {
                 android.util.Log.w("LorebookDetail", "Failed to re-embed stale entries", e)
-                haptics.perform(HapticPattern.Error)
                 toaster.show(
                     message = context.getString(R.string.lorebook_embedding_reembed_failed, e.message ?: ""),
                     type = me.rerere.rikkahub.ui.components.ui.ToastType.Error
@@ -299,7 +292,6 @@ fun SettingLorebookDetailPage(
             add(to.index - 1, removeAt(from.index - 1)) // -1 for header item
         }
         updateLorebook(lorebook.copy(entries = newEntries))
-        haptics.perform(HapticPattern.Pop)
     }
 
     Scaffold(
@@ -314,7 +306,6 @@ fun SettingLorebookDetailPage(
                     IconButton(
                         onClick = {
                             showEditLorebookSheet = true
-                            haptics.perform(HapticPattern.Tick)
                         }
                     ) {
                         Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.edit))
@@ -322,7 +313,6 @@ fun SettingLorebookDetailPage(
                     Box {
                         IconButton(
                             onClick = {
-                                haptics.perform(HapticPattern.Tick)
                                 showExportMenu = true
                             }
                         ) {
@@ -369,7 +359,6 @@ fun SettingLorebookDetailPage(
                 AppFab(
                     onClick = {
                         showAssistantToggleSheet = true
-                        haptics.perform(HapticPattern.Tick)
                     },
                     variant = FabVariant.Secondary,
                 ) {
@@ -595,10 +584,8 @@ fun SettingLorebookDetailPage(
                                             onClick = {},
                                             modifier = Modifier.longPressDraggableHandle(
                                                 onDragStarted = {
-                                                    haptics.perform(HapticPattern.Pop)
                                                 },
                                                 onDragStopped = {
-                                                    haptics.perform(HapticPattern.Thud)
                                                 }
                                             )
                                         ) {

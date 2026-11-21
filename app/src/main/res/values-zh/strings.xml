@@ -1197,8 +1197,6 @@
   <!-- UI Customization Page -->
   <string name="ui_customization_message_jumper_title">消息快捷跳转</string>
   <string name="ui_customization_haptics_title">震动反馈</string>
-  <string name="ui_customization_ui_haptic_feedback_title">界面震动反馈</string>
-  <string name="ui_customization_ui_haptic_feedback_desc">点击按钮与控件时触发触感反馈</string>
   <string name="ui_customization_media_title">媒体</string>
   <string name="ui_customization_code_blocks_title">代码块</string>
   <!-- RP Optimizations Page -->

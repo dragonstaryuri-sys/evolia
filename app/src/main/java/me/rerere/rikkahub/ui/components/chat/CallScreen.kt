@@ -51,8 +51,6 @@ import me.rerere.ai.core.MessageRole
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.core.data.model.Assistant
 import me.rerere.rikkahub.ui.components.ui.UIAvatar
-import me.rerere.rikkahub.ui.hooks.HapticPattern
-import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
 
 /** 左滑缩小为迷你窗口的最小拖动距离（dp）。 */
 private const val MIN_SWIPE_TO_MINIMIZE_DP = 80
@@ -99,7 +97,6 @@ fun IncomingCallScreen(
     onReject: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val haptics = rememberPremiumHaptics()
     val infiniteTransition = rememberInfiniteTransition(label = "incoming_ring")
     val pulse by infiniteTransition.animateFloat(
         initialValue = 1f,
@@ -208,7 +205,6 @@ fun IncomingCallScreen(
                     label = "挂断",
                     background = CallRejectColor,
                     onTrigger = {
-                        haptics.perform(HapticPattern.Thud)
                         onReject()
                     }
                 )
@@ -218,7 +214,6 @@ fun IncomingCallScreen(
                     label = "接听",
                     background = CallAcceptColor,
                     onTrigger = {
-                        haptics.perform(HapticPattern.Pop)
                         onAccept()
                     }
                 )
@@ -237,7 +232,6 @@ fun OutgoingCallWaitingScreen(
     onCancel: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val haptics = rememberPremiumHaptics()
     val infiniteTransition = rememberInfiniteTransition(label = "outgoing_wait")
     val pulse by infiniteTransition.animateFloat(
         initialValue = 1f,
@@ -345,7 +339,6 @@ fun OutgoingCallWaitingScreen(
                     label = "取消",
                     background = CallRejectColor,
                     onClick = {
-                        haptics.perform(HapticPattern.Thud)
                         onCancel()
                     }
                 )
@@ -459,7 +452,6 @@ fun CallScreen(
     onSubtitleToggle: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val haptics = rememberPremiumHaptics()
     // 左滑缩小：累计水平拖动距离，向左超过阈值时触发缩小
     var dragTotalX by remember { mutableStateOf(0f) }
 
@@ -669,7 +661,6 @@ fun CallScreen(
                                     interactionSource = interruptInteractionSource,
                                     indication = ripple(bounded = false, radius = 28.dp),
                                     onClick = {
-                                        haptics.perform(HapticPattern.Pop)
                                         onInterrupt()
                                     }
                                 )
@@ -819,7 +810,6 @@ fun CallScreen(
                     label = stringResource(R.string.call_action_mute),
                     active = isMuted,
                     onClick = {
-                        haptics.perform(HapticPattern.Pop)
                         onMuteToggle()
                     }
                 )
@@ -845,7 +835,6 @@ fun CallScreen(
                             interactionSource = hangupInteractionSource,
                             indication = ripple(bounded = false, radius = 44.dp),
                             onClick = {
-                                haptics.perform(HapticPattern.Thud)
                                 onHangup()
                             }
                         ),
@@ -876,7 +865,6 @@ fun CallScreen(
                     label = speakerLabel,
                     active = isHeadsetConnected || isSpeakerOn,
                     onClick = {
-                        haptics.perform(HapticPattern.Pop)
                         onSpeakerToggle()
                     }
                 )
@@ -977,7 +965,6 @@ private fun CallIconButton(
     active: Boolean,
     onClick: () -> Unit
 ) {
-    val haptics = rememberPremiumHaptics()
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -999,7 +986,6 @@ private fun CallIconButton(
                 interactionSource = interactionSource,
                 indication = ripple(bounded = false, radius = 22.dp),
                 onClick = {
-                    haptics.perform(HapticPattern.Pop)
                     onClick()
                 }
             )
@@ -1029,7 +1015,6 @@ private fun CallTranscriptPanel(
     listeningText: String?,
     modifier: Modifier = Modifier
 ) {
-    val haptics = rememberPremiumHaptics()
     val scope = rememberCoroutineScope()
 
     // 过滤系统自动化指令触发的 User 消息（定时任务/监控指令，对通话用户无意义）
@@ -1167,7 +1152,6 @@ private fun CallTranscriptPanel(
                         .padding(bottom = 10.dp)
                         .clickable(
                             onClick = {
-                                haptics.perform(HapticPattern.Pop)
                                 autoFollow = true
                                 scope.launch {
                                     listState.scrollToLatestBottom(animate = true)
@@ -1286,7 +1270,6 @@ fun MiniCallWindow(
     onHangup: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val haptics = rememberPremiumHaptics()
     val minutes = (durationMs / 60000).toInt()
     val seconds = ((durationMs % 60000) / 1000).toInt()
     val durationText = "%02d:%02d".format(minutes, seconds)
@@ -1304,7 +1287,6 @@ fun MiniCallWindow(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable {
-                    haptics.perform(HapticPattern.Pop)
                     onExpand()
                 }
                 .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1354,7 +1336,6 @@ fun MiniCallWindow(
                     .size(40.dp)
                     .background(CallRejectColor, CircleShape)
                     .clickable {
-                        haptics.perform(HapticPattern.Thud)
                         onHangup()
                     },
                 contentAlignment = Alignment.Center

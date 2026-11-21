@@ -240,7 +240,6 @@ fun SettingProviderDetailPage(id: Uuid, vm: SettingVM = koinViewModel()) {
             )
         },
         bottomBar = {
-            val haptics = me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics()
             // Floating tab bar overlay
             Box(
                 modifier = Modifier
@@ -268,7 +267,6 @@ fun SettingProviderDetailPage(id: Uuid, vm: SettingVM = koinViewModel()) {
                                     if (pager.currentPage == 0)
                                         Modifier.background(MaterialTheme.colorScheme.primaryContainer)
                                     else Modifier.clickable {
-                                        haptics.perform(me.rerere.rikkahub.ui.hooks.HapticPattern.Tick)
                                         scope.launch { pager.animateScrollToPage(0) }
                                     }
                                 )
@@ -293,7 +291,6 @@ fun SettingProviderDetailPage(id: Uuid, vm: SettingVM = koinViewModel()) {
                                     if (pager.currentPage == 1)
                                         Modifier.background(MaterialTheme.colorScheme.primaryContainer)
                                     else Modifier.clickable {
-                                        haptics.perform(me.rerere.rikkahub.ui.hooks.HapticPattern.Tick)
                                         scope.launch { pager.animateScrollToPage(1) }
                                     }
                                 )
@@ -318,7 +315,6 @@ fun SettingProviderDetailPage(id: Uuid, vm: SettingVM = koinViewModel()) {
                                     if (pager.currentPage == 2)
                                         Modifier.background(MaterialTheme.colorScheme.primaryContainer)
                                     else Modifier.clickable {
-                                        haptics.perform(me.rerere.rikkahub.ui.hooks.HapticPattern.Tick)
                                         scope.launch { pager.animateScrollToPage(2) }
                                     }
                                 )
@@ -1182,7 +1178,6 @@ private fun ModelList(
         onUpdateProvider(providerSetting.moveMove(from.index, to.index))
     }
     val density = LocalDensity.current
-    val haptics = me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics()
 
     // State for swipe neighbor tracking
     var draggingIndex by remember { mutableStateOf(-1) }
@@ -1277,10 +1272,8 @@ private fun ModelList(
                                     onClick = {},
                                     modifier = Modifier.longPressDraggableHandle(
                                         onDragStarted = {
-                                            haptics.perform(me.rerere.rikkahub.ui.hooks.HapticPattern.Pop)
                                         },
                                         onDragStopped = {
-                                            haptics.perform(me.rerere.rikkahub.ui.hooks.HapticPattern.Thud)
                                         }
                                     )
                                 ) {
@@ -1788,12 +1781,10 @@ private fun ModelPickerFab(
     parentProvider: ProviderSetting
 ) {
     var showPicker by remember { mutableStateOf(false) }
-    val haptics = me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics()
 
     FloatingActionButton(
         onClick = {
             showPicker = true
-            haptics.perform(me.rerere.rikkahub.ui.hooks.HapticPattern.Tick)
         },
         shape = me.rerere.rikkahub.ui.theme.AppShapes.CardLarge,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -2003,12 +1994,10 @@ private fun AddNewModelFab(
 ) {
     val dialogState = useEditState<Model> { onAddModel(it) }
     val scope = rememberCoroutineScope()
-    val haptics = me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics()
 
     FloatingActionButton(
         onClick = {
             dialogState.open(Model())
-            haptics.perform(me.rerere.rikkahub.ui.hooks.HapticPattern.Pop)
         },
         shape = me.rerere.rikkahub.ui.theme.AppShapes.CardLarge
     ) {

@@ -80,8 +80,6 @@ import me.rerere.rikkahub.common.jsonPrimitiveOrNull
 import me.rerere.rikkahub.core.data.db.entity.MemoryType
 import me.rerere.rikkahub.core.data.repository.MemoryRepository
 import me.rerere.rikkahub.ui.context.LocalNavController
-import me.rerere.rikkahub.ui.hooks.HapticPattern
-import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
 import me.rerere.rikkahub.common.ui.components.ConfirmDialog
 import me.rerere.rikkahub.common.ui.components.InputDialog
 import me.rerere.rikkahub.ui.theme.AppShapes
@@ -260,7 +258,6 @@ fun ActivityTimelineSheet(
     val listState = rememberLazyListState()
     val memoryRepo: MemoryRepository = koinInject()
     val scope = rememberCoroutineScope()
-    val haptics = rememberPremiumHaptics()
 
     var expandedEntryIds by remember { mutableStateOf(setOf<String>()) }
     var editTarget by remember { mutableStateOf<MemoryEditTarget?>(null) }
@@ -373,16 +370,13 @@ fun ActivityTimelineSheet(
                                 entry.memoryId != null &&
                                 deletedMemoryIds.contains(entry.memoryId),
                             onEditMemory = { id, content, type ->
-                                haptics.perform(HapticPattern.Pop)
                                 editTarget = MemoryEditTarget(id, content, type)
                             },
                             onDeleteMemory = { id, content, type ->
-                                haptics.perform(HapticPattern.Thud)
                                 deleteTarget = MemoryDeleteTarget(id, content, type)
                             },
                             onRestoreMemory = { content ->
                                 if (assistantId == null) return@TimelineEntryItem
-                                haptics.perform(HapticPattern.Success)
                                 scope.launch {
                                     withContext(Dispatchers.IO) {
                                         memoryRepo.addMemory(assistantId, content)
@@ -390,7 +384,6 @@ fun ActivityTimelineSheet(
                                 }
                             },
                             onRevertMemory = { id, content, type ->
-                                haptics.perform(HapticPattern.Pop)
                                 scope.launch {
                                     val result = withContext(Dispatchers.IO) {
                                         // runCatching：记忆可能已被并发删除/清理，避免
@@ -736,7 +729,6 @@ private fun TimelineExpandedContent(
 @Composable
 private fun SearchTimelineDetails(entry: TimelineEntry.ToolCall) {
     val navController = LocalNavController.current
-    val haptics = rememberPremiumHaptics()
     val argsObj = entry.argumentsJson as? JsonObject
     val query = argsObj?.get("query")?.jsonPrimitiveOrNull?.contentOrNull
     val resultObj = entry.resultJson as? JsonObject
@@ -789,7 +781,6 @@ private fun SearchTimelineDetails(entry: TimelineEntry.ToolCall) {
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier.clickable {
                         url?.let {
-                            haptics.perform(HapticPattern.Pop)
                             navController.navigate(Screen.WebView(url = it))
                         }
                     }
@@ -833,7 +824,6 @@ private fun SearchTimelineDetails(entry: TimelineEntry.ToolCall) {
 @Composable
 private fun ScrapeTimelineDetails(entry: TimelineEntry.ToolCall) {
     val navController = LocalNavController.current
-    val haptics = rememberPremiumHaptics()
     val argsObj = entry.argumentsJson as? JsonObject
     val url = argsObj?.get("url")?.jsonPrimitiveOrNull?.contentOrNull
     val resultObj = entry.resultJson as? JsonObject
@@ -850,7 +840,6 @@ private fun ScrapeTimelineDetails(entry: TimelineEntry.ToolCall) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.clickable {
-                haptics.perform(HapticPattern.Pop)
                 navController.navigate(Screen.WebView(url = url))
             }
         )

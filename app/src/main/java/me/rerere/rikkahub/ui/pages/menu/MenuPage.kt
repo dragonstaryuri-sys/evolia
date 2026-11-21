@@ -61,8 +61,6 @@ import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.Greeting
 import me.rerere.rikkahub.ui.context.LocalNavController
-import me.rerere.rikkahub.ui.hooks.HapticPattern
-import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
 import me.rerere.rikkahub.utils.plus
 import org.koin.androidx.compose.koinViewModel
 
@@ -217,7 +215,6 @@ private fun ImageGenCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val haptics = rememberPremiumHaptics()
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     
@@ -229,7 +226,6 @@ private fun ImageGenCard(
     
     Card(
         onClick = {
-            haptics.perform(HapticPattern.Pop)
             onClick()
         },
         interactionSource = interactionSource,

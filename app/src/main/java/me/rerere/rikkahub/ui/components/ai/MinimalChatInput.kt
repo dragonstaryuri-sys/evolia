@@ -137,8 +137,6 @@ import me.rerere.rikkahub.ui.theme.LocalDarkMode
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.components.ui.ToastType
 import me.rerere.rikkahub.ui.hooks.ChatInputState
-import me.rerere.rikkahub.ui.hooks.HapticPattern
-import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
 import me.rerere.rikkahub.utils.createChatAttachmentFiles
 import me.rerere.rikkahub.utils.createChatFilesByContents
 import me.rerere.rikkahub.utils.getFileNameFromUri
@@ -197,7 +195,6 @@ fun MinimalChatInput(
 ) {
     val context = LocalContext.current
     val toaster = LocalToaster.current
-    val haptics = rememberPremiumHaptics(enabled = settings.displaySetting.enableUIHaptics)
     val keyboardController = LocalSoftwareKeyboardController.current
     val localSettings = LocalSettings.current
     val scope = rememberCoroutineScope()
@@ -244,7 +241,6 @@ fun MinimalChatInput(
         if (!wechatMode) {
             keyboardController?.hide()
         }
-        haptics.perform(HapticPattern.Send)
         if (state.loading && !wechatMode) onCancelClick() else onSendClick()
     }
 
@@ -318,7 +314,6 @@ fun MinimalChatInput(
                 // Plus button - 48dp pill button
                 Surface(
                     onClick = {
-                        haptics.perform(HapticPattern.Pop)
                         showPicker = true
                         keyboardController?.hide()
                     },
@@ -341,7 +336,6 @@ fun MinimalChatInput(
                 if (voiceRecorderController != null) {
                     Surface(
                         onClick = {
-                            haptics.perform(HapticPattern.Pop)
                             toggleVoiceMode()
                         },
                         shape = CircleShape,
@@ -594,7 +588,6 @@ private fun MinimalPickerContent(
     val localSettings = LocalSettings.current
     val scope = rememberCoroutineScope()
     val toaster = LocalToaster.current
-    val haptics = rememberPremiumHaptics()
 
     // OLED dark mode detection for buttons (not sheet backgrounds)
     val amoledMode by me.rerere.rikkahub.ui.hooks.rememberAmoledDarkMode()
@@ -858,7 +851,6 @@ private fun MinimalPickerContent(
                     shape = rightButtonShape,
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                     onClick = {
-                        haptics.perform(HapticPattern.Pop)
                         // 不再强制关闭深度思考（Reasoning）：通话保持用户原有设置不变
                         onStartCall()
                         onDismiss()
@@ -946,7 +938,6 @@ private fun MinimalPickerContent(
             title = stringResource(R.string.ui_mode_picker_title),
             subtitle = if (wechatMode) stringResource(R.string.ui_mode_wechat) else stringResource(R.string.ui_mode_normal),
             onClick = {
-                haptics.perform(HapticPattern.Pop)
                 if (isAiTyping) {
                     toaster.show("回复生成中，暂时无法切换模式", type = ToastType.Info)
                 } else {
@@ -1045,7 +1036,6 @@ private fun MinimalPickerContent(
             title = stringResource(R.string.assistant_memory_now),
             subtitle = stringResource(R.string.assistant_memory_now_tip),
             onClick = {
-                haptics.perform(HapticPattern.Pop)
                 onConsolidate()
                 onDismiss()
             }
@@ -1206,47 +1196,7 @@ private fun MinimalPickerContent(
 }
 
 // Grouped file button with custom shape for grouped appearance (same as floating toolbar)
-@Composable
-private fun MinimalFileButtonGrouped(
-    icon: ImageVector,
-    label: String,
-    shape: androidx.compose.ui.graphics.Shape,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    // OLED-aware button color (same as floating toolbar's BigIconTextButton)
-    val amoledMode by me.rerere.rikkahub.ui.hooks.rememberAmoledDarkMode()
-    val isDarkMode = me.rerere.rikkahub.ui.theme.LocalDarkMode.current
-    val isAmoled = amoledMode && isDarkMode
-    val buttonColor = if (isAmoled) androidx.compose.ui.graphics.Color.Black
-                      else MaterialTheme.colorScheme.surfaceContainerHigh
 
-    Surface(
-        onClick = onClick,
-        shape = shape,
-        color = buttonColor,
-        modifier = modifier
-    ) {
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(28.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
 
 // Grouped file button icon-only variant (no text label) for compact picker display
 @Composable

@@ -16,8 +16,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import me.rerere.rikkahub.common.R
 import me.rerere.rikkahub.ui.context.LocalNavController
-import me.rerere.rikkahub.ui.hooks.HapticPattern
-import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
 
 @Composable
 fun BackButton(
@@ -25,7 +23,6 @@ fun BackButton(
     onClick: (() -> Unit)? = null
 ) {
     val navController = LocalNavController.current
-    val haptics = rememberPremiumHaptics()
 
     // Interaction source for press state
     val interactionSource = remember { MutableInteractionSource() }
@@ -40,7 +37,6 @@ fun BackButton(
 
     IconButton(
         onClick = {
-            haptics.perform(HapticPattern.Pop)
             if (onClick != null) {
                 onClick()
             } else {
