@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.ui.pages.menu
 
+import me.rerere.rikkahub.ui.components.nav.OneUITopAppBar
 import me.rerere.rikkahub.ui.theme.AppShapes
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
 import me.rerere.rikkahub.ui.theme.groupContainerColor
@@ -39,6 +40,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -69,14 +71,17 @@ fun MenuPage() {
     val vm: MenuVM = koinViewModel()
     val stats by vm.stats.collectAsStateWithLifecycle()
     val currentAssistant by vm.currentAssistant.collectAsStateWithLifecycle()
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            OneUITopAppBar(
+                title = "",
+                scrollBehavior = scrollBehavior,
+                largeTitle = false,
                 navigationIcon = {
                     BackButton()
                 },
-                title = {},
             )
         },
     ) {

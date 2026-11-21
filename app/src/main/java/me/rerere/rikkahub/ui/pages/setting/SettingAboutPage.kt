@@ -1,5 +1,8 @@
 package me.rerere.rikkahub.ui.pages.setting
 
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import me.rerere.rikkahub.ui.components.nav.OneUITopAppBar
 import me.rerere.rikkahub.ui.components.ui.TOAST_DURATION_MEDIUM
 import me.rerere.rikkahub.ui.components.ui.TOAST_DURATION_SHORT
 import me.rerere.rikkahub.ui.components.ui.ToastType
@@ -88,6 +91,7 @@ fun SettingAboutPage() {
 
     // 用于控制更新弹窗显示的状态
     var updateInfoToShow by remember { mutableStateOf<UpdateInfo?>(null) }
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     if (updateInfoToShow != null) {
         UpdateDialog(
@@ -104,9 +108,11 @@ fun SettingAboutPage() {
     }
 
     Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.setting_page_about)) },
+            OneUITopAppBar(
+                title = stringResource(R.string.setting_page_about),
+                scrollBehavior = scrollBehavior,
                 navigationIcon = { BackButton() }
             )
         }
