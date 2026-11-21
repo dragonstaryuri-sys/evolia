@@ -76,6 +76,8 @@ import me.rerere.rikkahub.ui.components.extension.ExtensionPermissionDialog
 import me.rerere.rikkahub.ui.components.extension.PendingExtensionPermissionRequest
 import me.rerere.rikkahub.ui.components.extension.permissionDisplayName
 import me.rerere.rikkahub.ui.components.ui.ToastType
+import me.rerere.rikkahub.ui.components.ui.SettingsTabRow
+import me.rerere.rikkahub.ui.components.ui.SettingsTabItem
 import me.rerere.rikkahub.ui.components.ui.HapticSwitch
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.nav.OneUITopAppBar
@@ -260,17 +262,13 @@ fun ExtensionWorkshopPage(
         },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            SecondaryTabRow(selectedTabIndex = pagerState.currentPage) {
-                tabTitles.forEachIndexed { index, title ->
-                    Tab(
-                        selected = pagerState.currentPage == index,
-                        onClick = {
-                            scope.launch { pagerState.animateScrollToPage(index) }
-                        },
-                        text = { Text(title) },
-                    )
+            SettingsTabRow(
+                tabs = tabTitles.map { SettingsTabItem(it) },
+                selectedTabIndex = pagerState.currentPage,
+                onTabSelected = { page ->
+                    scope.launch { pagerState.animateScrollToPage(page) }
                 }
-            }
+            )
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize(),

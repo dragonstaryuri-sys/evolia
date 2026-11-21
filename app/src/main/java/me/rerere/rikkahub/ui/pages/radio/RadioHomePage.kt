@@ -70,6 +70,8 @@ import me.rerere.rikkahub.core.data.db.entity.RadioChannelEntity
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.nav.OneUITopAppBar
 import me.rerere.rikkahub.ui.components.ui.ToastType
+import me.rerere.rikkahub.ui.components.ui.FloatingCapsuleTabBar
+import me.rerere.rikkahub.ui.components.ui.CapsuleTab
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.theme.AppShapes
@@ -305,40 +307,28 @@ fun RadioHomePage() {
                 }
             }
 
-            // 底部浮动胶囊 tab（参照 DiaryListPage 的浮动 tab bar）
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 16.dp)
+            // 底部浮动胶囊 tab（与 DiaryListPage 共用 FloatingCapsuleTabBar）
+            FloatingCapsuleTabBar(
+                modifier = Modifier.align(Alignment.BottomCenter)
             ) {
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh, AppShapes.CardLarge)
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    RadioHomeTabIcon(
-                        icon = { Icon(Icons.Rounded.Radio, contentDescription = stringResource(R.string.radio_tab_channels)) },
-                        contentDescription = "栏目",
-                        selected = tab == RadioHomeVM.RadioHomeTab.CHANNELS,
-                        onClick = { vm.switchTab(RadioHomeVM.RadioHomeTab.CHANNELS) }
-                    )
-                    RadioHomeTabIcon(
-                        icon = { Icon(Icons.Rounded.Favorite, contentDescription = stringResource(R.string.radio_tab_liked)) },
-                        contentDescription = stringResource(R.string.radio_tab_liked),
-                        selected = tab == RadioHomeVM.RadioHomeTab.LIKED,
-                        onClick = { vm.switchTab(RadioHomeVM.RadioHomeTab.LIKED) }
-                    )
-                    RadioHomeTabIcon(
-                        icon = { Icon(Icons.Rounded.Description, contentDescription = stringResource(R.string.radio_tab_drafts)) },
-                        contentDescription = stringResource(R.string.radio_tab_drafts),
-                        selected = tab == RadioHomeVM.RadioHomeTab.DRAFTS,
-                        onClick = { vm.switchTab(RadioHomeVM.RadioHomeTab.DRAFTS) }
-                    )
-                }
+                CapsuleTab(
+                    selected = tab == RadioHomeVM.RadioHomeTab.CHANNELS,
+                    onClick = { vm.switchTab(RadioHomeVM.RadioHomeTab.CHANNELS) },
+                    icon = Icons.Rounded.Radio,
+                    contentDescription = stringResource(R.string.radio_tab_channels)
+                )
+                CapsuleTab(
+                    selected = tab == RadioHomeVM.RadioHomeTab.LIKED,
+                    onClick = { vm.switchTab(RadioHomeVM.RadioHomeTab.LIKED) },
+                    icon = Icons.Rounded.Favorite,
+                    contentDescription = stringResource(R.string.radio_tab_liked)
+                )
+                CapsuleTab(
+                    selected = tab == RadioHomeVM.RadioHomeTab.DRAFTS,
+                    onClick = { vm.switchTab(RadioHomeVM.RadioHomeTab.DRAFTS) },
+                    icon = Icons.Rounded.Description,
+                    contentDescription = stringResource(R.string.radio_tab_drafts)
+                )
             }
         }
     }
@@ -432,40 +422,6 @@ private fun EpisodeSortHeader(
                 imageVector = if (ascending) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward,
                 contentDescription = stringResource(R.string.radio_toggle_sort)
             )
-        }
-    }
-}
-
-/** 浮动胶囊 tab 的单个图标圆底（参照 DiaryViewTab）。 */
-@Composable
-private fun RadioHomeTabIcon(
-    icon: @Composable () -> Unit,
-    contentDescription: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .size(44.dp)
-            .clip(CircleShape)
-            .background(
-                if (selected) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    androidx.compose.ui.graphics.Color.Transparent
-                }
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        IconButton(
-            onClick = {
-                if (!selected) {
-                    onClick()
-                }
-            },
-            enabled = !selected
-        ) {
-            icon()
         }
     }
 }

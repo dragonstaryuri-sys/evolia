@@ -139,6 +139,10 @@ import me.rerere.rikkahub.ui.components.ai.ProviderBalanceText
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.ProviderIcon
 import me.rerere.rikkahub.ui.components.ui.ModelIcon
+import me.rerere.rikkahub.ui.components.ui.SettingsTabRow
+import me.rerere.rikkahub.ui.components.ui.SettingsTabItem
+import me.rerere.rikkahub.ui.components.ui.FloatingCapsuleTabBar
+import me.rerere.rikkahub.ui.components.ui.CapsuleTab
 import me.rerere.rikkahub.ui.components.ui.ShareSheet
 import me.rerere.rikkahub.ui.components.ui.SiliconFlowPowerByIcon
 import me.rerere.rikkahub.ui.components.ui.Tag
@@ -241,100 +245,27 @@ fun SettingProviderDetailPage(id: Uuid, vm: SettingVM = koinViewModel()) {
             )
         },
         bottomBar = {
-            // Floating tab bar overlay
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 16.dp)
-            ) {
-                // Centered floating tab bar
-                Surface(
-                    modifier = Modifier.align(Alignment.Center),
-                    shape = AppShapes.CardLarge,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    tonalElevation = 6.dp,
-                    shadowElevation = 8.dp
-                ) {
-                    Row(
-                        modifier = Modifier.padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        // Configuration tab
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .then(
-                                    if (pager.currentPage == 0)
-                                        Modifier.background(MaterialTheme.colorScheme.primaryContainer)
-                                    else Modifier.clickable {
-                                        scope.launch { pager.animateScrollToPage(0) }
-                                    }
-                                )
-                                .padding(12.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Settings,
-                                contentDescription = stringResource(R.string.setting_provider_page_configuration),
-                                tint = if (pager.currentPage == 0)
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-
-                        // Models tab
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .then(
-                                    if (pager.currentPage == 1)
-                                        Modifier.background(MaterialTheme.colorScheme.primaryContainer)
-                                    else Modifier.clickable {
-                                        scope.launch { pager.animateScrollToPage(1) }
-                                    }
-                                )
-                                .padding(12.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.ViewModule,
-                                contentDescription = stringResource(R.string.setting_provider_page_models),
-                                tint = if (pager.currentPage == 1)
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-
-                        // Proxy tab
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .then(
-                                    if (pager.currentPage == 2)
-                                        Modifier.background(MaterialTheme.colorScheme.primaryContainer)
-                                    else Modifier.clickable {
-                                        scope.launch { pager.animateScrollToPage(2) }
-                                    }
-                                )
-                                .padding(12.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Public,
-                                contentDescription = stringResource(R.string.setting_provider_page_network_proxy),
-                                tint = if (pager.currentPage == 2)
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                    }
-                }
+            FloatingCapsuleTabBar {
+                CapsuleTab(
+                    selected = pager.currentPage == 0,
+                    onClick = { scope.launch { pager.animateScrollToPage(0) } },
+                    icon = Icons.Rounded.Settings,
+                    contentDescription = stringResource(R.string.setting_provider_page_configuration)
+                )
+                CapsuleTab(
+                    selected = pager.currentPage == 1,
+                    onClick = { scope.launch { pager.animateScrollToPage(1) } },
+                    icon = Icons.Rounded.ViewModule,
+                    contentDescription = stringResource(R.string.setting_provider_page_models)
+                )
+                CapsuleTab(
+                    selected = pager.currentPage == 2,
+                    onClick = { scope.launch { pager.animateScrollToPage(2) } },
+                    icon = Icons.Rounded.Public,
+                    contentDescription = stringResource(R.string.setting_provider_page_network_proxy)
+                )
             }
-        }
+        },
     ) { contentPadding ->
         Box(modifier = Modifier.fillMaxSize()) {
             HorizontalPager(
@@ -1422,38 +1353,17 @@ private fun ModelSettingsForm(
     }
 
     Column {
-        SecondaryTabRow(
+        SettingsTabRow(
+            tabs = listOf(
+                SettingsTabItem(stringResource(R.string.setting_provider_page_basic_settings)),
+                SettingsTabItem(stringResource(R.string.setting_provider_page_advanced_settings)),
+                SettingsTabItem(stringResource(R.string.setting_page_built_in_tools)),
+            ),
             selectedTabIndex = pagerState.currentPage,
-            containerColor = Color.Transparent,
-        ) {
-            Tab(
-                selected = pagerState.currentPage == 0,
-                onClick = {
-                    scope.launch {
-                        pagerState.animateScrollToPage(0)
-                    }
-                },
-                text = { Text(stringResource(R.string.setting_provider_page_basic_settings)) }
-            )
-            Tab(
-                selected = pagerState.currentPage == 1,
-                onClick = {
-                    scope.launch {
-                        pagerState.animateScrollToPage(1)
-                    }
-                },
-                text = { Text(stringResource(R.string.setting_provider_page_advanced_settings)) }
-            )
-            Tab(
-                selected = pagerState.currentPage == 2,
-                onClick = {
-                    scope.launch {
-                        pagerState.animateScrollToPage(2)
-                    }
-                },
-                text = { Text(stringResource(R.string.setting_page_built_in_tools)) }
-            )
-        }
+            onTabSelected = { page ->
+                scope.launch { pagerState.animateScrollToPage(page) }
+            }
+        )
 
         HorizontalPager(
             state = pagerState,

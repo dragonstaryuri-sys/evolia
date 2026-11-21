@@ -47,6 +47,8 @@ import me.rerere.rikkahub.ui.components.ui.HapticSwitch
 import me.rerere.rikkahub.ui.components.ui.ToastType
 import me.rerere.rikkahub.ui.components.ui.UIAvatar
 import me.rerere.rikkahub.ui.components.ui.icons.HeartIcon
+import me.rerere.rikkahub.ui.components.ui.FloatingCapsuleTabBar
+import me.rerere.rikkahub.ui.components.ui.CapsuleTab
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.ui.context.LocalToaster
@@ -323,88 +325,30 @@ fun DiaryListPage(
                 }
             }
 
-            // 与 Provider 详情页一致的浮动小圆 tab bar（叠在内容最上层）
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 16.dp)
+            // 底部浮动胶囊 tab（与 Provider 详情页共用 FloatingCapsuleTabBar）
+            FloatingCapsuleTabBar(
+                modifier = Modifier.align(Alignment.BottomCenter)
             ) {
-                Surface(
-                    modifier = Modifier.align(Alignment.Center),
-                    shape = AppShapes.CardLarge,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    tonalElevation = 6.dp,
-                    shadowElevation = 8.dp
-                ) {
-                    Row(
-                        modifier = Modifier.padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        // 日历视图 tab
-                        DiaryViewTab(
-                            icon = Icons.Rounded.CalendarMonth,
-                            contentDescription = stringResource(R.string.diary_view_calendar),
-                            selected = viewMode == DiaryViewMode.CALENDAR,
-                            onClick = {
-                                vm.viewMode.value = DiaryViewMode.CALENDAR
-                            }
-                        )
-
-                        // 列表视图 tab
-                        DiaryViewTab(
-                            icon = Icons.AutoMirrored.Rounded.List,
-                            contentDescription = stringResource(R.string.diary_view_list),
-                            selected = viewMode == DiaryViewMode.LIST,
-                            onClick = {
-                                vm.viewMode.value = DiaryViewMode.LIST
-                            }
-                        )
-
-                        // 收藏视图 tab
-                        DiaryViewTab(
-                            icon = HeartIcon,
-                            contentDescription = stringResource(R.string.diary_view_favorite),
-                            selected = viewMode == DiaryViewMode.FAVORITES,
-                            onClick = {
-                                vm.viewMode.value = DiaryViewMode.FAVORITES
-                            }
-                        )
-                    }
-                }
+                CapsuleTab(
+                    selected = viewMode == DiaryViewMode.CALENDAR,
+                    onClick = { vm.viewMode.value = DiaryViewMode.CALENDAR },
+                    icon = Icons.Rounded.CalendarMonth,
+                    contentDescription = stringResource(R.string.diary_view_calendar)
+                )
+                CapsuleTab(
+                    selected = viewMode == DiaryViewMode.LIST,
+                    onClick = { vm.viewMode.value = DiaryViewMode.LIST },
+                    icon = Icons.AutoMirrored.Rounded.List,
+                    contentDescription = stringResource(R.string.diary_view_list)
+                )
+                CapsuleTab(
+                    selected = viewMode == DiaryViewMode.FAVORITES,
+                    onClick = { vm.viewMode.value = DiaryViewMode.FAVORITES },
+                    icon = HeartIcon,
+                    contentDescription = stringResource(R.string.diary_view_favorite)
+                )
             }
         }
-    }
-}
-
-/**
- * 底部浮动 tab 的单个图标按钮：选中态为 primaryContainer 圆底，未选中可点击切换。
- */
-@Composable
-private fun DiaryViewTab(
-    icon: ImageVector,
-    contentDescription: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .clip(CircleShape)
-            .then(
-                if (selected) Modifier.background(MaterialTheme.colorScheme.primaryContainer)
-                else Modifier.clickable(onClick = onClick)
-            )
-            .padding(12.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-            else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(24.dp)
-        )
     }
 }
 

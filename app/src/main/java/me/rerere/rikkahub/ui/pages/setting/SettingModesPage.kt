@@ -101,6 +101,8 @@ import me.rerere.rikkahub.ui.components.ui.ToastAction
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.theme.AppShapes
+import me.rerere.rikkahub.ui.components.ui.FloatingCapsuleTabBar
+import me.rerere.rikkahub.ui.components.ui.CapsuleTab
 import me.rerere.rikkahub.common.ui.components.AppFab
 import me.rerere.rikkahub.common.ui.components.FabVariant
 import me.rerere.rikkahub.common.ui.components.EmptyPlaceholder
@@ -204,88 +206,35 @@ fun SettingModesPage(
             )
         },
         bottomBar = {
-            // Centered floating tab bar only - FABs are in content area
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 16.dp)
-            ) {
-                // Centered floating tab bar
-                Surface(
-                    modifier = Modifier.align(Alignment.Center),
-                    shape = AppShapes.CardLarge,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    tonalElevation = 6.dp,
-                    shadowElevation = 8.dp
-                ) {
-                    Row(
-                        modifier = Modifier.padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+            FloatingCapsuleTabBar(
+                fab = {
+                    // Add FAB - locked in position, action changes by page
+                    AppFab(
+                        onClick = {
+                            if (pagerState.currentPage == 0) {
+                                showAddDialog = true
+                            } else {
+                                showAddLorebookDialog = true
+                            }
+                        },
+                        modifier = Modifier.align(Alignment.CenterEnd),
                     ) {
-                        // Modes tab
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .then(
-                                    if (pagerState.currentPage == 0)
-                                        Modifier.background(MaterialTheme.colorScheme.primaryContainer)
-                                    else Modifier.clickable {
-                                        scope.launch { pagerState.animateScrollToPage(0) }
-                                    }
-                                )
-                                .padding(12.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AutoFixHigh,
-                                contentDescription = null,
-                                tint = if (pagerState.currentPage == 0)
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-
-                        // Lorebooks tab
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .then(
-                                    if (pagerState.currentPage == 1)
-                                        Modifier.background(MaterialTheme.colorScheme.primaryContainer)
-                                    else Modifier.clickable {
-                                        scope.launch { pagerState.animateScrollToPage(1) }
-                                    }
-                                )
-                                .padding(12.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Book,
-                                contentDescription = null,
-                                tint = if (pagerState.currentPage == 1)
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
+                        Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.add))
                     }
                 }
-
-                // Add FAB - locked in position, action changes by page
-                AppFab(
-                    onClick = {
-                        if (pagerState.currentPage == 0) {
-                            showAddDialog = true
-                        } else {
-                            showAddLorebookDialog = true
-                        }
-                    },
-                    modifier = Modifier.align(Alignment.CenterEnd),
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.add))
-                }
+            ) {
+                CapsuleTab(
+                    selected = pagerState.currentPage == 0,
+                    onClick = { scope.launch { pagerState.animateScrollToPage(0) } },
+                    icon = Icons.Rounded.AutoFixHigh,
+                    contentDescription = null
+                )
+                CapsuleTab(
+                    selected = pagerState.currentPage == 1,
+                    onClick = { scope.launch { pagerState.animateScrollToPage(1) } },
+                    icon = Icons.Rounded.Book,
+                    contentDescription = null
+                )
             }
         },
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)

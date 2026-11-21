@@ -103,6 +103,8 @@ import me.rerere.rikkahub.data.sandboxfile.SandboxFileRules
 import me.rerere.rikkahub.data.sandboxfile.SandboxFileSource
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.nav.OneUITopAppBar
+import me.rerere.rikkahub.ui.components.ui.SettingsTabRow
+import me.rerere.rikkahub.ui.components.ui.SettingsTabItem
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.theme.AppShapes
 import org.koin.androidx.compose.koinViewModel
@@ -231,22 +233,14 @@ fun SettingSandboxFilePage(vm: SandboxFileVM = koinViewModel()) {
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            TabRow(selectedTabIndex = tabIndex) {
-                Tab(
-                    selected = tabIndex == 0,
-                    onClick = { tabIndex = 0 },
-                    text = {
-                        Text(stringResource(R.string.sandbox_file_tab_images, imageFiles.size))
-                    }
-                )
-                Tab(
-                    selected = tabIndex == 1,
-                    onClick = { tabIndex = 1 },
-                    text = {
-                        Text(stringResource(R.string.sandbox_file_tab_others, otherFiles.size))
-                    }
-                )
-            }
+            SettingsTabRow(
+                tabs = listOf(
+                    SettingsTabItem(stringResource(R.string.sandbox_file_tab_images, imageFiles.size)),
+                    SettingsTabItem(stringResource(R.string.sandbox_file_tab_others, otherFiles.size)),
+                ),
+                selectedTabIndex = tabIndex,
+                onTabSelected = { tabIndex = it }
+            )
 
             when {
                 state.loading -> {

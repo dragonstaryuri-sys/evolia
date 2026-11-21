@@ -3,6 +3,8 @@ package me.rerere.rikkahub.ui.pages.setting
 import androidx.compose.ui.graphics.RectangleShape
 import me.rerere.rikkahub.common.ui.components.EmptyPlaceholder
 import me.rerere.rikkahub.ui.components.ui.groupedShape
+import me.rerere.rikkahub.ui.components.ui.SettingsTabRow
+import me.rerere.rikkahub.ui.components.ui.SettingsTabItem
 import me.rerere.rikkahub.ui.components.ui.PresetPickerSheet
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
 import me.rerere.rikkahub.ui.pages.setting.components.SettingsGroup
@@ -174,18 +176,14 @@ fun SettingTTSPage(vm: SettingVM = koinViewModel()) {
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            androidx.compose.material3.PrimaryTabRow(selectedTabIndex = selectedTab) {
-                androidx.compose.material3.Tab(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    text = { Text(stringResource(R.string.setting_voice_tab_tts)) }
-                )
-                androidx.compose.material3.Tab(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    text = { Text(stringResource(R.string.setting_voice_tab_asr)) }
-                )
-            }
+            SettingsTabRow(
+                tabs = listOf(
+                    SettingsTabItem(stringResource(R.string.setting_voice_tab_tts)),
+                    SettingsTabItem(stringResource(R.string.setting_voice_tab_asr)),
+                ),
+                selectedTabIndex = selectedTab,
+                onTabSelected = { selectedTab = it }
+            )
             if (selectedTab == 0) {
 
         var draggingIndex by remember { mutableIntStateOf(-1) }

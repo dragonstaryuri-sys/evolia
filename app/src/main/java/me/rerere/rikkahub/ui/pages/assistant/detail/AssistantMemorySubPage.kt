@@ -116,6 +116,8 @@ import me.rerere.rikkahub.ui.components.ui.ItemPosition
 import me.rerere.rikkahub.ui.components.ui.Tag
 import me.rerere.rikkahub.ui.components.ui.TagType
 import me.rerere.rikkahub.ui.components.ui.groupedShape
+import me.rerere.rikkahub.ui.components.ui.SettingsTabRow
+import me.rerere.rikkahub.ui.components.ui.SettingsTabItem
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.hooks.EditStateContent
 import me.rerere.rikkahub.ui.hooks.useEditState
@@ -1545,24 +1547,21 @@ private fun ManageMemoriesSection(
             enter = fadeIn() + expandVertically(),
             exit = fadeOut() + shrinkVertically()
         ) {
-            TabRow(
+            SettingsTabRow(
+                tabs = listOf(
+                    SettingsTabItem(
+                        title = "${stringResource(R.string.stat_core)} (${coreMemories.size})",
+                        icon = Icons.Rounded.AutoAwesome
+                    ),
+                    SettingsTabItem(
+                        title = "${stringResource(R.string.stat_episodic)} (${episodicMemories.size})",
+                        icon = Icons.Rounded.History
+                    ),
+                ),
                 selectedTabIndex = selectedTab,
-                containerColor = Color.Transparent,
+                onTabSelected = { selectedTab = it },
                 modifier = Modifier.clip(AppShapes.ListItemSmall)
-            ) {
-                Tab(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    text = { Text("${stringResource(R.string.stat_core)} (${coreMemories.size})") },
-                    icon = { Icon(Icons.Rounded.AutoAwesome, null, modifier = Modifier.size(18.dp)) }
-                )
-                Tab(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    text = { Text("${stringResource(R.string.stat_episodic)} (${episodicMemories.size})") },
-                    icon = { Icon(Icons.Rounded.History, null, modifier = Modifier.size(18.dp)) }
-                )
-            }
+            )
         }
 
         // --- 搜索框（保持不变）---
