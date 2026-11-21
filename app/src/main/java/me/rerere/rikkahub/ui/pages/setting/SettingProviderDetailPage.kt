@@ -132,6 +132,7 @@ import me.rerere.ai.ui.UIMessage
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.ui.components.ai.ModelAbilityTag
 import me.rerere.rikkahub.ui.components.ai.ModelModalityTag
+import me.rerere.rikkahub.ui.components.ai.ModelPickerSheet
 import me.rerere.rikkahub.ui.components.ai.ModelSelector
 import me.rerere.rikkahub.ui.components.ai.ModelTypeTag
 import me.rerere.rikkahub.ui.components.ai.ProviderBalanceText
@@ -1770,6 +1771,15 @@ private fun AddModelButton(
     }
 }
 
+/** 补齐模型注册表元数据（模态/能力/类型/生图方式），模型选择与添加共用。 */
+private fun Model.withRegistryMeta(): Model = copy(
+    inputModalities = ModelRegistry.MODEL_INPUT_MODALITIES.getData(modelId),
+    outputModalities = ModelRegistry.MODEL_OUTPUT_MODALITIES.getData(modelId),
+    abilities = ModelRegistry.MODEL_ABILITIES.getData(modelId),
+    type = ModelRegistry.MODEL_TYPE.getData(modelId),
+    imageGenerationMethod = ModelRegistry.MODEL_IMAGE_GEN_METHOD.getData(modelId),
+)
+
 @Composable
 private fun ModelPickerFab(
     models: List<Model>,
@@ -1797,193 +1807,18 @@ private fun ModelPickerFab(
     }
 
     if (showPicker) {
-        ModalBottomSheet(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shape = AppShapes.BottomSheet,
+        ModelPickerSheet(
+            models = models,
+            selectedModels = selectedModels,
+            parentProvider = parentProvider,
             onDismissRequest = { showPicker = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ) {
-            var filterText by remember { mutableStateOf("") }
-            val filterKeywords = filterText.split(" ").filter { it.isNotBlank() }
-            val filteredModels = models.fastFilter {
-                if (filterKeywords.isEmpty()) {
-                    true
-                } else {
-                    filterKeywords.all { keyword ->
-                        it.modelId.contains(keyword, ignoreCase = true) ||
-                            it.displayName.contains(keyword, ignoreCase = true)
-                    }
-                }
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(500.dp)
-                    .padding(8.dp)
-                    .imePadding(),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                // Select All / Deselect All - show only one based on selection state
-                val allFilteredSelected = filteredModels.isNotEmpty() && filteredModels.all { model ->
-                    selectedModels.any { it.modelId == model.modelId }
-                }
-
-                if (allFilteredSelected) {
-                    // All filtered models are selected, show Deselect All
-                    TextButton(onClick = {
-                        val modelsToRemove = filteredModels.mapNotNull { model ->
-                            selectedModels.firstOrNull { it.modelId == model.modelId }
-                        }
-                        if (modelsToRemove.isNotEmpty()) {
-                            onRemoveModels(modelsToRemove)
-                        }
-                    }) {
-                        Text(stringResource(R.string.deselect_all))
-                    }
-                } else {
-                    // Not all selected, show Select All
-                    TextButton(onClick = {
-                        val modelsToAdd = filteredModels.filter { model ->
-                            !selectedModels.any { it.modelId == model.modelId }
-                        }.map { model ->
-                            val inputModalities = ModelRegistry.MODEL_INPUT_MODALITIES.getData(model.modelId)
-                            val outputModalities = ModelRegistry.MODEL_OUTPUT_MODALITIES.getData(model.modelId)
-                            val abilities = ModelRegistry.MODEL_ABILITIES.getData(model.modelId)
-                            val modelType = ModelRegistry.MODEL_TYPE.getData(model.modelId)
-                            val imageGenMethod = ModelRegistry.MODEL_IMAGE_GEN_METHOD.getData(model.modelId)
-                            model.copy(
-                                inputModalities = inputModalities,
-                                outputModalities = outputModalities,
-                                abilities = abilities,
-                                type = modelType,
-                                imageGenerationMethod = imageGenMethod
-                            )
-                        }
-                        if (modelsToAdd.isNotEmpty()) {
-                            onAddModels(modelsToAdd)
-                        }
-                    }) {
-                        Text(stringResource(R.string.select_all))
-                    }
-                }
-
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    if (filteredModels.isEmpty()) {
-                        item {
-                            val hasApiKey = when (parentProvider) {
-                                is ProviderSetting.OpenAI -> parentProvider.apiKey.isNotBlank()
-                                is ProviderSetting.Google -> parentProvider.apiKey.isNotBlank()
-                                is ProviderSetting.Claude -> parentProvider.apiKey.isNotBlank()
-                            }
-
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 48.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                Text(
-                                    text = stringResource(
-                                        if (hasApiKey) R.string.setting_provider_page_no_models_with_api_key
-                                        else R.string.setting_provider_page_no_models_no_api_key
-                                    ),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(horizontal = 16.dp)
-                                )
-                            }
-                        }
-                    }
-                    items(filteredModels) { model ->
-                        val isSelected = selectedModels.any { modelId -> modelId.modelId == model.modelId }
-                        Card(
-                            shape = me.rerere.rikkahub.ui.theme.AppShapes.CardLarge,
-                            colors = androidx.compose.material3.CardDefaults.cardColors(
-                                containerColor = groupContainerColor()
-                            )
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(8.dp),
-                            ) {
-                                ModelIcon(
-                                    model = model,
-                                    provider = parentProvider,
-                                    modifier = Modifier.size(32.dp)
-                                )
-                                Column(
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Text(
-                                        text = model.modelId,
-                                        style = MaterialTheme.typography.titleSmall,
-                                    )
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                    ) {
-                                        val modelMeta = remember(model) {
-                                            model.copy(
-                                                inputModalities = ModelRegistry.MODEL_INPUT_MODALITIES.getData(model.modelId),
-                                                outputModalities = ModelRegistry.MODEL_OUTPUT_MODALITIES.getData(model.modelId),
-                                                abilities = ModelRegistry.MODEL_ABILITIES.getData(model.modelId),
-                                                type = ModelRegistry.MODEL_TYPE.getData(model.modelId),
-                                                imageGenerationMethod = ModelRegistry.MODEL_IMAGE_GEN_METHOD.getData(model.modelId)
-                                            )
-                                        }
-                                        ModelModalityTag(model = modelMeta)
-                                    }
-                                }
-                                IconButton(
-                                    onClick = {
-                                        if (isSelected) {
-                                            onRemoveModel(model)
-                                        } else {
-                                            val inputModalities = ModelRegistry.MODEL_INPUT_MODALITIES.getData(model.modelId)
-                                            val outputModalities = ModelRegistry.MODEL_OUTPUT_MODALITIES.getData(model.modelId)
-                                            val abilities = ModelRegistry.MODEL_ABILITIES.getData(model.modelId)
-                                            val modelType = ModelRegistry.MODEL_TYPE.getData(model.modelId)
-                                            val imageGenMethod = ModelRegistry.MODEL_IMAGE_GEN_METHOD.getData(model.modelId)
-                                            onAddModel(
-                                                model.copy(
-                                                    inputModalities = inputModalities,
-                                                    outputModalities = outputModalities,
-                                                    abilities = abilities,
-                                                    type = modelType,
-                                                    imageGenerationMethod = imageGenMethod
-                                                )
-                                            )
-                                        }
-                                    }
-                                ) {
-                                    if (isSelected) {
-                                        Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary)
-                                    } else {
-                                        Icon(Icons.Rounded.Add, null)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                OutlinedTextField(
-                    value = filterText,
-                    onValueChange = { filterText = it },
-                    label = { Text(stringResource(R.string.setting_provider_page_filter_placeholder)) },
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text(stringResource(R.string.setting_provider_page_filter_example)) },
-                )
-            }
-        }
+            onModelSelected = { model -> onAddModel(model.withRegistryMeta()) },
+            onModelRemoved = onRemoveModel,
+            onModelsSelected = onAddModels,
+            onModelsDeselected = onRemoveModels,
+            enrich = { it.withRegistryMeta() },
+            selectedIcon = Icons.Rounded.Check
+        )
     }
 }
 
@@ -2093,202 +1928,21 @@ private fun ModelPicker(
 ) {
     var showModal by remember { mutableStateOf(false) }
     if (showModal) {
-        ModalBottomSheet(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shape = AppShapes.BottomSheet,
+        ModelPickerSheet(
+            models = models,
+            selectedModels = selectedModels,
+            parentProvider = parentProvider,
             onDismissRequest = { showModal = false },
-            sheetState = rememberModalBottomSheetState(
-                skipPartiallyExpanded = true
-            )
-        ) {
-            var filterText by remember { mutableStateOf("") }
-            val filterKeywords = filterText.split(" ").filter { it.isNotBlank() }
-            val filteredModels = models.fastFilter {
-                if (filterKeywords.isEmpty()) {
-                    true
-                } else {
-                    filterKeywords.all { keyword ->
-                        it.modelId.contains(keyword, ignoreCase = true) ||
-                            it.displayName.contains(keyword, ignoreCase = true)
-                    }
-                }
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(500.dp)
-                    .padding(8.dp)
-                    .imePadding(),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                // Select All / Deselect All - show only one based on selection state
-                val allFilteredSelected = filteredModels.isNotEmpty() && filteredModels.all { model ->
-                    selectedModels.any { it.modelId == model.modelId }
-                }
-
-                if (allFilteredSelected) {
-                    // All filtered models are selected, show Deselect All
-                    TextButton(onClick = {
-                        val modelsToRemove = filteredModels.mapNotNull { model ->
-                            selectedModels.firstOrNull { it.modelId == model.modelId }
-                        }
-                        if (modelsToRemove.isNotEmpty()) {
-                            onModelsDeselected(modelsToRemove)
-                        }
-                    }) {
-                        Text(stringResource(R.string.deselect_all))
-                    }
-                } else {
-                    // Not all selected, show Select All
-                    TextButton(onClick = {
-                        val modelsToAdd = filteredModels.filter { model ->
-                            !selectedModels.any { it.modelId == model.modelId }
-                        }.map { model ->
-                            val inputModalities = ModelRegistry.MODEL_INPUT_MODALITIES.getData(model.modelId)
-                            val outputModalities = ModelRegistry.MODEL_OUTPUT_MODALITIES.getData(model.modelId)
-                            val abilities = ModelRegistry.MODEL_ABILITIES.getData(model.modelId)
-                            val modelType = ModelRegistry.MODEL_TYPE.getData(model.modelId)
-                            val imageGenMethod = ModelRegistry.MODEL_IMAGE_GEN_METHOD.getData(model.modelId)
-                            model.copy(
-                                inputModalities = inputModalities,
-                                outputModalities = outputModalities,
-                                abilities = abilities,
-                                type = modelType,
-                                imageGenerationMethod = imageGenMethod
-                            )
-                        }
-                        if (modelsToAdd.isNotEmpty()) {
-                            onModelsSelected(modelsToAdd)
-                        }
-                    }) {
-                        Text(stringResource(R.string.select_all))
-                    }
-                }
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .clipToBounds(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(8.dp),
-                ) {
-                    // Empty state for API model list
-                    if (models.isEmpty()) {
-                        item {
-                            // Check if provider has an API key
-                            val hasApiKey = when (parentProvider) {
-                                is ProviderSetting.OpenAI -> parentProvider.apiKey.isNotBlank()
-                                is ProviderSetting.Google -> parentProvider.apiKey.isNotBlank()
-                                is ProviderSetting.Claude -> parentProvider.apiKey.isNotBlank()
-                            }
-
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 48.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                Text(
-                                    text = stringResource(
-                                        if (hasApiKey) R.string.setting_provider_page_no_models_with_api_key
-                                        else R.string.setting_provider_page_no_models_no_api_key
-                                    ),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(horizontal = 16.dp)
-                                )
-                            }
-                        }
-                    }
-                    items(filteredModels) {
-                        Card(
-                            shape = me.rerere.rikkahub.ui.theme.AppShapes.CardLarge,
-                            colors = androidx.compose.material3.CardDefaults.cardColors(
-                                containerColor = groupContainerColor()
-                            )
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(
-                                    8.dp
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(8.dp),
-                            ) {
-                                ModelIcon(
-                                    model = it,
-                                    provider = parentProvider,
-                                    modifier = Modifier.size(32.dp)
-                                )
-                                Column(
-                                    verticalArrangement = Arrangement.spacedBy(
-                                        4.dp
-                                    ),
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Text(
-                                        text = it.modelId,
-                                        style = MaterialTheme.typography.titleSmall,
-                                    )
-
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                    ) {
-                                        val modelMeta = remember(it) {
-                                            it.copy(
-                                                inputModalities = ModelRegistry.MODEL_INPUT_MODALITIES.getData(it.modelId),
-                                                outputModalities = ModelRegistry.MODEL_OUTPUT_MODALITIES.getData(it.modelId),
-                                                abilities = ModelRegistry.MODEL_ABILITIES.getData(it.modelId),
-                                                type = ModelRegistry.MODEL_TYPE.getData(it.modelId),
-                                                imageGenerationMethod = ModelRegistry.MODEL_IMAGE_GEN_METHOD.getData(it.modelId)
-                                            )
-                                        }
-                                        ModelModalityTag(
-                                            model = modelMeta,
-                                        )
-                                        ModelAbilityTag(
-                                            model = modelMeta,
-                                        )
-                                    }
-                                }
-                                IconButton(
-                                    onClick = {
-                                        if (selectedModels.any { model -> model.modelId == it.modelId }) {
-                                            // 从selectedModels中计算出要删除的model，因为删除需要id匹配，而不是ModelId
-                                            onModelDeselected(selectedModels.firstOrNull { model -> model.modelId == it.modelId }
-                                                ?: it)
-                                        } else {
-                                            onModelSelected(it)
-                                        }
-                                    }
-                                ) {
-                                    if (selectedModels.any { model -> model.modelId == it.modelId }) {
-                                        Icon(Icons.Rounded.Close, null)
-                                    } else {
-                                        Icon(Icons.Rounded.Add, null)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                OutlinedTextField(
-                    value = filterText,
-                    onValueChange = {
-                        filterText = it
-                    },
-                    label = { Text(stringResource(R.string.setting_provider_page_filter_placeholder)) },
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = {
-                        Text(stringResource(R.string.setting_provider_page_filter_example))
-                    },
-                )
-            }
-        }
+            onModelSelected = onModelSelected,
+            onModelRemoved = { model ->
+                // 删除需要 id 匹配，优先传已选实例
+                onModelDeselected(selectedModels.firstOrNull { it.modelId == model.modelId } ?: model)
+            },
+            onModelsSelected = onModelsSelected,
+            onModelsDeselected = onModelsDeselected,
+            enrich = { it.withRegistryMeta() },
+            extraMetadata = { ModelAbilityTag(model = it) }
+        )
     }
     BadgedBox(
         badge = {
