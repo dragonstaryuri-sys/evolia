@@ -600,29 +600,6 @@ private fun SinglePill(
 }
 
 /**
- * Reasoning pill - expanded with timer.
- */
-@Composable
-private fun ReasoningPill(
-    startTimeMs: Long,
-    onClick: () -> Unit,
-    position: PillPosition,
-    connectsToBubbleBelow: Boolean,
-    isLive: Boolean = false
-) {
-    var elapsedMs by remember { mutableLongStateOf(0L) }
-
-    if (isLive) {
-        LaunchedEffect(startTimeMs) {
-            while (isActive) {
-                elapsedMs = System.currentTimeMillis() - startTimeMs
-                delay(50)
-            }
-        }
-    }
-}
-
-/**
  * Expanded activity pill for completed single activity.
  * Shows text like "Reasoned for 3.2s" or "Searched the Web".
  */
@@ -726,22 +703,6 @@ private fun formatDuration(ms: Long): String {
     } else {
         String.format("%.0fs", seconds)
     }
-}
-
-// Keep old ActivityPill for compatibility
-@Composable
-fun ActivityPill(
-    state: ActivityState,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    cornerRadii: GroupedCornerRadii = GroupedCornerRadii.Default,
-) {
-    ActivityPillRow(
-        state = state,
-        onClick = { onClick() },
-        modifier = modifier,
-        connectsToBubbleBelow = true
-    )
 }
 
 /**

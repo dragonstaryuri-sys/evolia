@@ -255,7 +255,6 @@ private fun WebDavPage(
                         modifier = Modifier.fillMaxWidth(),
                         value = webDavConfig.url,
                         onValueChange = { updateWebDavConfig(webDavConfig.copy(url = it.trim())) },
-                        // Placeholder = { Text("https://example.com/dav") },
                         singleLine = true
                     )
                 }

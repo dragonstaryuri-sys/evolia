@@ -113,6 +113,11 @@ Evolia is an AI companion focused on "Personal Growth" and "Soul Resonance". It 
 -   **形状 token 映射**：10dp 一律用 `AppShapes.ListItemSmall`；6dp 归并 `AppShapes.Indicator`(8dp)；40/44/50dp 大胶囊归并 `ButtonPill`；分组容器 24dp 用 `AppShapes.CardMedium`。设置分组容器背景色统一走 `groupContainerColor()`（app theme 内），禁止复制 `if (LocalDarkMode) … else …` 三元公式。
 -   **沉浸式深色画布豁免清单**：以下场景允许使用 `Color.Black` / `Color.White`（固定深色画布上的前景/遮罩，不做深浅切换）：CallScreen 通话页背景与前景、相机/裁剪遮罩、图片预览器、渐变 scrim、`Color.Black.copy` 遮罩浮层；CallScreen 的红/绿/黄信号色使用文件内命名常量（如 `CallRejectColor`），禁止新增内联 `Color(0xFF…)`。
 -   **Chip 与 Tag 边界**：语义状态标签（成功/错误/警告/信息）用 `Tag(type = …)`；可输入/可筛选的交互 chip 用 M3 `InputChip` / `FilterChip`。
+-   **开关组件统一（2026-11-21，Phase 0 定案）**：所有开关一律用 `HapticSwitch`（app `ui/components/ui/`），禁止裸 M3 `Switch`。组件带 `optimistic: Boolean = true` 参数：**本地/编辑态场景默认乐观**（滑块即时翻转）；**异步持久化（DataStore/Room 写入）场景必须传 `optimistic = false` 严格受控**，并由调用方在写入失败时给出错误提示（UI 状态不得与真实数据状态分叉）。迁移时注意：调用点若已有手动 haptics 须移除，避免双触觉。
+-   **应用内提示统一 AppToaster（2026-11-21，Phase 0 定案）**：页面内禁止 `android.widget.Toast` 与自建 `SnackbarHostState`，一律 `LocalToaster`（Host 已在 RouteActivity 全局挂载）。**豁免三类**（保留系统 Toast）：①Compose Dialog/BottomSheet 打开期间需要可见的提示（AppToaster 会被弹窗窗口遮挡，如 SettingSandboxFilePage 预览）②跨应用跳转前的临别提示（如 SettingPage 支付宝跳转）③非 Compose 上下文（Service/工具层）。**时长分档**：SHORT=2500ms（轻量确认）/ MEDIUM=4000ms（一般结果）/ LONG=6000ms（错误与需行动提示，组件默认），禁止无语义的统一时长。
+-   **页面顶栏统一 OneUITopAppBar（2026-11-21，Phase 0 定案）**：新页面禁止裸 M3 `TopAppBar`，一律 `OneUITopAppBar + BackButton`。组件不支持的能力（Composable 标题、透明背景、搜索框内嵌）需先扩展组件 API 或登记豁免（现有豁免：TemporaryChatPage 定制布局、AssistantDetailPage/HomePage 大标题、WidgetConfigActivity 独立 Activity、Radio 两页搜索态分支）。
+-   **容器色双 token 语义分界（2026-11-21，Phase 0 定案）**：`groupContainerColor()`（暗 Low/亮 High）= 页面级分组容器/分组列表卡（K1）；`sheetNestedItemColor()`（暗 Lowest/亮 High）= **仅** ModalBottomSheet/Dialog 内部的列表项、操作卡、预设项（K5）。浮层容器一律 `surfaceContainerHigh`；「容器 High + 嵌套 Lowest 下沉」是既定层级设计，禁止把嵌套项改成 groupContainerColor（会抹掉深色层级）。
+-   **卡片语义分类（2026-11-21，Phase 0 定案）**：K1 分组列表卡（组位形状+groupContainerColor）/ K2 内容流卡（CardLarge+surfaceContainerLow，含通话记录列表）/ K3 强调信息卡（容器 High，形状随内容，如播放器卡）/ K4 内嵌提示卡（CardSmall 系，如 ConversationList 空态提示）/ K5 弹层嵌套项卡（sheetNestedItemColor）。同类内必须一致，跨类差异是设计意图不是不一致。
 
 ## 6. Memory & Context Management (L0-L3 Hierarchy)
 
