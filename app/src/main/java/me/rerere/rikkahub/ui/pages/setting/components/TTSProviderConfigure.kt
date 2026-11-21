@@ -80,6 +80,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.ui.components.ui.FormItem
+import me.rerere.rikkahub.ui.components.ui.FullScreenPickerDialog
 import me.rerere.rikkahub.ui.components.ui.PasswordTextField
 import me.rerere.rikkahub.ui.theme.AppShapes
 import me.rerere.rikkahub.ui.components.ui.OutlinedNumberInput
@@ -1966,64 +1967,43 @@ private fun MiniMaxVoicePicker(
     onSelect: (TTSVoice) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var searchQuery by remember { mutableStateOf("") }
     var filterGender by remember { mutableIntStateOf(0) } // 0: All, 1: Male, 2: Female, 3: Custom
 
-    val filteredVoices by remember(voices, searchQuery, filterGender) {
-        derivedStateOf {
-            voices.filter { voice ->
-                val matchesSearch = if (searchQuery.isBlank()) true
-                else voice.name.contains(searchQuery, ignoreCase = true) || voice.id.contains(searchQuery, ignoreCase = true)
-
-                val voiceGender = voice.gender?.lowercase() ?: ""
-                val matchesGender = when (filterGender) {
-                    1 -> voiceGender == "male"
-                    2 -> voiceGender == "female"
-                    3 -> voiceGender != "male" && voiceGender != "female"
-                    else -> true
-                }
-                matchesSearch && matchesGender
+    FullScreenPickerDialog(
+        title = stringResource(R.string.setting_tts_page_minimax_voice_picker_title),
+        searchPlaceholder = stringResource(R.string.setting_tts_page_azure_voice_picker_search_placeholder),
+        options = voices,
+        onSelect = onSelect,
+        onDismiss = onDismiss,
+        matchesQuery = { voice, query ->
+            voice.name.contains(query, ignoreCase = true) || voice.id.contains(query, ignoreCase = true)
+        },
+        extraFilter = { voice ->
+            val voiceGender = voice.gender?.lowercase() ?: ""
+            when (filterGender) {
+                1 -> voiceGender == "male"
+                2 -> voiceGender == "female"
+                3 -> voiceGender != "male" && voiceGender != "female"
+                else -> true
+            }
+        },
+        isSelected = { it.id == currentVoiceId },
+        itemHeadline = { it.name },
+        itemSupporting = { voice ->
+            Text(
+                text = "${when (voice.gender?.lowercase()) { "male" -> "男声"; "female" -> "女声"; else -> "自定义" }} | ${voice.id} | ${voice.description ?: ""}",
+                style = MaterialTheme.typography.labelSmall
+            )
+        },
+        filterContent = {
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                SegmentedButton(selected = filterGender == 0, onClick = { filterGender = 0 }, shape = SegmentedButtonDefaults.itemShape(index = 0, count = 4)) { Text(stringResource(R.string.setting_tts_page_azure_filter_gender_all), style = MaterialTheme.typography.labelSmall) }
+                SegmentedButton(selected = filterGender == 1, onClick = { filterGender = 1 }, shape = SegmentedButtonDefaults.itemShape(index = 1, count = 4)) { Text(stringResource(R.string.setting_tts_page_azure_filter_male), style = MaterialTheme.typography.labelSmall) }
+                SegmentedButton(selected = filterGender == 2, onClick = { filterGender = 2 }, shape = SegmentedButtonDefaults.itemShape(index = 2, count = 4)) { Text(stringResource(R.string.setting_tts_page_azure_filter_female), style = MaterialTheme.typography.labelSmall) }
+                SegmentedButton(selected = filterGender == 3, onClick = { filterGender = 3 }, shape = SegmentedButtonDefaults.itemShape(index = 3, count = 4)) { Text("自定义", style = MaterialTheme.typography.labelSmall) }
             }
         }
-    }
-
-    BasicAlertDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(modifier = Modifier.fillMaxWidth(0.9f).fillMaxHeight(0.85f), shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surface, tonalElevation = 6.dp) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text(text = stringResource(R.string.setting_tts_page_minimax_voice_picker_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 16.dp, start = 8.dp))
-                OutlinedTextField(value = searchQuery, onValueChange = { searchQuery = it }, modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp), placeholder = { Text(stringResource(R.string.setting_tts_page_azure_voice_picker_search_placeholder)) }, leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) }, singleLine = true, shape = MaterialTheme.shapes.medium)
-                Spacer(Modifier.height(12.dp))
-
-                // 维度矩阵
-                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        SegmentedButton(selected = filterGender == 0, onClick = { filterGender = 0 }, shape = SegmentedButtonDefaults.itemShape(index = 0, count = 4)) { Text(stringResource(R.string.setting_tts_page_azure_filter_gender_all), style = MaterialTheme.typography.labelSmall) }
-                        SegmentedButton(selected = filterGender == 1, onClick = { filterGender = 1 }, shape = SegmentedButtonDefaults.itemShape(index = 1, count = 4)) { Text(stringResource(R.string.setting_tts_page_azure_filter_male), style = MaterialTheme.typography.labelSmall) }
-                        SegmentedButton(selected = filterGender == 2, onClick = { filterGender = 2 }, shape = SegmentedButtonDefaults.itemShape(index = 2, count = 4)) { Text(stringResource(R.string.setting_tts_page_azure_filter_female), style = MaterialTheme.typography.labelSmall) }
-                        SegmentedButton(selected = filterGender == 3, onClick = { filterGender = 3 }, shape = SegmentedButtonDefaults.itemShape(index = 3, count = 4)) { Text("自定义", style = MaterialTheme.typography.labelSmall) }
-                    }
-                }
-
-                Spacer(Modifier.height(16.dp))
-                LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    items(filteredVoices) { voice ->
-                        val isSelected = voice.id == currentVoiceId
-                        ListItem(
-                            modifier = Modifier.clickable { onSelect(voice) },
-                            headlineContent = { Text(voice.name, color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) },
-                            supportingContent = { Text("${when (voice.gender?.lowercase()) { "male" -> "男声"; "female" -> "女声"; else -> "自定义" }} | ${voice.id} | ${voice.description ?: ""}", style = MaterialTheme.typography.labelSmall) },
-                            trailingContent = if (isSelected) { { Icon(Icons.Rounded.Visibility, tint = MaterialTheme.colorScheme.primary, contentDescription = null) } } else null,
-                            colors = ListItemDefaults.colors(containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f) else MaterialTheme.colorScheme.surface)
-                        )
-                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-                    }
-                }
-                Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp, end = 8.dp), horizontalArrangement = Arrangement.End) {
-                    androidx.compose.material3.TextButton(onClick = onDismiss) { Text(stringResource(R.string.done)) }
-                }
-            }
-        }
-    }
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -2034,51 +2014,16 @@ private fun MiniMaxStylePicker(
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var searchQuery by remember { mutableStateOf("") }
-    val filteredStyles by remember(searchQuery, supportedStyles) {
-        derivedStateOf {
-            if (searchQuery.isBlank()) supportedStyles
-            else supportedStyles.filter { it.contains(searchQuery, ignoreCase = true) }
-        }
-    }
-
-    BasicAlertDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(modifier = Modifier.fillMaxWidth(0.9f).fillMaxHeight(0.85f), shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surface, tonalElevation = 6.dp) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text(text = stringResource(R.string.setting_tts_page_minimax_style_picker_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 16.dp, start = 8.dp))
-
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                    placeholder = { Text(stringResource(R.string.setting_tts_page_azure_style_picker_search_placeholder)) },
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                    trailingIcon = if (searchQuery.isNotEmpty()) {
-                        { IconButton(onClick = { searchQuery = "" }) { Icon(Icons.Rounded.Close, contentDescription = null) } }
-                    } else null,
-                    singleLine = true,
-                    shape = MaterialTheme.shapes.medium
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-                LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    items(filteredStyles) { style ->
-                        val isSelected = style == currentStyle
-                        ListItem(
-                            modifier = Modifier.clickable { onSelect(style) },
-                            headlineContent = { Text(style, color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) },
-                            trailingContent = if (isSelected) { { Icon(Icons.Rounded.Visibility, tint = MaterialTheme.colorScheme.primary, contentDescription = null) } } else null,
-                            colors = ListItemDefaults.colors(containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f) else MaterialTheme.colorScheme.surface)
-                        )
-                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f) )
-                    }
-                }
-                Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp, end = 8.dp), horizontalArrangement = Arrangement.End) {
-                    androidx.compose.material3.TextButton(onClick = onDismiss) { Text(stringResource(R.string.done)) }
-                }
-            }
-        }
-    }
+    FullScreenPickerDialog(
+        title = stringResource(R.string.setting_tts_page_minimax_style_picker_title),
+        searchPlaceholder = stringResource(R.string.setting_tts_page_azure_style_picker_search_placeholder),
+        options = supportedStyles,
+        onSelect = onSelect,
+        onDismiss = onDismiss,
+        matchesQuery = { style, query -> style.contains(query, ignoreCase = true) },
+        isSelected = { it == currentStyle },
+        itemHeadline = { it }
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -2089,188 +2034,86 @@ private fun AzureVoicePicker(
     onSelect: (TTSVoice) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var searchQuery by remember { mutableStateOf("") }
-
     // 过滤器状态
     var filterType by remember { mutableIntStateOf(0) } // 0: All, 1: Neural, 2: Standard
     var filterGender by remember { mutableIntStateOf(0) } // 0: All, 1: Male, 2: Female
 
-    val filteredVoices by remember(voices, searchQuery, filterType, filterGender) {
-        derivedStateOf {
-            voices.filter { voice ->
-                // 1. 搜索过滤
-                val matchesSearch = if (searchQuery.isBlank()) true
-                else {
-                    voice.name.contains(searchQuery, ignoreCase = true) ||
-                    voice.id.contains(searchQuery, ignoreCase = true) ||
-                    (voice.locale?.contains(searchQuery, ignoreCase = true) ?: false)
-                }
+    FullScreenPickerDialog(
+        title = stringResource(R.string.setting_tts_page_azure_voice_picker_title),
+        searchPlaceholder = stringResource(R.string.setting_tts_page_azure_voice_picker_search_placeholder),
+        options = voices,
+        onSelect = onSelect,
+        onDismiss = onDismiss,
+        matchesQuery = { voice, query ->
+            voice.name.contains(query, ignoreCase = true) ||
+                voice.id.contains(query, ignoreCase = true) ||
+                (voice.locale?.contains(query, ignoreCase = true) ?: false)
+        },
+        extraFilter = { voice ->
+            val isNeural = voice.id.contains("Neural", ignoreCase = true)
+            val matchesType = when (filterType) {
+                1 -> isNeural
+                2 -> !isNeural
+                else -> true
+            }
+            val voiceGender = voice.gender?.lowercase() ?: ""
+            val matchesGender = when (filterGender) {
+                1 -> voiceGender == "male"
+                2 -> voiceGender == "female"
+                else -> true
+            }
+            matchesType && matchesGender
+        },
+        isSelected = { it.id == currentVoiceId },
+        itemKey = { it.id },
+        itemHeadline = { it.name },
+        itemSupporting = { voice ->
+            Text(
+                text = "${voice.locale ?: ""} | ${if (voice.id.contains("Neural", ignoreCase = true)) "Neural" else "Standard"} | ${voice.gender ?: ""} | ${voice.id}",
+                style = MaterialTheme.typography.labelSmall
+            )
+        },
+        emptyText = stringResource(R.string.setting_tts_page_azure_voice_picker_empty),
+        filterContent = {
+            // 品质维度
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                SegmentedButton(
+                    selected = filterType == 0,
+                    onClick = { filterType = 0 },
+                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3)
+                ) { Text(stringResource(R.string.setting_tts_page_azure_filter_all), style = MaterialTheme.typography.labelSmall) }
+                SegmentedButton(
+                    selected = filterType == 1,
+                    onClick = { filterType = 1 },
+                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3)
+                ) { Text(stringResource(R.string.setting_tts_page_azure_filter_neural), style = MaterialTheme.typography.labelSmall) }
+                SegmentedButton(
+                    selected = filterType == 2,
+                    onClick = { filterType = 2 },
+                    shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3)
+                ) { Text(stringResource(R.string.setting_tts_page_azure_filter_standard), style = MaterialTheme.typography.labelSmall) }
+            }
 
-                // 2. 类型过滤
-                val isNeural = voice.id.contains("Neural", ignoreCase = true)
-                val matchesType = when (filterType) {
-                    1 -> isNeural
-                    2 -> !isNeural
-                    else -> true
-                }
-
-                // 3. 性别过滤
-                val voiceGender = voice.gender?.lowercase() ?: ""
-                val matchesGender = when (filterGender) {
-                    1 -> voiceGender == "male"
-                    2 -> voiceGender == "female"
-                    else -> true
-                }
-
-                matchesSearch && matchesType && matchesGender
+            // 性别维度
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                SegmentedButton(
+                    selected = filterGender == 0,
+                    onClick = { filterGender = 0 },
+                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3)
+                ) { Text(stringResource(R.string.setting_tts_page_azure_filter_gender_all), style = MaterialTheme.typography.labelSmall) }
+                SegmentedButton(
+                    selected = filterGender == 1,
+                    onClick = { filterGender = 1 },
+                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3)
+                ) { Text(stringResource(R.string.setting_tts_page_azure_filter_male), style = MaterialTheme.typography.labelSmall) }
+                SegmentedButton(
+                    selected = filterGender == 2,
+                    onClick = { filterGender = 2 },
+                    shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3)
+                ) { Text(stringResource(R.string.setting_tts_page_azure_filter_female), style = MaterialTheme.typography.labelSmall) }
             }
         }
-    }
-
-    BasicAlertDialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth(0.9f)
-                .fillMaxHeight(0.85f),
-            shape = MaterialTheme.shapes.extraLarge,
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text(
-                    text = stringResource(R.string.setting_tts_page_azure_voice_picker_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(bottom = 16.dp, start = 8.dp)
-                )
-
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                    placeholder = { Text(stringResource(R.string.setting_tts_page_azure_voice_picker_search_placeholder)) },
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                    trailingIcon = if (searchQuery.isNotEmpty()) {
-                        { IconButton(onClick = { searchQuery = "" }) { Icon(Icons.Rounded.Close, contentDescription = "Clear") } }
-                    } else null,
-                    singleLine = true,
-                    shape = MaterialTheme.shapes.medium
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // 过滤器矩阵
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    // 品质维度
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        SegmentedButton(
-                            selected = filterType == 0,
-                            onClick = { filterType = 0 },
-                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3)
-                        ) { Text(stringResource(R.string.setting_tts_page_azure_filter_all), style = MaterialTheme.typography.labelSmall) }
-                        SegmentedButton(
-                            selected = filterType == 1,
-                            onClick = { filterType = 1 },
-                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3)
-                        ) { Text(stringResource(R.string.setting_tts_page_azure_filter_neural), style = MaterialTheme.typography.labelSmall) }
-                        SegmentedButton(
-                            selected = filterType == 2,
-                            onClick = { filterType = 2 },
-                            shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3)
-                        ) { Text(stringResource(R.string.setting_tts_page_azure_filter_standard), style = MaterialTheme.typography.labelSmall) }
-                    }
-
-                    // 性别维度
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        SegmentedButton(
-                            selected = filterGender == 0,
-                            onClick = { filterGender = 0 },
-                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3)
-                        ) { Text(stringResource(R.string.setting_tts_page_azure_filter_gender_all), style = MaterialTheme.typography.labelSmall) }
-                        SegmentedButton(
-                            selected = filterGender == 1,
-                            onClick = { filterGender = 1 },
-                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3)
-                        ) { Text(stringResource(R.string.setting_tts_page_azure_filter_male), style = MaterialTheme.typography.labelSmall) }
-                        SegmentedButton(
-                            selected = filterGender == 2,
-                            onClick = { filterGender = 2 },
-                            shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3)
-                        ) { Text(stringResource(R.string.setting_tts_page_azure_filter_female), style = MaterialTheme.typography.labelSmall) }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    contentPadding = PaddingValues(bottom = 8.dp)
-                ) {
-                    items(filteredVoices, key = { it.id }) { voice ->
-                        val isSelected = voice.id == currentVoiceId
-                        val isNeural = voice.id.contains("Neural", ignoreCase = true)
-
-                        ListItem(
-                            modifier = Modifier
-                                .clickable {
-                                    onSelect(voice)
-                                },
-                            headlineContent = {
-                                Text(
-                                    text = voice.name,
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                                )
-                            },
-                            supportingContent = {
-                                Text(
-                                    text = "${voice.locale ?: ""} | ${if (isNeural) "Neural" else "Standard"} | ${voice.gender ?: ""} | ${voice.id}",
-                                    style = MaterialTheme.typography.labelSmall
-                                )
-                            },
-                            trailingContent = if (isSelected) {
-                                { Icon(Icons.Rounded.Visibility, tint = MaterialTheme.colorScheme.primary, contentDescription = "Selected") }
-                            } else null,
-                            colors = ListItemDefaults.colors(
-                                containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f) else MaterialTheme.colorScheme.surface
-                            )
-                        )
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-                        )
-                    }
-
-                    if (filteredVoices.isEmpty()) {
-                        item {
-                            Column(
-                                modifier = Modifier.fillMaxWidth().padding(32.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(stringResource(R.string.setting_tts_page_azure_voice_picker_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp, end = 8.dp),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    androidx.compose.material3.TextButton(onClick = onDismiss) {
-                        Text(stringResource(R.string.done))
-                    }
-                }
-            }
-        }
-    }
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -2281,93 +2124,16 @@ private fun AzureStylePicker(
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var searchQuery by remember { mutableStateOf("") }
-    val filteredStyles by remember(searchQuery, supportedStyles) {
-        derivedStateOf {
-            if (searchQuery.isBlank()) supportedStyles
-            else supportedStyles.filter { it.contains(searchQuery, ignoreCase = true) }
-        }
-    }
-
-    BasicAlertDialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth(0.9f)
-                .fillMaxHeight(0.85f),
-            shape = MaterialTheme.shapes.extraLarge,
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text(
-                    text = stringResource(R.string.setting_tts_page_azure_style_picker_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(bottom = 16.dp, start = 8.dp)
-                )
-
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                    placeholder = { Text(stringResource(R.string.setting_tts_page_azure_style_picker_search_placeholder)) },
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                    trailingIcon = if (searchQuery.isNotEmpty()) {
-                        { IconButton(onClick = { searchQuery = "" }) { Icon(Icons.Rounded.Close, contentDescription = "Clear") } }
-                    } else null,
-                    singleLine = true,
-                    shape = MaterialTheme.shapes.medium
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    contentPadding = PaddingValues(bottom = 8.dp)
-                ) {
-                    items(filteredStyles) { style ->
-                        val isSelected = style == currentStyle
-                        ListItem(
-                            modifier = Modifier
-                                .clickable {
-                                    onSelect(style)
-                                },
-                            headlineContent = {
-                                Text(
-                                    text = style,
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                                )
-                            },
-                            trailingContent = if (isSelected) {
-                                { Icon(Icons.Rounded.Visibility, tint = MaterialTheme.colorScheme.primary, contentDescription = "Selected") }
-                            } else null,
-                            colors = ListItemDefaults.colors(
-                                containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f) else MaterialTheme.colorScheme.surface
-                            )
-                        )
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp, end = 8.dp),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    androidx.compose.material3.TextButton(onClick = onDismiss) {
-                        Text(stringResource(R.string.done))
-                    }
-                }
-            }
-        }
-    }
+    FullScreenPickerDialog(
+        title = stringResource(R.string.setting_tts_page_azure_style_picker_title),
+        searchPlaceholder = stringResource(R.string.setting_tts_page_azure_style_picker_search_placeholder),
+        options = supportedStyles,
+        onSelect = onSelect,
+        onDismiss = onDismiss,
+        matchesQuery = { style, query -> style.contains(query, ignoreCase = true) },
+        isSelected = { it == currentStyle },
+        itemHeadline = { it }
+    )
 }
 
 @Composable
@@ -2919,143 +2685,39 @@ private fun FishAudioVoicePicker(
     onRefresh: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var searchQuery by remember { mutableStateOf("") }
-
-    val filteredVoices by remember(voices, searchQuery) {
-        derivedStateOf {
-            if (searchQuery.isBlank()) {
-                voices
+    FullScreenPickerDialog(
+        title = stringResource(R.string.setting_tts_page_fishaudio_voice_picker_title),
+        searchPlaceholder = stringResource(R.string.setting_tts_page_azure_voice_picker_search_placeholder),
+        options = voices,
+        onSelect = onSelect,
+        onDismiss = onDismiss,
+        matchesQuery = { voice, query ->
+            voice.name.contains(query, ignoreCase = true) ||
+                voice.id.contains(query, ignoreCase = true) ||
+                (voice.description?.contains(query, ignoreCase = true) ?: false)
+        },
+        isSelected = { it.id == currentVoiceId },
+        itemKey = { it.id },
+        itemHeadline = { it.name },
+        itemSupporting = { voice ->
+            Text(
+                text = listOfNotNull(voice.description, voice.id)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" | "),
+                style = MaterialTheme.typography.labelSmall
+            )
+        },
+        emptyText = stringResource(R.string.setting_tts_page_fishaudio_voice_picker_empty),
+        errorMessage = errorMessage,
+        selectedIcon = Icons.Rounded.Check,
+        titleActions = {
+            if (isLoading) {
+                InlineSpinner(size = 24.dp, strokeWidth = 2.dp)
             } else {
-                voices.filter { voice ->
-                    voice.name.contains(searchQuery, ignoreCase = true) ||
-                        voice.id.contains(searchQuery, ignoreCase = true) ||
-                        (voice.description?.contains(searchQuery, ignoreCase = true) ?: false)
+                IconButton(onClick = onRefresh) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = "Refresh")
                 }
             }
         }
-    }
-
-    BasicAlertDialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth(0.9f)
-                .fillMaxHeight(0.85f),
-            shape = MaterialTheme.shapes.extraLarge,
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 16.dp, start = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = stringResource(R.string.setting_tts_page_fishaudio_voice_picker_title),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (isLoading) {
-                        InlineSpinner(size = 24.dp, strokeWidth = 2.dp)
-                    } else {
-                        IconButton(onClick = onRefresh) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = "Refresh")
-                        }
-                    }
-                }
-
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                    placeholder = { Text(stringResource(R.string.setting_tts_page_azure_voice_picker_search_placeholder)) },
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                    trailingIcon = if (searchQuery.isNotEmpty()) {
-                        { IconButton(onClick = { searchQuery = "" }) { Icon(Icons.Rounded.Close, contentDescription = "Clear") } }
-                    } else null,
-                    singleLine = true,
-                    shape = MaterialTheme.shapes.medium
-                )
-
-                if (errorMessage != null) {
-                    Text(
-                        text = errorMessage,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    contentPadding = PaddingValues(bottom = 8.dp)
-                ) {
-                    items(filteredVoices, key = { it.id }) { voice ->
-                        val isSelected = voice.id == currentVoiceId
-                        ListItem(
-                            modifier = Modifier.clickable {
-                                onSelect(voice)
-                            },
-                            headlineContent = {
-                                Text(
-                                    text = voice.name,
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                                )
-                            },
-                            supportingContent = {
-                                Text(
-                                    text = listOfNotNull(voice.description, voice.id)
-                                        .filter { it.isNotBlank() }
-                                        .joinToString(" | "),
-                                    style = MaterialTheme.typography.labelSmall
-                                )
-                            },
-                            trailingContent = if (isSelected) {
-                                { Icon(Icons.Rounded.Check, tint = MaterialTheme.colorScheme.primary, contentDescription = "Selected") }
-                            } else null,
-                            colors = ListItemDefaults.colors(
-                                containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f) else MaterialTheme.colorScheme.surface
-                            )
-                        )
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-                        )
-                    }
-
-                    if (filteredVoices.isEmpty()) {
-                        item {
-                            Column(
-                                modifier = Modifier.fillMaxWidth().padding(32.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.setting_tts_page_fishaudio_voice_picker_empty),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp, end = 8.dp),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    androidx.compose.material3.TextButton(onClick = onDismiss) {
-                        Text(stringResource(R.string.done))
-                    }
-                }
-            }
-        }
-    }
+    )
 }
