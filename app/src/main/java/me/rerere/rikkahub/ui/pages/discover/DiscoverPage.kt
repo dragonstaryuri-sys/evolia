@@ -109,7 +109,7 @@ fun DiscoverPage() {
                 DiscoverItem(
                     title = stringResource(R.string.discover_token_usage_title),
                     description = stringResource(R.string.discover_token_usage_desc),
-                    icon = { Icon(Icons.Rounded.Token, null, tint = MaterialTheme.colorScheme.tertiary) },
+                    icon = { Icon(Icons.Rounded.Token, null, tint = MaterialTheme.colorScheme.primary) },
                     onClick = {
                         navController.navigate(Screen.TokenReport)
                     }
@@ -133,7 +133,7 @@ fun DiscoverPage() {
                 DiscoverItem(
                     title = stringResource(R.string.discover_page_diary),
                     description = stringResource(R.string.discover_page_diary_desc),
-                    icon = { Icon(Icons.Rounded.Book, null, tint = MaterialTheme.colorScheme.secondary) },
+                    icon = { Icon(Icons.Rounded.Book, null, tint = MaterialTheme.colorScheme.primary) },
                     onClick = {
                         navController.navigate(Screen.DiaryList())
                     }
@@ -145,7 +145,7 @@ fun DiscoverPage() {
                 DiscoverItem(
                     title = stringResource(R.string.discover_page_hour_light),
                     description = stringResource(R.string.discover_page_hour_light_desc),
-                    icon = { Icon(Icons.Rounded.WbSunny, null, tint = MaterialTheme.colorScheme.tertiary) },
+                    icon = { Icon(Icons.Rounded.WbSunny, null, tint = MaterialTheme.colorScheme.primary) },
                     onClick = {
                         navController.navigate(Screen.HourLight)
                     }
@@ -170,7 +170,7 @@ fun DiscoverPage() {
                 DiscoverItem(
                     title = "拓展中心",
                     description = "创建、导入与管理扩展工具和小应用",
-                    icon = { Icon(Icons.Rounded.Apps, null, tint = MaterialTheme.colorScheme.tertiary) },
+                    icon = { Icon(Icons.Rounded.Apps, null, tint = MaterialTheme.colorScheme.primary) },
                     onClick = {
                         navController.navigate(Screen.ExtensionWorkshop)
                     }
