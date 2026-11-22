@@ -495,6 +495,11 @@ class MediaPlaybackController(
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
+            // 「定时到本集结束」：顺序播放且已是队列末尾时不会发生切集（直接 STATE_ENDED），
+            // 播放器已自行停止，这里只复位定时开关，避免状态残留。
+            if (playbackState == Player.STATE_ENDED && _sleepTimer.value.endOfEpisode) {
+                _sleepTimer.value = SleepTimerState(triggered = true)
+            }
             _state.update {
                 it.copy(
                     isReady = playbackState == Player.STATE_READY || playbackState == Player.STATE_BUFFERING,
@@ -504,10 +509,17 @@ class MediaPlaybackController(
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            // 「定时到本集结束」：本集自然播完（自动切集）即暂停并重置开关。
-            // 列表循环/单集循环下 STATE_ENDED 永不触发，必须用切集事件；
+            // 「定时到本集结束」：本集自然播完（自动切集/循环回开头）即暂停并重置开关。
+            // 列表循环/单集循环下 STATE_ENDED 永不触发，必须用切集事件：
+            // - AUTO：顺序/列表循环切到下一集；
+            // - REPEAT：单集循环或单集队列（详情页单集播放）循环回本集开头——
+            //   旧实现只认 AUTO，导致单集播放永远不触发定时。
             // 用户手动 seek/切集（SEEK）不算播完。
-            if (_sleepTimer.value.endOfEpisode && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+            if (_sleepTimer.value.endOfEpisode &&
+                (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
+                    reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT)
+            ) {
+                Log.d(TAG, "sleep timer(end of episode) triggered, reason=$reason")
                 controller?.pause()
                 _sleepTimer.value = SleepTimerState(triggered = true)
             }
