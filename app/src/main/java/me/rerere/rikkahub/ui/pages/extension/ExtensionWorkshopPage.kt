@@ -36,9 +36,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SecondaryTabRow
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
@@ -53,6 +50,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
@@ -61,7 +59,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
-import me.rerere.rikkahub.common.ui.components.AppFab
 import me.rerere.rikkahub.common.ui.components.ConfirmDialog
 import me.rerere.rikkahub.common.ui.components.EmptyPlaceholder
 import me.rerere.rikkahub.data.extensions.ExtensionCreator
@@ -76,8 +73,8 @@ import me.rerere.rikkahub.ui.components.extension.ExtensionPermissionDialog
 import me.rerere.rikkahub.ui.components.extension.PendingExtensionPermissionRequest
 import me.rerere.rikkahub.ui.components.extension.permissionDisplayName
 import me.rerere.rikkahub.ui.components.ui.ToastType
-import me.rerere.rikkahub.ui.components.ui.SettingsTabRow
-import me.rerere.rikkahub.ui.components.ui.SettingsTabItem
+import me.rerere.rikkahub.ui.components.ui.CapsuleTabRow
+import me.rerere.rikkahub.ui.components.ui.CapsuleTextTab
 import me.rerere.rikkahub.ui.components.ui.HapticSwitch
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.nav.OneUITopAppBar
@@ -231,12 +228,14 @@ fun ExtensionWorkshopPage(
         uri?.let { scope.launch { handlePackageUri(it, isUpdate = true) } }
     }
 
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+
     Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             OneUITopAppBar(
                 title = "拓展中心",
-                largeTitle = false,
-                scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(),
+                scrollBehavior = scrollBehavior,
                 navigationIcon = { BackButton() },
                 actions = {
                     IconButton(
@@ -247,28 +246,27 @@ fun ExtensionWorkshopPage(
                     ) {
                         Icon(Icons.Rounded.Input, contentDescription = "导入扩展包")
                     }
+                    // 新建拓展入口（2026-11-22：由草稿箱 FAB 移到右上角）
+                    IconButton(onClick = { showCreateDialog = true }) {
+                        Icon(Icons.Rounded.Add, contentDescription = "新建拓展")
+                    }
                 },
             )
         },
-        floatingActionButton = {
-            // 新建拓展入口在草稿箱 Tab（需求一.4：草稿箱为空时提供新建入口）
-            if (pagerState.currentPage == 2) {
-                AppFab(
-                    onClick = { showCreateDialog = true },
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = "新建拓展")
-                }
-            }
-        },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            SettingsTabRow(
-                tabs = tabTitles.map { SettingsTabItem(it) },
-                selectedTabIndex = pagerState.currentPage,
-                onTabSelected = { page ->
-                    scope.launch { pagerState.animateScrollToPage(page) }
+            // 胶囊 tab（2026-11-22：由顶部 SecondaryTabRow 改为胶囊组件）
+            CapsuleTabRow(
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp)
+            ) {
+                tabTitles.forEachIndexed { index, title ->
+                    CapsuleTextTab(
+                        selected = pagerState.currentPage == index,
+                        onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
+                        text = title,
+                    )
                 }
-            )
+            }
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize(),
@@ -780,7 +778,7 @@ private fun DraftsTab(
             ) {
                 Spacer(Modifier.weight(1f))
                 EmptyPlaceholder(
-                    text = "草稿箱是空的\n点击右下角 + 新建拓展",
+                    text = "草稿箱是空的\n点击右上角 + 新建拓展",
                     icon = Icons.Rounded.Add,
                     modifier = Modifier.fillMaxWidth(),
                 )
