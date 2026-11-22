@@ -52,3 +52,13 @@ data class AssistantUnreadCount(
     @ColumnInfo("assistantId") val assistantId: String,
     @ColumnInfo("unreadCount") val unreadCount: Int
 )
+
+/**
+ * 未读节点明细（JOIN 会话表带出 assistantId），供外部通知/角标按主智能体拆分。
+ */
+data class UnreadNodeDetail(
+    @ColumnInfo("node_id") val nodeId: String,
+    @ColumnInfo("conversation_id") val conversationId: String,
+    @ColumnInfo("created_at") val createdAt: Long,
+    @ColumnInfo("assistant_id") val assistantId: String
+)

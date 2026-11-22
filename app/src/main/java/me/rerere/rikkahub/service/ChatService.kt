@@ -2184,10 +2184,8 @@ class ChatService(
                             currentConversation = finalUpdated
                             finalUpdated
                         }
-                        // 微信模式：改为逐分句通知（见 storeWechatSentenceNode / 标记触发存储点），此处不再统一发送
-                        if (!isForeground.value && settings.displaySetting.enableNotificationOnMessageGeneration && !wechatMode) {
-                            sendGenerationDoneNotification(conversationId)
-                        }
+                        // 通知由 AiUnreadNotificationManager 订阅未读表统一发送，
+                        // 避免通知条数与未读数脱节。
                     }.collect { chunk ->
                         if (firstTokenTime == null) firstTokenTime = System.currentTimeMillis()
                         if (chunk is GenerationChunk.Messages) {
@@ -2445,7 +2443,6 @@ class ChatService(
                                     handledIds = unreadHandledNodeIds
                                 )
                                 mutateConversationAndSave(conversationId, unreadNodes = unreadNodes) { current -> current }
-                                sendWechatSentenceNotification(conversationId)
                                 wechatStoredSentenceCount++
                                 Log.d(TAG, "WeChat voice full reply: ${fullReplyText.take(30)}... duration=${durationMs}ms")
                             } else {
@@ -2470,7 +2467,6 @@ class ChatService(
                                     handledIds = unreadHandledNodeIds
                                 )
                                 mutateConversationAndSave(conversationId, unreadNodes = unreadNodes) { current -> current }
-                                sendWechatSentenceNotification(conversationId)
                                 wechatStoredSentenceCount++
                             }
                         }
@@ -2984,7 +2980,6 @@ class ChatService(
             handledIds = handledUnreadIds
         )
         mutateConversationAndSave(conversationId, unreadNodes = unreadNodes) { it }
-        sendWechatSentenceNotification(conversationId)
         return updated
     }
 
@@ -3849,17 +3844,6 @@ class ChatService(
             ) == PackageManager.PERMISSION_GRANTED
         ) {
             NotificationManagerCompat.from(context).notify(1, notification.build())
-        }
-    }
-
-    /**
-     * 微信模式：单个分句（语音条/文字句）存储完成后发送通知。
-     * 复用 sendGenerationDoneNotification，每次取会话最后一条消息作为正文。
-     */
-    private fun sendWechatSentenceNotification(conversationId: Uuid) {
-        val settings = settingsStore.settingsFlow.value
-        if (!isForeground.value && settings.displaySetting.enableNotificationOnMessageGeneration) {
-            sendGenerationDoneNotification(conversationId)
         }
     }
 

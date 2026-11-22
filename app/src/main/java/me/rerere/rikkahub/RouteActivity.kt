@@ -154,7 +154,6 @@ import me.rerere.rikkahub.utils.fileSizeToString
 import me.rerere.rikkahub.service.AgentTaskScheduler
 import kotlin.uuid.Uuid
 import android.content.Context
-import androidx.core.app.NotificationManagerCompat
 import me.rerere.rikkahub.data.sync.WebdavSync
 import me.rerere.rikkahub.common.utils.LogUtil
 import me.rerere.rikkahub.common.ui.components.ConfirmDialog
@@ -192,8 +191,6 @@ class RouteActivity : AppCompatActivity() {
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         disableNavigationBarContrast()
         super.onCreate(savedInstanceState)
-
-        cancelAllNotifications()
 
         // 启动自动任务心跳闹钟
         agentTaskScheduler.setupHeartbeatAlarm()
@@ -308,17 +305,13 @@ class RouteActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        cancelAllNotifications()
+        // 不在此清空通知：AI 消息通知与图标角标由 AiUnreadNotificationManager 按未读表维护，
+        // 无条件 cancelAll 会把「还有未读」的角标错误清零。
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        cancelAllNotifications()
         handleIntent(intent)
-    }
-
-    private fun cancelAllNotifications() {
-        NotificationManagerCompat.from(this).cancelAll()
     }
 
     private fun disableNavigationBarContrast() {

@@ -27,6 +27,7 @@ import me.rerere.rikkahub.ui.hooks.CustomTtsState
 import me.rerere.rikkahub.ui.hooks.CustomTtsStateImpl
 import me.rerere.tts.controller.TtsController
 import me.rerere.tts.provider.TTSManager
+import org.koin.android.ext.koin.androidContext
 import org.koin.androidx.workmanager.dsl.workerOf
 import org.koin.core.module.dsl.singleOf
 import org.koin.dsl.module
@@ -160,6 +161,16 @@ val appModule = module {
 
     singleOf(::TemporaryChatSessionRegistry)
     singleOf(::ChatService)
+
+    // 未读消息外部通知 + 应用图标角标（唯一数据源：chat_unread_messages）
+    single {
+        me.rerere.rikkahub.service.notification.AiUnreadNotificationManager(
+            context = androidContext(),
+            appScope = get(),
+            settingsStore = get(),
+            conversationRepository = get(),
+        )
+    }
 
     // ===== 通用后台任务机制 =====
     single {

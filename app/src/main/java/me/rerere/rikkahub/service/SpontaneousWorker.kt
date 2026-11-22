@@ -40,6 +40,8 @@ class SpontaneousWorker(
     private val conversationRepository: ConversationRepository by inject()
     private val memoryRepository: MemoryRepository by inject()
     private val providerManager: me.rerere.ai.provider.ProviderManager by inject()
+    private val aiUnreadNotificationManager:
+        me.rerere.rikkahub.service.notification.AiUnreadNotificationManager by inject()
 
     override suspend fun doWork(): Result {
         return try {
@@ -182,7 +184,6 @@ class SpontaneousWorker(
 
                 if (send) {
                     val content = json["content"]?.jsonPrimitive?.contentOrNull ?: ""
-                    val title = json["title"]?.jsonPrimitive?.contentOrNull ?: assistant.name
 
                     if (content.isNotBlank()) {
                         val newMessage = UIMessage.assistant(content).copy(modelId = model.id)
@@ -199,7 +200,9 @@ class SpontaneousWorker(
                                 updateAt = Instant.now()
                             )
                         }
-                        sendNotification(title, content, conversation.id)
+                        // 通知与角标由 AiUnreadNotificationManager 订阅未读表统一发送；
+                        // 这里显式触发一次，避免进程刚被 Worker 拉起时首帧被当作静默基线。
+                        aiUnreadNotificationManager.onExternalUnread(conversation.id)
                         updateAssistantState(assistant, content, false)
                     }
                 } else {
@@ -233,43 +236,6 @@ class SpontaneousWorker(
                     }
                 }
             )
-        }
-    }
-
-    private fun sendNotification(title: String, content: String, conversationId: kotlin.uuid.Uuid) {
-        // 主动消息归入「AI 消息提醒」总开关
-        if (!settingsStore.settingsFlow.value.notificationAiReplyEnabled) return
-        val notificationManager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
-        val channelId = me.rerere.rikkahub.service.notification.NotificationSoundManager.AI_MESSAGES_CHANNEL_ID
-
-        val intent = android.content.Intent(applicationContext, me.rerere.rikkahub.RouteActivity::class.java).apply {
-            flags = android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP
-            putExtra("conversationId", conversationId.toString())
-        }
-        val pendingIntent = android.app.PendingIntent.getActivity(
-            applicationContext,
-            conversationId.hashCode(),
-            intent,
-            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT
-        )
-
-        val notification = androidx.core.app.NotificationCompat.Builder(applicationContext, channelId)
-            .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(title)
-            .setContentText(content)
-            .setStyle(androidx.core.app.NotificationCompat.BigTextStyle().bigText(content))
-            .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH) // 对应悬浮通知
-            .setContentIntent(pendingIntent)
-            .setAutoCancel(true)
-            .setDefaults(androidx.core.app.NotificationCompat.DEFAULT_ALL)
-            .build()
-
-        if (androidx.core.app.ActivityCompat.checkSelfPermission(
-                applicationContext,
-                android.Manifest.permission.POST_NOTIFICATIONS
-            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        ) {
-            notificationManager.notify(System.currentTimeMillis().toInt(), notification)
         }
     }
 }

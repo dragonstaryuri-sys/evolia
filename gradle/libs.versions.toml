@@ -68,6 +68,9 @@ android-mail = "1.6.8"
 bugly = "4.1.9.3"
 bugly-native = "3.9.2"
 
+# 应用图标角标（跨 OEM 写入未读总数）
+shortcutbadger = "1.1.22"
+
 # === WebRTC APM 库（原来走 JitPack：无法解析，改用本地 aar，见下） ===
 # 注意：com.github.webrtc-sdk:android 不是通过 Maven 发布的，而是在 GitHub Release 上传 libwebrtc.aar
 #      所以我们直接把 aar 放到 common/libs/libwebrtc.aar，用 file 依赖（100% 可靠）
@@ -181,6 +184,9 @@ androidx-glance-material3 = { group = "androidx.glance", name = "glance-material
 # Bugly
 bugly-crashreport = { module = "com.tencent.bugly:crashreport", version.ref = "bugly" }
 bugly-nativecrashreport = { module = "com.tencent.bugly:nativecrashreport", version.ref = "bugly-native" }
+
+# 应用图标角标
+shortcutbadger = { module = "me.leolin:ShortcutBadger", version.ref = "shortcutbadger" }
 
 # === 原 JitPack 方案（弃用：无法解析）：已改为 common/libs/libwebrtc.aar 本地依赖 ===
 # webrtc-android = { module = "com.github.webrtc-sdk:android", version.ref = "webrtcAndroid" }

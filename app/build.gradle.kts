@@ -295,6 +295,9 @@ dependencies {
     implementation(libs.bugly.crashreport)
     implementation(libs.bugly.nativecrashreport)
 
+    // 应用图标角标（跨 OEM 写入未读总数）
+    implementation(libs.shortcutbadger)
+
     // DataStore
     implementation(libs.androidx.datastore.preferences)
 

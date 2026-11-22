@@ -573,6 +573,15 @@ class ConversationRepository(
             }
             .flowOn(Dispatchers.IO)
 
+    /** 未读节点明细（含 assistantId，按创建时间倒序），供外部通知/角标使用。 */
+    fun observeUnreadNodeDetails(): Flow<List<UnreadNodeDetail>> =
+        chatUnreadDAO.observeUnreadNodeDetails().flowOn(Dispatchers.IO)
+
+    /** 一次性未读明细快照（后台 Worker 触发通知时使用）。 */
+    suspend fun getUnreadNodeDetails(): List<UnreadNodeDetail> = withContext(Dispatchers.IO) {
+        chatUnreadDAO.getUnreadNodeDetails()
+    }
+
     /**
      * 差量持久化：仅 upsert 指定节点的实体行（节点行 + 其消息行），不触碰其他节点、不删除任何行
      * （分页窗口之外的数据安全）。生成期增量落库专用（ToolCall/ToolResult 边界立即保存 +

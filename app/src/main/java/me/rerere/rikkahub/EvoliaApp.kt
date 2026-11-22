@@ -76,6 +76,13 @@ class EvoliaApp : Application() {
         }
         this.createNotificationChannel()
 
+        // 未读通知与图标角标：应用启动即订阅未读表，保证角标与 App 内一致
+        runCatching {
+            get<me.rerere.rikkahub.service.notification.AiUnreadNotificationManager>().start()
+        }.onFailure {
+            Log.e(TAG, "AiUnreadNotificationManager start failed", it)
+        }
+
         if (!Python.isStarted()) {
             Python.start(AndroidPlatform(this))
         }

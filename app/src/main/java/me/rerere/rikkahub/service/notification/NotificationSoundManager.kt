@@ -63,42 +63,48 @@ class NotificationSoundManager(private val context: Context) {
             .setUsage(AudioAttributes.USAGE_NOTIFICATION)
             .build()
 
-        // AI 消息：允许悬浮通知 + 声音 + 振动
+        // AI 消息：允许悬浮通知 + 声音 + 振动，并作为应用图标角标的唯一通道
         createChannel(manager, AI_MESSAGES_CHANNEL_ID, R.string.notification_channel_ai_messages,
             importance = NotificationManagerCompat.IMPORTANCE_HIGH,
             sound = defaultSound,
             audioAttributes = audioAttrs,
-            vibrationEnabled = true)
-        // 日记更新：无悬浮 + 静音 + 无振动
+            vibrationEnabled = true,
+            showBadge = true)
+        // 日记更新：无悬浮 + 静音 + 无振动，不参与角标
         createChannel(manager, DIARY_CHANNEL_ID, R.string.notification_channel_diary_updates,
             importance = NotificationManagerCompat.IMPORTANCE_DEFAULT,
             sound = null,
             audioAttributes = null,
-            vibrationEnabled = false)
-        // 关系档案：无悬浮 + 静音 + 无振动
+            vibrationEnabled = false,
+            showBadge = false)
+        // 关系档案：无悬浮 + 静音 + 无振动，不参与角标
         createChannel(manager, PROFILE_CHANNEL_ID, R.string.notification_channel_relationship_profile,
             importance = NotificationManagerCompat.IMPORTANCE_DEFAULT,
             sound = null,
             audioAttributes = null,
-            vibrationEnabled = false)
-        // 数据备份：无悬浮 + 声音 + 无振动
+            vibrationEnabled = false,
+            showBadge = false)
+        // 数据备份：无悬浮 + 声音 + 无振动，不参与角标
         createChannel(manager, BACKUP_CHANNEL_ID, R.string.notification_channel_data_backup,
             importance = NotificationManagerCompat.IMPORTANCE_DEFAULT,
             sound = defaultSound,
             audioAttributes = audioAttrs,
-            vibrationEnabled = false)
-        // AI 通话：允许悬浮通知 + 声音 + 振动
+            vibrationEnabled = false,
+            showBadge = false)
+        // AI 通话：允许悬浮通知 + 声音 + 振动，不参与角标
         createChannel(manager, INCOMING_CALL_CHANNEL_ID, R.string.notification_channel_incoming_call,
             importance = NotificationManagerCompat.IMPORTANCE_HIGH,
             sound = defaultSound,
             audioAttributes = audioAttrs,
-            vibrationEnabled = true)
-        // 后台任务：静音低优先级常驻通知（长时运行 Worker 前台保活），不悬浮不振动
+            vibrationEnabled = true,
+            showBadge = false)
+        // 后台任务：静音低优先级常驻通知（长时运行 Worker 前台保活），不悬浮不振动，不参与角标
         createChannel(manager, BACKGROUND_TASK_CHANNEL_ID, R.string.notification_channel_background_task,
             importance = NotificationManagerCompat.IMPORTANCE_LOW,
             sound = null,
             audioAttributes = null,
-            vibrationEnabled = false)
+            vibrationEnabled = false,
+            showBadge = false)
 
         // 清理历史渠道（无效 ID 调用无副作用）
         LEGACY_CHANNEL_IDS.forEach { manager.deleteNotificationChannel(it) }
@@ -111,13 +117,15 @@ class NotificationSoundManager(private val context: Context) {
         importance: Int,
         sound: Uri?,
         audioAttributes: AudioAttributes?,
-        vibrationEnabled: Boolean
+        vibrationEnabled: Boolean,
+        showBadge: Boolean
     ) {
         val channel = NotificationChannelCompat
             .Builder(channelId, importance)
             .setName(context.getString(nameRes))
             .setSound(sound, audioAttributes)
             .setVibrationEnabled(vibrationEnabled)
+            .setShowBadge(showBadge)
             .build()
         manager.createNotificationChannel(channel)
     }

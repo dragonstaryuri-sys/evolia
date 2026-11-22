@@ -7,6 +7,7 @@ import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
 import me.rerere.rikkahub.core.data.db.entity.AssistantUnreadCount
 import me.rerere.rikkahub.core.data.db.entity.ChatUnreadMessageEntity
+import me.rerere.rikkahub.core.data.db.entity.UnreadNodeDetail
 
 @Dao
 interface ChatUnreadDAO {
@@ -35,6 +36,33 @@ interface ChatUnreadDAO {
         """
     )
     fun observeUnreadCountByAssistant(): Flow<List<AssistantUnreadCount>>
+
+    /**
+     * 未读节点明细（含 assistantId），按节点创建时间倒序。
+     * 外部通知用它挑选「主智能体最新一条未读」并拆分主/其他智能体数量。
+     */
+    @Query(
+        """
+        SELECT u.node_id AS node_id, u.conversation_id AS conversation_id,
+               u.created_at AS created_at, c.assistant_id AS assistant_id
+        FROM chat_unread_messages u
+        INNER JOIN conversationentity c ON u.conversation_id = c.id
+        ORDER BY u.created_at DESC, u.node_id DESC
+        """
+    )
+    fun observeUnreadNodeDetails(): Flow<List<UnreadNodeDetail>>
+
+    /** 一次性快照版本（后台 Worker 触发通知时避免等待 Flow 首帧）。 */
+    @Query(
+        """
+        SELECT u.node_id AS node_id, u.conversation_id AS conversation_id,
+               u.created_at AS created_at, c.assistant_id AS assistant_id
+        FROM chat_unread_messages u
+        INNER JOIN conversationentity c ON u.conversation_id = c.id
+        ORDER BY u.created_at DESC, u.node_id DESC
+        """
+    )
+    suspend fun getUnreadNodeDetails(): List<UnreadNodeDetail>
 
     /**
      * 清理指向不存在节点的孤儿未读记录（DatabaseSanitizer 恢复期间外键关闭，

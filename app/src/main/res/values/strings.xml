@@ -2218,6 +2218,9 @@
   <string name="notification_channel_incoming_call">AI calls</string>
   <string name="notification_channel_background_task">Background tasks</string>
   <string name="notification_action_cancel_task">Cancel task</string>
+  <string name="notification_unread_others_title">Other agents</string>
+  <string name="notification_unread_count_format">%1$d unread messages</string>
+  <string name="notification_unread_new_message">New message</string>
   <string name="call_ringtone_page_title">Call ringtone</string>
   <string name="call_ringtone_system_default">System ringtone</string>
   <string name="call_ringtone_custom">Custom ringtone</string>
