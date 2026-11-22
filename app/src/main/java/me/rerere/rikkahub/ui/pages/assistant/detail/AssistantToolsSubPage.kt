@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -25,7 +26,9 @@ import me.rerere.rikkahub.ui.components.ui.HapticSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -49,6 +52,7 @@ import me.rerere.rikkahub.ui.components.ui.Select
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.pages.setting.components.SettingsGroup
 import me.rerere.rikkahub.ui.pages.setting.components.SettingGroupItem
+import me.rerere.rikkahub.ui.pages.setting.components.CollapsibleSettingsGroup
 import me.rerere.rikkahub.ui.theme.AppShapes
 import me.rerere.rikkahub.ui.theme.groupContainerColor
 import me.rerere.search.SearchServiceOptions
@@ -164,7 +168,8 @@ fun AssistantToolsSubPage(
         }
 
         // ═══════════════════════════════════════════════════════════════════
-        // LOCAL TOOLS GROUP
+        // LOCAL TOOLS GROUP（2026-11-22：按用途拆成 4 个可折叠分组，
+        // 默认展开「有已启用项」的分组，减少长列表噪音）
         // ═══════════════════════════════════════════════════════════════════
         val deviceControlPermissionLauncher = rememberLauncherForActivityResult(
             ActivityResultContracts.RequestMultiplePermissions()
@@ -173,57 +178,31 @@ fun AssistantToolsSubPage(
             onUpdate(assistant.copy(localTools = newLocalTools))
         }
 
+        val callControlPermissionLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestPermission()
+        ) { granted ->
+            if (granted) {
+                val newLocalTools = assistant.localTools + LocalToolOption.CallControl
+                onUpdate(assistant.copy(localTools = newLocalTools))
+            }
+        }
+
         // 摄像头拍照功能已合并到 Device Control 开关下（共享 CAMERA 权限申请）
 
-        SettingsGroup(title = stringResource(R.string.assistant_page_tab_local_tools)) {
+        // ---------- 系统与设备 ----------
+        CollapsibleLocalToolGroup(
+            title = "系统与设备",
+            tools = buildList {
+                if (assistant.isMain) {
+                    add(LocalToolOption.DeviceControl)
+                    add(LocalToolOption.PeekUser)
+                }
+                add(LocalToolOption.CallControl)
+                add(LocalToolOption.PrintContent)
+            },
+            enabledTools = assistant.localTools,
+        ) {
             if (assistant.isMain) {
-                // Schedule Management
-                SettingGroupItem(
-                    title = stringResource(R.string.discover_page_schedule),
-                    subtitle = stringResource(R.string.schedule_button_tip),
-                    trailing = {
-                        HapticSwitch(
-                            checked = assistant.localTools.contains(LocalToolOption.ScheduleManagement),
-                            onCheckedChange = { enabled ->
-                                val newLocalTools = if (enabled) {
-                                    assistant.localTools + LocalToolOption.ScheduleManagement
-                                } else {
-                                    assistant.localTools - LocalToolOption.ScheduleManagement
-                                }
-                                onUpdate(assistant.copy(localTools = newLocalTools))
-                            }
-                        )
-                    },
-                    onClick = {
-                        val enabled = !assistant.localTools.contains(LocalToolOption.ScheduleManagement)
-                        val newLocalTools = if (enabled) {
-                            assistant.localTools + LocalToolOption.ScheduleManagement
-                        } else {
-                            assistant.localTools - LocalToolOption.ScheduleManagement
-                        }
-                        onUpdate(assistant.copy(localTools = newLocalTools))
-                    }
-                )
-
-                // JavaScript Engine
-                SettingGroupItem(
-                    title = stringResource(R.string.assistant_page_local_tools_javascript_engine_title),
-                    subtitle = stringResource(R.string.assistant_page_local_tools_javascript_engine_desc),
-                    trailing = {
-                        HapticSwitch(
-                            checked = assistant.localTools.contains(LocalToolOption.JavascriptEngine),
-                            onCheckedChange = { enabled ->
-                                val newLocalTools = if (enabled) {
-                                    assistant.localTools + LocalToolOption.JavascriptEngine
-                                } else {
-                                    assistant.localTools - LocalToolOption.JavascriptEngine
-                                }
-                                onUpdate(assistant.copy(localTools = newLocalTools))
-                            }
-                        )
-                    }
-                )
-
                 // Device Control（含摄像头拍照功能，已合并）
                 SettingGroupItem(
                     title = stringResource(R.string.assistant_tools_device_control_title),
@@ -258,64 +237,6 @@ fun AssistantToolsSubPage(
                     }
                 )
 
-                // Python Engine
-                val pythonOption = assistant.localTools.filterIsInstance<LocalToolOption.PythonEngine>().firstOrNull()
-                SettingGroupItem(
-                    title = stringResource(R.string.assistant_page_local_tools_python_engine_title),
-                    subtitle = stringResource(R.string.assistant_page_local_tools_python_engine_desc),
-                    trailing = {
-                        HapticSwitch(
-                            checked = pythonOption != null,
-                            onCheckedChange = { enabled ->
-                                val newLocalTools = if (enabled) {
-                                    assistant.localTools + LocalToolOption.PythonEngine
-                                } else {
-                                    assistant.localTools.filterNot { it is LocalToolOption.PythonEngine }
-                                }
-                                onUpdate(assistant.copy(localTools = newLocalTools))
-                            }
-                        )
-                    }
-                )
-
-                val automationEnabled = assistant.localTools.contains(LocalToolOption.AgentAutomation)
-                SettingGroupItem(
-                    title = stringResource(R.string.agent_automation_title),
-                    subtitle = stringResource(R.string.agent_automation_desc),
-                    trailing = {
-                        HapticSwitch(
-                            checked = automationEnabled,
-                            onCheckedChange = { enabled ->
-                                val newLocalTools = if (enabled) {
-                                    assistant.localTools + LocalToolOption.AgentAutomation
-                                } else {
-                                    assistant.localTools - LocalToolOption.AgentAutomation
-                                }
-                                onUpdate(assistant.copy(localTools = newLocalTools))
-                            }
-                        )
-                    }
-                )
-
-                // Web Page Reader
-                SettingGroupItem(
-                    title = stringResource(R.string.assistant_page_local_tools_web_page_reader_title),
-                    subtitle = stringResource(R.string.assistant_page_local_tools_web_page_reader_desc),
-                    trailing = {
-                        HapticSwitch(
-                            checked = assistant.localTools.contains(LocalToolOption.WebPageReader),
-                            onCheckedChange = { enabled ->
-                                val newLocalTools = if (enabled) {
-                                    assistant.localTools + LocalToolOption.WebPageReader
-                                } else {
-                                    assistant.localTools - LocalToolOption.WebPageReader
-                                }
-                                onUpdate(assistant.copy(localTools = newLocalTools))
-                            }
-                        )
-                    }
-                )
-
                 // Peek User (手机状态监控)
                 SettingGroupItem(
                     title = stringResource(R.string.assistant_page_local_tools_peek_user_title),
@@ -334,106 +255,9 @@ fun AssistantToolsSubPage(
                         )
                     }
                 )
-
             }
-
-            // 摄像头拍照已合并到 Device Control 开关下，不再单独显示
-
-            // Print Content (Available for all assistants)：打印内容到热敏打印机
-            val printContentEnabled = assistant.localTools.contains(LocalToolOption.PrintContent)
-            SettingGroupItem(
-                title = stringResource(R.string.assistant_page_local_tools_print_content_title),
-                subtitle = stringResource(R.string.assistant_page_local_tools_print_content_desc),
-                trailing = {
-                    HapticSwitch(
-                        checked = printContentEnabled,
-                        onCheckedChange = { enabled ->
-                            val newLocalTools = if (enabled) {
-                                assistant.localTools + LocalToolOption.PrintContent
-                            } else {
-                                assistant.localTools - LocalToolOption.PrintContent
-                            }
-                            onUpdate(assistant.copy(localTools = newLocalTools))
-                        }
-                    )
-                },
-                onClick = {
-                    val enabled = !printContentEnabled
-                    val newLocalTools = if (enabled) {
-                        assistant.localTools + LocalToolOption.PrintContent
-                    } else {
-                        assistant.localTools - LocalToolOption.PrintContent
-                    }
-                    onUpdate(assistant.copy(localTools = newLocalTools))
-                }
-            )
-
-            // Email Service (Available for all assistants)
-            val emailEnabled = assistant.localTools.contains(LocalToolOption.EmailService)
-            SettingGroupItem(
-                title = stringResource(R.string.assistant_page_local_tools_email_service_title),
-                subtitle = stringResource(R.string.assistant_page_local_tools_email_service_desc),
-                trailing = {
-                    HapticSwitch(
-                        checked = emailEnabled,
-                        onCheckedChange = { enabled ->
-                            val newLocalTools = if (enabled) {
-                                assistant.localTools + LocalToolOption.EmailService
-                            } else {
-                                assistant.localTools - LocalToolOption.EmailService
-                            }
-                            onUpdate(assistant.copy(localTools = newLocalTools))
-                        }
-                    )
-                }
-            )
-            // 小机电台（按需 Schema 双固定工具，AGENTS.md 12.4）
-            val radioEnabled = assistant.localTools.contains(LocalToolOption.RadioStation)
-            SettingGroupItem(
-                title = stringResource(R.string.assistant_tools_radio_title),
-                subtitle = stringResource(R.string.assistant_tools_radio_desc),
-                trailing = {
-                    HapticSwitch(
-                        checked = radioEnabled,
-                        onCheckedChange = { enabled ->
-                            val newLocalTools = if (enabled) {
-                                assistant.localTools + LocalToolOption.RadioStation
-                            } else {
-                                assistant.localTools - LocalToolOption.RadioStation
-                            }
-                            onUpdate(assistant.copy(localTools = newLocalTools))
-                        }
-                    )
-                }
-            )
-            // Image Generation
-            SettingGroupItem(
-                title = stringResource(R.string.img_gen_title),
-                subtitle = stringResource(R.string.assistant_page_local_tools_image_generation_desc),
-                trailing = {
-                    HapticSwitch(
-                        checked = assistant.localTools.contains(LocalToolOption.ImageGeneration),
-                        onCheckedChange = { enabled ->
-                            val newLocalTools = if (enabled) {
-                                assistant.localTools + LocalToolOption.ImageGeneration
-                            } else {
-                                assistant.localTools - LocalToolOption.ImageGeneration
-                            }
-                            onUpdate(assistant.copy(localTools = newLocalTools))
-                        }
-                    )
-                }
-            )
 
             // Call Control（语音通话控制：拨打/挂断）
-            val callControlPermissionLauncher = rememberLauncherForActivityResult(
-                ActivityResultContracts.RequestPermission()
-            ) { granted ->
-                if (granted) {
-                    val newLocalTools = assistant.localTools + LocalToolOption.CallControl
-                    onUpdate(assistant.copy(localTools = newLocalTools))
-                }
-            }
             val callControlEnabled = assistant.localTools.contains(LocalToolOption.CallControl)
             SettingGroupItem(
                 title = "语音通话控制",
@@ -462,21 +286,98 @@ fun AssistantToolsSubPage(
                 }
             )
 
-            // Update Profile (资料维护)
-            // 改造：只有主智能体显示，且默认开启（业务上主智能体通常自带此工具）。
-            if (assistant.isMain) {
-                val updateProfileEnabled = assistant.localTools.contains(LocalToolOption.UpdateProfile)
+            // Print Content：打印内容到热敏打印机
+            val printContentEnabled = assistant.localTools.contains(LocalToolOption.PrintContent)
+            SettingGroupItem(
+                title = stringResource(R.string.assistant_page_local_tools_print_content_title),
+                subtitle = stringResource(R.string.assistant_page_local_tools_print_content_desc),
+                trailing = {
+                    HapticSwitch(
+                        checked = printContentEnabled,
+                        onCheckedChange = { enabled ->
+                            val newLocalTools = if (enabled) {
+                                assistant.localTools + LocalToolOption.PrintContent
+                            } else {
+                                assistant.localTools - LocalToolOption.PrintContent
+                            }
+                            onUpdate(assistant.copy(localTools = newLocalTools))
+                        }
+                    )
+                },
+                onClick = {
+                    val enabled = !printContentEnabled
+                    val newLocalTools = if (enabled) {
+                        assistant.localTools + LocalToolOption.PrintContent
+                    } else {
+                        assistant.localTools - LocalToolOption.PrintContent
+                    }
+                    onUpdate(assistant.copy(localTools = newLocalTools))
+                }
+            )
+        }
+
+        // ---------- 执行环境（仅主智能体） ----------
+        if (assistant.isMain) {
+            CollapsibleLocalToolGroup(
+                title = "执行环境",
+                tools = listOf(
+                    LocalToolOption.JavascriptEngine,
+                    LocalToolOption.PythonEngine,
+                    LocalToolOption.WebPageReader,
+                ),
+                enabledTools = assistant.localTools,
+            ) {
+                // JavaScript Engine
                 SettingGroupItem(
-                    title = stringResource(R.string.assistant_page_local_tools_update_profile_title),
-                    subtitle = stringResource(R.string.assistant_page_local_tools_update_profile_desc),
+                    title = stringResource(R.string.assistant_page_local_tools_javascript_engine_title),
+                    subtitle = stringResource(R.string.assistant_page_local_tools_javascript_engine_desc),
                     trailing = {
                         HapticSwitch(
-                            checked = updateProfileEnabled,
+                            checked = assistant.localTools.contains(LocalToolOption.JavascriptEngine),
                             onCheckedChange = { enabled ->
                                 val newLocalTools = if (enabled) {
-                                    assistant.localTools + LocalToolOption.UpdateProfile
+                                    assistant.localTools + LocalToolOption.JavascriptEngine
                                 } else {
-                                    assistant.localTools - LocalToolOption.UpdateProfile
+                                    assistant.localTools - LocalToolOption.JavascriptEngine
+                                }
+                                onUpdate(assistant.copy(localTools = newLocalTools))
+                            }
+                        )
+                    }
+                )
+
+                // Python Engine
+                val pythonOption = assistant.localTools.filterIsInstance<LocalToolOption.PythonEngine>().firstOrNull()
+                SettingGroupItem(
+                    title = stringResource(R.string.assistant_page_local_tools_python_engine_title),
+                    subtitle = stringResource(R.string.assistant_page_local_tools_python_engine_desc),
+                    trailing = {
+                        HapticSwitch(
+                            checked = pythonOption != null,
+                            onCheckedChange = { enabled ->
+                                val newLocalTools = if (enabled) {
+                                    assistant.localTools + LocalToolOption.PythonEngine
+                                } else {
+                                    assistant.localTools.filterNot { it is LocalToolOption.PythonEngine }
+                                }
+                                onUpdate(assistant.copy(localTools = newLocalTools))
+                            }
+                        )
+                    }
+                )
+
+                // Web Page Reader
+                SettingGroupItem(
+                    title = stringResource(R.string.assistant_page_local_tools_web_page_reader_title),
+                    subtitle = stringResource(R.string.assistant_page_local_tools_web_page_reader_desc),
+                    trailing = {
+                        HapticSwitch(
+                            checked = assistant.localTools.contains(LocalToolOption.WebPageReader),
+                            onCheckedChange = { enabled ->
+                                val newLocalTools = if (enabled) {
+                                    assistant.localTools + LocalToolOption.WebPageReader
+                                } else {
+                                    assistant.localTools - LocalToolOption.WebPageReader
                                 }
                                 onUpdate(assistant.copy(localTools = newLocalTools))
                             }
@@ -484,6 +385,97 @@ fun AssistantToolsSubPage(
                     }
                 )
             }
+        }
+
+        // ---------- 日程与自动化（仅主智能体） ----------
+        if (assistant.isMain) {
+            CollapsibleLocalToolGroup(
+                title = "日程与自动化",
+                tools = listOf(
+                    LocalToolOption.ScheduleManagement,
+                    LocalToolOption.AgentAutomation,
+                ),
+                enabledTools = assistant.localTools,
+            ) {
+                // Schedule Management
+                SettingGroupItem(
+                    title = stringResource(R.string.discover_page_schedule),
+                    subtitle = stringResource(R.string.schedule_button_tip),
+                    trailing = {
+                        HapticSwitch(
+                            checked = assistant.localTools.contains(LocalToolOption.ScheduleManagement),
+                            onCheckedChange = { enabled ->
+                                val newLocalTools = if (enabled) {
+                                    assistant.localTools + LocalToolOption.ScheduleManagement
+                                } else {
+                                    assistant.localTools - LocalToolOption.ScheduleManagement
+                                }
+                                onUpdate(assistant.copy(localTools = newLocalTools))
+                            }
+                        )
+                    },
+                    onClick = {
+                        val enabled = !assistant.localTools.contains(LocalToolOption.ScheduleManagement)
+                        val newLocalTools = if (enabled) {
+                            assistant.localTools + LocalToolOption.ScheduleManagement
+                        } else {
+                            assistant.localTools - LocalToolOption.ScheduleManagement
+                        }
+                        onUpdate(assistant.copy(localTools = newLocalTools))
+                    }
+                )
+
+                val automationEnabled = assistant.localTools.contains(LocalToolOption.AgentAutomation)
+                SettingGroupItem(
+                    title = stringResource(R.string.agent_automation_title),
+                    subtitle = stringResource(R.string.agent_automation_desc),
+                    trailing = {
+                        HapticSwitch(
+                            checked = automationEnabled,
+                            onCheckedChange = { enabled ->
+                                val newLocalTools = if (enabled) {
+                                    assistant.localTools + LocalToolOption.AgentAutomation
+                                } else {
+                                    assistant.localTools - LocalToolOption.AgentAutomation
+                                }
+                                onUpdate(assistant.copy(localTools = newLocalTools))
+                            }
+                        )
+                    }
+                )
+            }
+        }
+
+        // ---------- 沟通与创作 ----------
+        CollapsibleLocalToolGroup(
+            title = "沟通与创作",
+            tools = buildList {
+                add(LocalToolOption.EmailService)
+                add(LocalToolOption.RadioStation)
+                add(LocalToolOption.ImageGeneration)
+                if (assistant.isMain) add(LocalToolOption.UpdateProfile)
+            },
+            enabledTools = assistant.localTools,
+        ) {
+            // Email Service (Available for all assistants)
+            val emailEnabled = assistant.localTools.contains(LocalToolOption.EmailService)
+            SettingGroupItem(
+                title = stringResource(R.string.assistant_page_local_tools_email_service_title),
+                subtitle = stringResource(R.string.assistant_page_local_tools_email_service_desc),
+                trailing = {
+                    HapticSwitch(
+                        checked = emailEnabled,
+                        onCheckedChange = { enabled ->
+                            val newLocalTools = if (enabled) {
+                                assistant.localTools + LocalToolOption.EmailService
+                            } else {
+                                assistant.localTools - LocalToolOption.EmailService
+                            }
+                            onUpdate(assistant.copy(localTools = newLocalTools))
+                        }
+                    )
+                }
+            )
 
             // 警告提示：如果开启了邮件工具但没配置全局账号/授权码
             val isEmailConfigured =
@@ -501,6 +493,67 @@ fun AssistantToolsSubPage(
                     },
                     onClick = {
                         navController.navigate(Screen.SettingEmail)
+                    }
+                )
+            }
+
+            // 小机电台（按需 Schema 双固定工具，AGENTS.md 12.4）
+            val radioEnabled = assistant.localTools.contains(LocalToolOption.RadioStation)
+            SettingGroupItem(
+                title = stringResource(R.string.assistant_tools_radio_title),
+                subtitle = stringResource(R.string.assistant_tools_radio_desc),
+                trailing = {
+                    HapticSwitch(
+                        checked = radioEnabled,
+                        onCheckedChange = { enabled ->
+                            val newLocalTools = if (enabled) {
+                                assistant.localTools + LocalToolOption.RadioStation
+                            } else {
+                                assistant.localTools - LocalToolOption.RadioStation
+                            }
+                            onUpdate(assistant.copy(localTools = newLocalTools))
+                        }
+                    )
+                }
+            )
+
+            // Image Generation
+            SettingGroupItem(
+                title = stringResource(R.string.img_gen_title),
+                subtitle = stringResource(R.string.assistant_page_local_tools_image_generation_desc),
+                trailing = {
+                    HapticSwitch(
+                        checked = assistant.localTools.contains(LocalToolOption.ImageGeneration),
+                        onCheckedChange = { enabled ->
+                            val newLocalTools = if (enabled) {
+                                assistant.localTools + LocalToolOption.ImageGeneration
+                            } else {
+                                assistant.localTools - LocalToolOption.ImageGeneration
+                            }
+                            onUpdate(assistant.copy(localTools = newLocalTools))
+                        }
+                    )
+                }
+            )
+
+            // Update Profile (资料维护)：仅主智能体
+            if (assistant.isMain) {
+                val updateProfileEnabled = assistant.localTools.contains(LocalToolOption.UpdateProfile)
+                SettingGroupItem(
+                    title = stringResource(R.string.assistant_page_local_tools_update_profile_title),
+                    subtitle = stringResource(R.string.assistant_page_local_tools_update_profile_desc),
+                    trailing = {
+                        HapticSwitch(
+                            checked = updateProfileEnabled,
+                            onCheckedChange = { enabled ->
+                                val newLocalTools = if (enabled) {
+                                    assistant.localTools + LocalToolOption.UpdateProfile
+                                } else {
+                                    assistant.localTools - LocalToolOption.UpdateProfile
+                                }
+                                onUpdate(assistant.copy(localTools = newLocalTools))
+                            }
+                        )
                     }
                 )
             }
@@ -572,4 +625,31 @@ fun AssistantToolsSubPage(
 /**
  * 滑条设置卡片（与 AssistantContextManagementSubPage 同款样式）。
  */
+
+/**
+ * 本地工具的可折叠分类分组：标题行显示「已开启 x/y」，
+ * 默认展开有已启用项的分组；展开状态用 rememberSaveable 保持。
+ */
+@Composable
+private fun CollapsibleLocalToolGroup(
+    title: String,
+    tools: List<LocalToolOption>,
+    enabledTools: List<LocalToolOption>,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    // 旧数据的 CameraCapture 等价于 DeviceControl，计入已开启数量
+    val normalizedEnabled = enabledTools.map {
+        @Suppress("DEPRECATION")
+        if (it is LocalToolOption.CameraCapture) LocalToolOption.DeviceControl else it
+    }
+    val enabledCount = tools.count { normalizedEnabled.contains(it) }
+    var expanded by rememberSaveable(title) { mutableStateOf(enabledCount > 0) }
+    CollapsibleSettingsGroup(
+        title = title,
+        expanded = expanded,
+        onToggle = { expanded = !expanded },
+        badge = "已开启 $enabledCount/${tools.size}",
+        content = content
+    )
+}
 
