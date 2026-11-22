@@ -2703,7 +2703,7 @@ class LocalTools(
                             })
                             put("aspect_ratio", buildJsonObject {
                                 put("type", "string")
-                                put("description", "图像纵横比：SQUARE (1:1), PORTRAIT (2:3), LANDSCAPE (3:2)")
+                                put("description", "图像纵横比：SQUARE (1:1), PORTRAIT (竖屏), LANDSCAPE (横屏)，默认 PORTRAIT")
                                 put("enum", JsonArray(listOf(JsonPrimitive("SQUARE"), JsonPrimitive("PORTRAIT"), JsonPrimitive("LANDSCAPE"))))
                             })
                             put("width", buildJsonObject {
@@ -2727,8 +2727,8 @@ class LocalTools(
                 execute = { args ->
                     val prompt = args.jsonObject["prompt"]?.jsonPrimitive?.contentOrNull ?: ""
                     val numImages = (args.jsonObject["num_images"]?.jsonPrimitive?.intOrNull ?: 1).coerceIn(1, 4)
-                    val aspectRatioStr = args.jsonObject["aspect_ratio"]?.jsonPrimitive?.contentOrNull ?: "SQUARE"
-                    val aspectRatio = try { ImageAspectRatio.valueOf(aspectRatioStr) } catch (e: Exception) { ImageAspectRatio.SQUARE }
+                    val aspectRatioStr = args.jsonObject["aspect_ratio"]?.jsonPrimitive?.contentOrNull ?: "PORTRAIT"
+                    val aspectRatio = try { ImageAspectRatio.valueOf(aspectRatioStr) } catch (e: Exception) { ImageAspectRatio.PORTRAIT }
                     val imageUrl = args.jsonObject["image_url"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
                     // 显式宽高：两者同时提供才生效（只传一个回落 aspect_ratio），范围收敛到 256-4096
                     val requestedWidth = args.jsonObject["width"]?.jsonPrimitive?.intOrNull
