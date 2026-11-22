@@ -22,6 +22,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Input
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -34,6 +36,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -73,8 +77,8 @@ import me.rerere.rikkahub.ui.components.extension.ExtensionPermissionDialog
 import me.rerere.rikkahub.ui.components.extension.PendingExtensionPermissionRequest
 import me.rerere.rikkahub.ui.components.extension.permissionDisplayName
 import me.rerere.rikkahub.ui.components.ui.ToastType
-import me.rerere.rikkahub.ui.components.ui.CapsuleTabRow
-import me.rerere.rikkahub.ui.components.ui.CapsuleTextTab
+
+
 import me.rerere.rikkahub.ui.components.ui.HapticSwitch
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.nav.OneUITopAppBar
@@ -253,20 +257,31 @@ fun ExtensionWorkshopPage(
                 },
             )
         },
+        // 底部 tab（2026-11-22：改用数据备份页同款 M3 NavigationBar，图标+文字）
+        bottomBar = {
+            NavigationBar {
+                NavigationBarItem(
+                    selected = pagerState.currentPage == 0,
+                    icon = { Icon(Icons.Rounded.Storefront, null) },
+                    label = { Text(tabTitles[0]) },
+                    onClick = { scope.launch { pagerState.animateScrollToPage(0) } },
+                )
+                NavigationBarItem(
+                    selected = pagerState.currentPage == 1,
+                    icon = { Icon(Icons.Rounded.Extension, null) },
+                    label = { Text(tabTitles[1]) },
+                    onClick = { scope.launch { pagerState.animateScrollToPage(1) } },
+                )
+                NavigationBarItem(
+                    selected = pagerState.currentPage == 2,
+                    icon = { Icon(Icons.Rounded.Description, null) },
+                    label = { Text(tabTitles[2]) },
+                    onClick = { scope.launch { pagerState.animateScrollToPage(2) } },
+                )
+            }
+        },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            // 胶囊 tab（2026-11-22：由顶部 SecondaryTabRow 改为胶囊组件）
-            CapsuleTabRow(
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp)
-            ) {
-                tabTitles.forEachIndexed { index, title ->
-                    CapsuleTextTab(
-                        selected = pagerState.currentPage == index,
-                        onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
-                        text = title,
-                    )
-                }
-            }
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize(),

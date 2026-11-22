@@ -1,6 +1,6 @@
 package me.rerere.rikkahub.ui.components.ui
 
-import androidx.compose.animation.animateColorAsState
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,16 +16,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+
+
 import androidx.compose.ui.unit.dp
 import me.rerere.rikkahub.ui.theme.AppShapes
 
@@ -97,75 +97,5 @@ fun RowScope.CapsuleTab(
             },
             modifier = Modifier.size(24.dp)
         )
-    }
-}
-
-/**
- * 内联胶囊 tab 容器：与 [FloatingCapsuleTabBar] 同款视觉，但不悬浮、
- * 不吸底，用于页面内容顶部需要「场景/视图切换」的文字胶囊分组
- * （如拓展中心的 市场 / 我的拓展 / 草稿箱）。
- */
-@Composable
-fun CapsuleTabRow(
-    modifier: Modifier = Modifier,
-    content: @Composable RowScope.() -> Unit,
-) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = AppShapes.CardLarge,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 6.dp,
-        shadowElevation = 8.dp
-    ) {
-        Row(
-            modifier = Modifier.padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            content = content
-        )
-    }
-}
-
-/** 文字胶囊 tab：选中态 primaryContainer 胶囊底，未选中透明；等宽平分。 */
-@Composable
-fun RowScope.CapsuleTextTab(
-    selected: Boolean,
-    onClick: () -> Unit,
-    text: String,
-) {
-    val containerColor by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.primaryContainer
-        } else {
-            Color.Transparent
-        },
-        label = "capsuleTextTabContainer"
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.onPrimaryContainer
-        } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
-        },
-        label = "capsuleTextTabContent"
-    )
-    Surface(
-        onClick = { if (!selected) onClick() },
-        shape = AppShapes.ButtonPill,
-        color = containerColor,
-        contentColor = contentColor,
-        modifier = Modifier.weight(1f)
-    ) {
-        Box(
-            modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = text,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
     }
 }
