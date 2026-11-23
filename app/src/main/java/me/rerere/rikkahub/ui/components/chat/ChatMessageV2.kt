@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -55,7 +56,9 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -510,6 +513,8 @@ fun ChatMessageTurn(
     shownTranscriptions: MutableSet<String>,
     // 手动为指定 Audio 重新发起 ASR（首次 ASR 失败时长按菜单"转文字"使用）
     onManualTranscribe: (nodeId: Uuid, audioUrl: String) -> Unit = { _, _ -> },
+    /** 点击用户消息中的引用卡片跳转被引用的原消息（messageId） */
+    onJumpToMessage: (String) -> Unit = {},
 ) {
     val settings = LocalSettings.current
     val navController = LocalNavController.current
@@ -619,6 +624,7 @@ fun ChatMessageTurn(
                     onAudioLongClick = { node, audio ->
                         voiceActionTarget = VoiceActionTarget(node, audio)
                     },
+                    onJumpToMessage = onJumpToMessage,
                     modifier = modifier
                 )
             }
@@ -781,7 +787,8 @@ private sealed class UserRenderItem {
     data class TextItem(
         override val node: MessageNode,
         val part: UIMessagePart.Text,
-        val quoteMarkdown: String,
+        /** 该 node 携带的引用（旧数据/未引用为 null）；渲染为可点击跳转的引用卡片 */
+        val quotePart: UIMessagePart.Quote?,
         override val isFirstInTurn: Boolean,
         override val isLastInTurn: Boolean,
         override val totalInTurn: Int,
@@ -790,11 +797,64 @@ private sealed class UserRenderItem {
     data class AudioItem(
         override val node: MessageNode,
         val part: UIMessagePart.Audio,
-        val quoteMarkdown: String,
+        /** 该 node 携带的引用（旧数据/未引用为 null）；渲染为可点击跳转的引用卡片 */
+        val quotePart: UIMessagePart.Quote?,
         override val isFirstInTurn: Boolean,
         override val isLastInTurn: Boolean,
         override val totalInTurn: Int,
     ) : UserRenderItem()
+}
+
+/**
+ * 引用卡片（微信样式）：左竖线 + 发送者名 + 内容预览。
+ * 长内容仅显示前 2 行（省略号截断），点击跳转被引用的原消息。
+ * 使用主题语义色，深浅色模式自动适配。
+ */
+@Composable
+private fun QuoteRefCard(
+    quote: UIMessagePart.Quote,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = modifier
+            .clip(MaterialTheme.shapes.small)
+            .clickable(onClick = onClick)
+    ) {
+        Row {
+            Box(
+                modifier = Modifier
+                    .width(2.dp)
+                    .fillMaxHeight()
+                    .padding(vertical = 6.dp)
+                    .background(MaterialTheme.colorScheme.primary, MaterialTheme.shapes.small)
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = quote.senderName,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(1.dp))
+                Text(
+                    text = quote.displayContent ?: quote.content,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
 }
 
 /**
@@ -821,6 +881,8 @@ private fun UserMessageTurn(
     selectedItems: MutableList<Uuid>,
     shownTranscriptions: MutableSet<String>,
     onAudioLongClick: (node: MessageNode, audio: UIMessagePart.Audio) -> Unit,
+    /** 点击引用卡片跳转被引用的原消息（messageId），由 ChatPage 触发分页窗口切换与定位滚动 */
+    onJumpToMessage: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val navController = LocalNavController.current
@@ -875,42 +937,26 @@ private fun UserMessageTurn(
                     node.currentMessage.parts.forEach { part ->
                         when (part) {
                             is UIMessagePart.Text -> {
-                                // 每个 node 的首个渲染项前显示该 node 自己的引用块
-                                val quote = if (firstPartInNode && quotePart != null) {
-                                    buildString {
-                                        append("> ")
-                                        append(quotePart.senderName)
-                                        append(": ")
-                                        append((quotePart.displayContent ?: quotePart.content).replace("\n", "\n> "))
-                                        append("\n\n")
-                                    }
-                                } else ""
+                                // 每个 node 的首个渲染项前显示该 node 自己的引用卡片
+                                val quote = if (firstPartInNode) quotePart else null
                                 firstPartInNode = false
                                 flat += UserRenderItem.TextItem(
                                     node = node,
                                     part = part,
-                                    quoteMarkdown = quote,
+                                    quotePart = quote,
                                     isFirstInTurn = false,
                                     isLastInTurn = false,
                                     totalInTurn = 0
                                 )
                             }
                             is UIMessagePart.Audio -> {
-                                // 语音消息同样支持引用块显示
-                                val quote = if (firstPartInNode && quotePart != null) {
-                                    buildString {
-                                        append("> ")
-                                        append(quotePart.senderName)
-                                        append(": ")
-                                        append((quotePart.displayContent ?: quotePart.content).replace("\n", "\n> "))
-                                        append("\n\n")
-                                    }
-                                } else ""
+                                // 语音消息同样支持引用卡片显示
+                                val quote = if (firstPartInNode) quotePart else null
                                 firstPartInNode = false
                                 flat += UserRenderItem.AudioItem(
                                     node = node,
                                     part = part,
-                                    quoteMarkdown = quote,
+                                    quotePart = quote,
                                     isFirstInTurn = false,
                                     isLastInTurn = false,
                                     totalInTurn = 0
@@ -984,8 +1030,21 @@ private fun UserMessageTurn(
                                     }
                                 }
                             ) {
+                                // 引用卡片（微信样式）：长内容截断省略，点击跳转原消息
+                                item.quotePart?.let { q ->
+                                    QuoteRefCard(
+                                        quote = q,
+                                        onClick = {
+                                            val targetId = q.messageId
+                                            if (!targetId.isNullOrBlank()) onJumpToMessage(targetId)
+                                        },
+                                        modifier = Modifier
+                                            .widthIn(max = maxWidth)
+                                            .padding(bottom = 4.dp)
+                                    )
+                                }
                                 MarkdownBlock(
-                                    content = (item.quoteMarkdown + item.part.text).replaceRegexes(
+                                    content = item.part.text.replaceRegexes(
                                         assistant = assistant,
                                         scope = AssistantAffectScope.USER,
                                         visual = true,
@@ -1026,15 +1085,20 @@ private fun UserMessageTurn(
                                         .widthIn(max = maxWidth)
                                 )
                             }
-                            if (item.quoteMarkdown.isNotEmpty()) {
+                            if (item.quotePart != null) {
                                 Column(
                                     modifier = Modifier.weight(1f, fill = false),
                                     horizontalAlignment = Alignment.End
                                 ) {
-                                    MarkdownBlock(
-                                        content = item.quoteMarkdown,
-                                        onClickCitation = {},
-                                        modifier = Modifier.widthIn(max = maxWidth)
+                                    QuoteRefCard(
+                                        quote = item.quotePart,
+                                        onClick = {
+                                            val targetId = item.quotePart.messageId
+                                            if (!targetId.isNullOrBlank()) onJumpToMessage(targetId)
+                                        },
+                                        modifier = Modifier
+                                            .widthIn(max = maxWidth)
+                                            .padding(bottom = 4.dp)
                                     )
                                     audioBubble()
                                 }

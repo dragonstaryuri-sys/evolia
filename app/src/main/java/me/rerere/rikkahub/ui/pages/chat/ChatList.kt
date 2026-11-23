@@ -107,6 +107,8 @@ fun ChatList(
     isSyncing: Boolean = false,
     recentlyRestoredNodeIds: Set<Uuid> = emptySet(),
     targetMessageId: String? = null,
+    /** 点击用户消息中的引用卡片跳转被引用的原消息（messageId） */
+    onJumpToMessage: (String) -> Unit = {},
     onRegenerate: (UIMessage) -> Unit = {},
     onEdit: (UIMessage) -> Unit = {},
     onQuote: (UIMessage) -> Unit = {},
@@ -214,6 +216,7 @@ fun ChatList(
                         voiceMessagePlayer = voiceMessagePlayer,
                         shownTranscriptions = shownTranscriptions,
                         onManualTranscribe = onManualTranscribe,
+                        onJumpToMessage = onJumpToMessage,
                         onCallRecordClick = onCallRecordClick,
                         onRedialCall = onRedialCall,
                         onLongPressCallRecord = onLongPressCallRecord,
@@ -253,6 +256,7 @@ private fun SharedTransitionScope.ChatListNormal(
     voiceMessagePlayer: me.rerere.rikkahub.service.voice.VoiceMessagePlayer? = null,
     shownTranscriptions: MutableSet<String>,
     onManualTranscribe: (nodeId: Uuid, audioUrl: String) -> Unit = { _, _ -> },
+    onJumpToMessage: (String) -> Unit = {},
     onCallRecordClick: (me.rerere.rikkahub.core.data.db.entity.CallRecordEntity) -> Unit = {},
     onRedialCall: () -> Unit = {},
     onLongPressCallRecord: (me.rerere.rikkahub.core.data.db.entity.CallRecordEntity) -> Unit = {},
@@ -504,6 +508,7 @@ private fun SharedTransitionScope.ChatListNormal(
                                 selectedItems = selectedItems,
                                 shownTranscriptions = shownTranscriptions,
                                 onManualTranscribe = onManualTranscribe,
+                                onJumpToMessage = onJumpToMessage,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp, vertical = 4.dp)

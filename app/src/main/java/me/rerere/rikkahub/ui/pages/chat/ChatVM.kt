@@ -451,6 +451,14 @@ class ChatVM(
         viewModelScope.launch { paginationManager?.retry() }
     }
 
+    /**
+     * 点击引用卡片跳转被引用的原消息：目标消息可能不在当前分页窗口内，
+     * 以其为中心重建窗口（loadAroundMessage），随后 ChatList 按 targetMessageId 定位滚动。
+     */
+    fun jumpToMessage(messageId: String) {
+        viewModelScope.launch { paginationManager?.loadAroundMessage(messageId) }
+    }
+
     private fun initPaginationManager(assistantId: Uuid, targetMessageId: String? = null) {
         destroyPaginationManager()
         val manager = conversationRepo.createPaginationManager(assistantId)
@@ -720,9 +728,11 @@ class ChatVM(
     private val _conversationDeletedFlow = MutableSharedFlow<Conversation>()
     val conversationDeletedFlow: SharedFlow<Conversation> = _conversationDeletedFlow.asSharedFlow()
 
-    // 发送消息后通知 UI 滚动到底部（倒序列表中 index=0 即为最新消息）
-    private val _scrollToBottomEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    val scrollToBottomEvent: SharedFlow<Unit> = _scrollToBottomEvent.asSharedFlow()
+    // 发送消息后通知 UI 滚动到底部（倒序列表中 index=0 即为最新消息）。
+    // 参数 animated=true 走动画滚动（正常聊天），false 直接定位（历史检索窗口切换后
+    // 避免从历史位置到最新位置的长距离滚动动画）。
+    private val _scrollToBottomEvent = MutableSharedFlow<Boolean>(extraBufferCapacity = 1)
+    val scrollToBottomEvent: SharedFlow<Boolean> = _scrollToBottomEvent.asSharedFlow()
 
     fun markNodesAsRestored(nodeIds: Set<Uuid>) {
         _recentlyRestoredNodeIds.value = _recentlyRestoredNodeIds.value + nodeIds
@@ -931,6 +941,9 @@ class ChatVM(
             val assistant = settings.value.getAssistantByIdOrMain(conversation.value.assistantId)
             trackConversation(targetId)
 
+            // 引用以 Quote Part 结构落库（UI 渲染引用卡片、可点击跳转原消息）；
+            // 构建上下文时由 GenerationHandler 物化为「引用{发送者}在{时间}说的内容：」文本，
+            // 历史轮次不再丢失引用内容
             val processedContent = if (assistant != null) {
                 content.map { part ->
                     when (part) {
@@ -940,18 +953,27 @@ class ChatVM(
                 }
             } else content
 
+            // 检索历史窗口发送：发送前切换到最新分页窗口（复用 loadInitialLocked，仅加载
+            // 最新 BATCH_SIZE 条），保证 injectNewNode 不被 hasNewer=true 跳过，新消息
+            // 一定进入最新位置；同时清除 jumpTargetMessageId 定位状态。
+            // 切换必须在 sendMessage 之前：sendMessage 落库是异步的，先发后查 DB 会竞态丢节点。
+            val switchedToLatest = paginationManager?.switchToLatestWindow() ?: false
+
             chatService.sendMessage(
                 conversationId = targetId,
                 content = processedContent,
                 answer = answer,
                 includeSkipContextMessages = true
             )
-            // 注入新发送的节点到窗口
-            conversation.value.messageNodes.lastOrNull()?.let {
+            // 注入新发送的节点到窗口：sendMessage 同步更新 ChatService 内存快照，
+            // 优先从快照取最新节点，避免 conversation StateFlow 刷新延迟拿到旧节点
+            val serviceSnapshotNodes = chatService.getConversationFlow(targetId).value.messageNodes
+            (serviceSnapshotNodes.lastOrNull { it.currentMessage.role == MessageRole.USER }
+                ?: conversation.value.messageNodes.lastOrNull())?.let {
                 paginationManager?.injectNewNode(it)
             }
-            // 通知 UI 滚动到底部
-            _scrollToBottomEvent.tryEmit(Unit)
+            // 通知 UI 滚动到底部：窗口发生过切换时直接定位，避免长距离滚动动画
+            _scrollToBottomEvent.tryEmit(!switchedToLatest)
 
             // 优化2：文字发送后也走调度器
             // 如果此时有语音 pending ASR，就等所有 ASR 完成后统一触发一次 AI（同一 turn 合并发送）
@@ -1003,15 +1025,21 @@ class ChatVM(
                     put(AudioToTextTransformer.METADATA_DURATION_MS, durationMs)
                 }
             )
-            // 将引用消息转为 Quote parts，置于 Audio part 之前
+            // 引用以 Quote Part 结构落库（置于 Audio part 之前，UI 渲染引用卡片、可点击跳转）；
+            // 构建上下文时由 GenerationHandler 物化文本，历史轮次保留
             val quoteParts = quotedMessages.map { quote ->
                 UIMessagePart.Quote(
                     senderName = quote.senderName,
                     content = quote.content,
                     isUser = quote.isUser,
-                    displayContent = quote.displayContent
+                    displayContent = quote.displayContent,
+                    timestampText = quote.timestampText,
+                    messageId = quote.messageId
                 )
             }
+            // 检索历史窗口发送语音：发送前切换到最新分页窗口（与 handleMessageSend 一致），
+            // 避免 injectNewNode 被 hasNewer=true 跳过、新语音条不显示
+            val switchedToLatest = paginationManager?.switchToLatestWindow() ?: false
             chatService.sendMessage(
                 conversationId = targetId,
                 content = quoteParts + listOf(audioPart),
@@ -1031,8 +1059,8 @@ class ChatVM(
             // 否则回退到 ChatVM conversation 的最后一条节点。
             (insertedNode ?: conversation.value.messageNodes.lastOrNull())
                 ?.let { paginationManager?.injectNewNode(it) }
-            // 通知 UI 滚动到底部
-            _scrollToBottomEvent.tryEmit(Unit)
+            // 通知 UI 滚动到底部：窗口发生过切换时直接定位，避免长距离滚动动画
+            _scrollToBottomEvent.tryEmit(!switchedToLatest)
             if (nodeId == null) {
                 // 理论上不会发生：sendMessage 不抛异常就会插入节点
                 chatService.triggerAIResponse(conversationId = targetId)

@@ -39,7 +39,13 @@ data class QuotedMessage(
     val isUser: Boolean,
     // 预览卡片显示内容，null 时回退到 content。
     // 语音消息: content=转写文本(发给AI), displayContent=[语音]X''(预览显示)
-    val displayContent: String? = null
+    val displayContent: String? = null,
+    // 被引用的原始消息 ID（可选）。用于未来支持从引用内容定位/跳转原消息；
+    // 旧版本序列化数据无此字段，反序列化时回退 null，完全向后兼容。
+    val messageId: String? = null,
+    // 被引用消息的发送时间（已按 "yyyy/M/d HH:mm" 格式化，如 2026/9/26 12:12）。
+    // 发送时物化进引用前缀文本「引用{发送者}在{时间}说的内容：」；旧数据无此字段回退 null
+    val timestampText: String? = null
 )
 
 @Composable
@@ -130,7 +136,9 @@ class ChatInputState {
                 senderName = quote.senderName,
                 content = quote.content,
                 isUser = quote.isUser,
-                displayContent = quote.displayContent
+                displayContent = quote.displayContent,
+                timestampText = quote.timestampText,
+                messageId = quote.messageId
             )
         }
         return quoteParts + baseContents

@@ -29,7 +29,8 @@ class BuildLastUserMessagePartsTest {
     private fun quotePart() = UIMessagePart.Quote(
         senderName = "Evolia",
         content = "今天过得怎么样？",
-        isUser = false
+        isUser = false,
+        timestampText = "2026/9/26 12:12"
     )
 
     private fun textOf(parts: List<UIMessagePart>): String =
@@ -72,8 +73,8 @@ class BuildLastUserMessagePartsTest {
             supportsAudioInput = true,
             dynamicContext = "",
         )
-        // Quote 转为引用结构文本（无"用户回复："尾巴，回复由音频承载）
-        assertTrue(textOf(result).contains("引用你刚才说的内容："))
+        // Quote 转为引用结构文本（无"用户本轮问题："尾巴，回复由音频承载）
+        assertTrue(textOf(result).contains("引用Evolia在2026/9/26 12:12说的内容："))
         assertTrue(textOf(result).contains("今天过得怎么样？"))
         // 转写不进 prompt
         assertTrue(!textOf(result).contains("挺好的"))
@@ -142,7 +143,7 @@ class BuildLastUserMessagePartsTest {
         )
         // 与 Text 引用配对格式完全一致
         assertEquals(
-            "引用你刚才说的内容：\n> 今天过得怎么样？\n用户回复：挺好的",
+            "引用Evolia在2026/9/26 12:12说的内容：\n> 今天过得怎么样？\n用户本轮问题：挺好的",
             textOf(result)
         )
         assertEquals(0, result.filterIsInstance<UIMessagePart.Audio>().size)

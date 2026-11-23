@@ -191,6 +191,15 @@ fun ChatPage(
     }
 
     val chatListState = rememberLazyListState()
+
+    // 检索跳转定位目标（可变）：初始来自路由参数（历史检索跳转），
+    // 点击引用卡片跳转原消息时动态更新，ChatList 据此定位滚动
+    var targetMessageIdState by rememberSaveable { mutableStateOf(targetMessageId) }
+    // 检索跳转定位模式：仅控制 UI 呈现（TopBar 标题/返回按钮、返回键行为），
+    // 与输入框显示完全解耦——检索跳转后仍可正常输入、发送、引用。
+    // 发送成功（scrollToBottomEvent）后自动退出该模式，后续按正常聊天处理。
+    // 注意与 targetMessageIdState 解耦：引用卡片跳转只改定位目标，不进入该模式。
+    var isSearchJumpMode by rememberSaveable { mutableStateOf(!targetMessageId.isNullOrBlank()) }
     LaunchedEffect(isConversationLoaded) {
         if (isConversationLoaded && !vm.chatListInitialized) {
             vm.chatListInitialized = true
@@ -235,11 +244,19 @@ fun ChatPage(
         }
     }
 
-    // 监听滚动到底部事件（发送新消息后触发）
+    // 监听滚动到底部事件（发送新消息后触发）。
+    // animated=true 走动画滚动；false 表示刚从历史检索窗口切换到最新窗口，直接定位，
+    // 避免从历史位置到最新位置的长距离滚动动画。
+    // 发送成功同时退出检索定位模式（覆盖文字/语音/建议等所有发送路径）。
     LaunchedEffect(Unit) {
-        vm.scrollToBottomEvent.collect {
-            // 倒序列表：index=0 即为最新消息（底部）
-            chatListState.animateScrollToItem(0)
+        vm.scrollToBottomEvent.collect { animated ->
+            if (animated) {
+                // 倒序列表：index=0 即为最新消息（底部）
+                chatListState.animateScrollToItem(0)
+            } else {
+                chatListState.scrollToItem(0)
+            }
+            isSearchJumpMode = false
         }
     }
 
@@ -256,7 +273,12 @@ fun ChatPage(
         enableWebSearch = enableWebSearch,
         currentSearchMode = currentSearchMode,
         currentChatModel = currentChatModel,
-        targetMessageId = targetMessageId,
+        targetMessageId = targetMessageIdState,
+        isSearchJumpMode = isSearchJumpMode,
+        onJumpToMessage = { messageId ->
+            vm.jumpToMessage(messageId)
+            targetMessageIdState = messageId
+        },
     )
 }
 
@@ -275,6 +297,10 @@ private fun ChatPageContent(
     currentSearchMode: me.rerere.rikkahub.core.data.model.AssistantSearchMode,
     currentChatModel: Model?,
     targetMessageId: String? = null,
+    /** 检索跳转定位模式（发送成功后由 UI 置 false），仅影响 TopBar 与返回行为，不影响输入框 */
+    isSearchJumpMode: Boolean = false,
+    /** 点击引用卡片跳转被引用的原消息：VM 重建分页窗口 + UI 更新定位目标 */
+    onJumpToMessage: (String) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val toaster = LocalToaster.current
@@ -646,8 +672,9 @@ private fun ChatPageContent(
             }
 
             else -> {
-                // 如果是从搜索跳转来的，直接返回上一页
-                if (!targetMessageId.isNullOrBlank()) {
+                // 检索跳转模式（尚未发送消息）下返回上一页（回到检索页）；
+                // 发送成功后已退出该模式，恢复"一键回主页"逻辑
+                if (isSearchJumpMode) {
                     navController.popBackStack()
                 } else {
                     // 强制返回主页并清空所有中间栈（如检索页），实现“一键回主页”
@@ -729,7 +756,7 @@ private fun ChatPageContent(
                             )
                         },
                         isLoading = effectiveTypingIndicator,
-                        isReadOnly = !targetMessageId.isNullOrBlank()
+                        isReadOnly = isSearchJumpMode
                     )
                 },
                 containerColor = Color.Transparent,
@@ -743,7 +770,8 @@ private fun ChatPageContent(
                     ChatList(
                         innerPadding = PaddingValues(
                             top = topMessagePadding,
-                            bottom = if (targetMessageId.isNullOrBlank()) 84.dp else 16.dp
+                            // 输入框始终显示（检索跳转解耦后不再有只读形态），统一预留输入框高度
+                            bottom = 84.dp
                         ),
                         conversation = conversation,
                         items = assembledItems,
@@ -755,6 +783,7 @@ private fun ChatPageContent(
                         isSyncing = isSyncingContext || isConsolidating,
                         recentlyRestoredNodeIds = vm.recentlyRestoredNodeIds.collectAsStateWithLifecycle().value,
                         targetMessageId = targetMessageId,
+                        onJumpToMessage = onJumpToMessage,
                         onRegenerate = { message ->
                             pendingRegenerateMessage = message
                             showRegenerateRequirementDialog = true
@@ -797,13 +826,18 @@ private fun ChatPageContent(
                             } else {
                                 currentAssistant.name.ifBlank { "Assistant" }
                             }
-                            // 追加引用（同一轮可引用多条），重复引用会被忽略
+                            // 追加引用（同一轮可引用多条），重复引用会被忽略。
+                            // 记录原始消息 ID + 发送时间（发送时物化进引用前缀文本）
                             inputState.addQuotedMessage(
                                 QuotedMessage(
                                     senderName = senderName,
                                     content = quoteContent,
                                     isUser = message.role == MessageRole.USER,
-                                    displayContent = displayContent
+                                    displayContent = displayContent,
+                                    messageId = message.id.toString(),
+                                    timestampText = with(message.createdAt) {
+                                        "$year/$monthNumber/$dayOfMonth $hour:${minute.toString().padStart(2, '0')}"
+                                    }
                                 )
                             )
                             // 清除编辑模式（引用与编辑互斥）
@@ -951,7 +985,7 @@ private fun ChatPageContent(
                     }
 
                     AnimatedVisibility(
-                        visible = (hasUserSentMessages || hasAnyPresetMessages || !shouldShowNewChatContent) && targetMessageId.isNullOrBlank(),
+                        visible = hasUserSentMessages || hasAnyPresetMessages || !shouldShowNewChatContent,
                         enter = fadeIn(),
                         exit = fadeOut(),
                         modifier = Modifier.align(Alignment.BottomCenter)
@@ -989,8 +1023,9 @@ private fun ChatPageContent(
                         }
                     }
 
-                    if (targetMessageId.isNullOrBlank()) {
-                        when (effectiveDisplaySetting.chatInputStyle) {
+                    // 检索跳转定位模式同样渲染输入框：发送/引用能力与正常聊天完全一致，
+                    // targetMessageId 仅负责历史消息定位，不再隐藏输入框
+                    when (effectiveDisplaySetting.chatInputStyle) {
                             ChatInputStyle.MINIMAL -> {
                                 MinimalChatInput(
                                     modifier = Modifier.align(Alignment.BottomCenter),
@@ -1205,7 +1240,6 @@ private fun ChatPageContent(
                                 )
                             }
                         }
-                    }
 
                     val consolidatingHint = consolidatingProgress?.let { progress ->
                         stringResource(
@@ -1253,8 +1287,7 @@ private data class TopBarActionState(
     val isEmpty: Boolean,
     val shouldUseCompactTemporaryToggle: Boolean,
     val assistantId: Uuid,
-    val conversationId: Uuid,
-    val isReadOnly: Boolean = false
+    val conversationId: Uuid
 )
 
 @Composable
@@ -1409,8 +1442,7 @@ private fun TopBar(
                             !hasPresetMessages
                         },
                         assistantId = currentAssistant.id,
-                        conversationId = conversationId,
-                        isReadOnly = isReadOnly
+                        conversationId = conversationId
                     ),
                     transitionSpec = {
                         (fadeIn(
@@ -1449,15 +1481,11 @@ private fun TopBar(
                     val isEmptyState = actionState.isEmpty
                     val hideTopRightAvatar = actionState.shouldUseCompactTemporaryToggle
 
-                    if (actionState.isReadOnly) {
-                        Box(modifier = Modifier.height(topPillSize).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                            TextButton(onClick = onBack) {
-                                Text(stringResource(R.string.chat_page_return_to_chat))
-                            }
-                        }
-                    } else {
-                        when {
-                            isEmptyState && hideTopRightAvatar -> {
+                    // 检索定位模式不再有独立按钮形态：跳转后聊天能力与正常模式完全一致
+                    // （可发消息/引用），原「Return to Chat」按钮已移除，右上角始终渲染
+                    // [更多, 新建话题] 等正常操作入口
+                    when {
+                        isEmptyState && hideTopRightAvatar -> {
                                 Row(
                                     modifier = Modifier.height(topPillSize),
                                     verticalAlignment = Alignment.CenterVertically
@@ -1542,7 +1570,6 @@ private fun TopBar(
                                 }
                             }
                         }
-                    }
                 }
             }
         }

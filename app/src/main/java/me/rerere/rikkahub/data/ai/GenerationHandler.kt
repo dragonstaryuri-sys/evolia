@@ -137,8 +137,9 @@ data class GenerationContextSnapshot(
  *   - 无转写（ASR 失败/未完成）：保留 Audio Part，交由 [AudioToTextTransformer] 输出失败
  *     降级文案，不伪造转写内容。
  *
- * 文本组装沿用既有规则：Quote 与紧随其后的 Text/Audio 配对，
- * 产出格式：`引用X刚才说的内容：\n> content\n用户回复：text`。
+ * 文本组装沿用既有规则：Quote 与紧随其后的 Text/Audio 配对（多条引用依次展开），
+ * 产出格式与历史消息物化 [materializeQuoteParts] 一致：
+ * `引用{发送者}在{时间}说的内容：\n> content\n用户本轮问题：text`。
  * dynamicContext 与文本均为空时不再塞入空 Text Part（修复 ASR 失败时当轮语音消息
  * 被替换成空消息的问题）。
  *
@@ -147,6 +148,76 @@ data class GenerationContextSnapshot(
  * @param dynamicContext 动态上下文（L2 记忆、变量、时间等），可为空
  * @return 重组后的 parts
  */
+/**
+ * 生成单条引用的提示词头部（含 "> " 引用内容块）：
+ * `引用{发送者}在{时间}说的内容：\n> {内容}`（内容逐行加 > 前缀；
+ * 旧数据无时间戳时退化为「引用{发送者}说的内容：」）。
+ */
+private fun buildQuoteHeaderText(quote: UIMessagePart.Quote): String =
+    buildString {
+        append("引用")
+        append(quote.senderName)
+        val time = quote.timestampText
+        if (!time.isNullOrBlank()) {
+            append("在")
+            append(time)
+        }
+        append("说的内容：\n> ")
+        append(quote.content.replace("\n", "\n> "))
+    }
+
+/**
+ * 将消息 parts 中的 Quote Part 物化为提示词文本，与紧随其后的 Text Part 合并
+ * （多条引用依次展开）。
+ *
+ * 用于**历史轮次**消息的上下文构建：Quote Part 不是标准 API 内容类型，此前直接
+ * 发往 API 时被丢弃，导致 AI 在后续轮次看不到历史引用内容；物化后历史上下文完整
+ * 保留。当轮锚点消息由 [buildLastUserMessageParts] 处理（含动态上下文注入与 Audio 策略），
+ * 两者引用文案一致。
+ *
+ * 产出格式：
+ * ```
+ * 引用楼西在2026/9/26 12:12说的内容：
+ * > 引用内容
+ * 用户本轮问题：正文
+ * ```
+ * - Quote 无紧随 Text（语音消息）：引用头部单独成 Text Part，其余 Part 原样保留
+ * - 无 Quote 时原样返回，不做拷贝（纯函数，便于单元测试）
+ */
+fun materializeQuoteParts(parts: List<UIMessagePart>): List<UIMessagePart> {
+    if (parts.none { it is UIMessagePart.Quote }) return parts
+    val result = mutableListOf<UIMessagePart>()
+    var pendingHeaders: String? = null
+    parts.forEach { part ->
+        when (part) {
+            is UIMessagePart.Quote -> {
+                pendingHeaders = (pendingHeaders ?: "") + buildQuoteHeaderText(part) + "\n"
+            }
+            is UIMessagePart.Text -> {
+                val headers = pendingHeaders
+                if (headers != null) {
+                    result += UIMessagePart.Text(headers.trimEnd('\n') + "\n用户本轮问题：" + part.text)
+                    pendingHeaders = null
+                } else {
+                    result += part
+                }
+            }
+            else -> {
+                val headers = pendingHeaders
+                if (headers != null) {
+                    result += UIMessagePart.Text(headers.trimEnd('\n'))
+                    pendingHeaders = null
+                }
+                result += part
+            }
+        }
+    }
+    pendingHeaders?.let {
+        result += UIMessagePart.Text(it.trimEnd('\n'))
+    }
+    return result
+}
+
 internal fun buildLastUserMessageParts(
     parts: List<UIMessagePart>,
     supportsAudioInput: Boolean,
@@ -171,25 +242,22 @@ internal fun buildLastUserMessageParts(
     }
 
     val builtText = buildString {
-        var pendingQuote: UIMessagePart.Quote? = null
+        // 累积 pending 引用头部（多条引用依次展开，修复旧逻辑多引用只保留最后一条的问题）
+        var pendingHeaders: String? = null
         var first = true
         parts.forEach { part ->
             when (part) {
                 is UIMessagePart.Quote -> {
-                    pendingQuote = part
+                    pendingHeaders = (pendingHeaders ?: "") + buildQuoteHeaderText(part) + "\n"
                 }
                 is UIMessagePart.Text -> {
-                    val quote = pendingQuote
-                    if (quote != null) {
+                    val headers = pendingHeaders
+                    if (headers != null) {
                         if (!first) append("\n")
-                        val referenceTarget = if (quote.isUser) "我" else "你"
-                        append("引用")
-                        append(referenceTarget)
-                        append("刚才说的内容：\n> ")
-                        append(quote.content.replace("\n", "\n> "))
-                        append("\n用户回复：")
+                        append(headers.trimEnd('\n'))
+                        append("\n用户本轮问题：")
                         append(part.text)
-                        pendingQuote = null
+                        pendingHeaders = null
                     } else {
                         if (!first) append("\n")
                         append(part.text)
@@ -197,35 +265,27 @@ internal fun buildLastUserMessageParts(
                     first = false
                 }
                 is UIMessagePart.Audio -> {
-                    val quote = pendingQuote
+                    val headers = pendingHeaders
                     val audioTranscription = audioTranscriptionOf(part)
                     // 仅"模型不支持音频 && 有转写"时走文本路径
                     val convertToText = !supportsAudioInput && audioTranscription != null
                     if (convertToText) {
-                        if (quote != null) {
+                        if (headers != null) {
                             if (!first) append("\n")
-                            val referenceTarget = if (quote.isUser) "我" else "你"
-                            append("引用")
-                            append(referenceTarget)
-                            append("刚才说的内容：\n> ")
-                            append(quote.content.replace("\n", "\n> "))
-                            append("\n用户回复：")
+                            append(headers.trimEnd('\n'))
+                            append("\n用户本轮问题：")
                             append(audioTranscription)
-                            pendingQuote = null
+                            pendingHeaders = null
                         } else {
                             // 无引用的语音消息：直接使用转写文本
                             if (!first) append("\n")
                             append(audioTranscription)
                         }
-                    } else if (quote != null) {
+                    } else if (headers != null) {
                         // Audio 保留原始音频：仅输出引用结构文本，不拼转写（避免与音频内容重复）
                         if (!first) append("\n")
-                        val referenceTarget = if (quote.isUser) "我" else "你"
-                        append("引用")
-                        append(referenceTarget)
-                        append("刚才说的内容：\n> ")
-                        append(quote.content.replace("\n", "\n> "))
-                        pendingQuote = null
+                        append(headers.trimEnd('\n'))
+                        pendingHeaders = null
                     }
                     first = false
                 }
@@ -1117,7 +1177,10 @@ class GenerationHandler(
                     )
                     add(msg.copy(parts = newParts))
                 } else {
-                    add(msg)
+                    // 历史轮次：Quote Part 不是标准 API 内容类型，直接下发会被丢弃。
+                    // 物化为「引用{发送者}在{时间}说的内容：」提示词文本，保证 AI 在
+                    // 后续轮次仍能看到历史引用内容（与当轮锚点消息文案一致）
+                    add(msg.copy(parts = materializeQuoteParts(msg.parts)))
                 }
             }
             if (snapshot.anchorUserMessageId != null && !anchorInjected) {

@@ -574,6 +574,11 @@ sealed class UIMessagePart {
         // UI 显示内容，null 时回退到 content。
         // 语音消息: content=转写文本(发给AI), displayContent=[语音]X''(UI显示)
         val displayContent: String? = null,
+        // 被引用消息的发送时间（已按 "yyyy/M/d HH:mm" 格式化）。构建 AI 上下文时
+        // 物化为「引用{senderName}在{时间}说的内容：」前缀；旧数据无此字段回退 null。
+        val timestampText: String? = null,
+        // 被引用的原始消息 ID。用于 UI 点击引用卡片跳转定位原消息；旧数据回退 null。
+        val messageId: String? = null,
         override var metadata: JsonObject? = null
     ) : UIMessagePart() {
         override val priority: Int = 0

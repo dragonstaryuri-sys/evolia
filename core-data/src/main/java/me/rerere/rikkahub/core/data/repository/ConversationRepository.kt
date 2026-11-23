@@ -1153,6 +1153,30 @@ class ConversationRepository(
             }
         }
 
+        /**
+         * 当前窗口是否已是「最新窗口」。
+         * hasNewer=true 表示窗口曾被裁剪过最新端（历史定位/上滑加载更早消息），
+         * jumpTargetMessageId 非空表示仍处于检索跳转定位状态。
+         * 两者都为否时窗口必然包含时间线最新节点（loadInitial / injectNewNode 维护）。
+         */
+        fun isAtLatestWindow(): Boolean = !hasNewer && jumpTargetMessageId == null
+
+        /**
+         * 切换到最新分页窗口（复用 loadInitialLocked，仅加载最新 BATCH_SIZE 条，不扫描中间历史）。
+         *
+         * 用于「历史检索定位后发送消息」场景：发送前调用，避免新消息注入被
+         * hasNewer=true 跳过（injectNewNode 的窗口保护），同时清除 jumpTargetMessageId
+         * 定位状态。已处于最新窗口时为幂等操作，直接返回 false 不重复加载。
+         *
+         * @return true 表示发生了窗口切换（调用方据此选择非动画滚动定位），
+         *         false 表示窗口本来就是最新窗口，无需切换。
+         */
+        suspend fun switchToLatestWindow(): Boolean = mutex.withLock {
+            if (isAtLatestWindow()) return@withLock false
+            val state = loadInitialLocked()
+            return@withLock state is ChatPaginationState.Success
+        }
+
         suspend fun retry(): ChatPaginationState {
             val currentState = _state.value
             return when (currentState) {
