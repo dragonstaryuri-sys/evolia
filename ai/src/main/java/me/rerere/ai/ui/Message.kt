@@ -289,25 +289,36 @@ data class UIMessage(
 
     /**
      * Lightweight preview for notifications and conversation-list previews.
-     * Always uses "[语音]X''" placeholder for audio parts (not the transcription),
-     * keeping the preview short and consistent with user expectations.
+     * - 文本：保留原文，但把 Markdown 图片语法统一替换为 `[图片]`（避免原始链接泄露）
+     * - 图片/视频/文件：按类型展示占位符，同类多张只保留一个占位符
+     * - 语音：始终使用 "[语音]X''" 占位（不展示转写），保持预览简短一致
+     *
+     * 仅用于展示预览；[toContentText] 继续负责真实文本提取，AI 上下文与后台业务语义不变。
      */
-    fun toPreviewText() = parts.mapNotNull { part ->
-        when (part) {
-            is UIMessagePart.Text -> part.text
-            is UIMessagePart.Audio -> {
-                val durationMs = part.metadata?.get("durationMs")
-                    ?.jsonPrimitiveOrNull?.content?.toIntOrNull()
-                if (durationMs != null && durationMs > 0) {
-                    val seconds = (durationMs + 500) / 1000
-                    "[语音]${seconds}''"
-                } else {
-                    "[语音]"
+    fun toPreviewText(): String {
+        val chunks = mutableListOf<String>()
+        var hasImage = false
+        var hasVideo = false
+        var hasDocument = false
+        parts.forEach { part ->
+            when (part) {
+                is UIMessagePart.Text -> {
+                    val text = markdownImageToPreviewPlaceholder(part.text)
+                    if (text.isNotBlank()) chunks.add(text)
                 }
+
+                is UIMessagePart.Image -> if (part.url.isNotBlank()) hasImage = true
+                is UIMessagePart.Video -> if (part.url.isNotBlank()) hasVideo = true
+                is UIMessagePart.Document -> if (part.url.isNotBlank()) hasDocument = true
+                is UIMessagePart.Audio -> chunks.add(part.audioPreviewPlaceholder())
+                else -> Unit
             }
-            else -> null
         }
-    }.joinToString(separator = "\n").trim()
+        if (hasImage) chunks.add("[图片]")
+        if (hasVideo) chunks.add("[视频]")
+        if (hasDocument) chunks.add("[文件]")
+        return chunks.joinToString(separator = "\n").trim()
+    }
 
     fun getToolCalls() = parts.filterIsInstance<UIMessagePart.ToolCall>()
 
@@ -754,6 +765,29 @@ fun UIMessagePart.Audio.transcriptionForSummary(): String =
 fun UIMessagePart.Audio.transcriptionForDisplay(): String {
     val transcription = rawTranscription()
     if (transcription != null) return stripVoiceMarker(transcription)
+    val durationMs = metadata?.get("durationMs")
+        ?.jsonPrimitiveOrNull?.content?.toIntOrNull()
+    return if (durationMs != null && durationMs > 0) {
+        val seconds = (durationMs + 500) / 1000
+        "[语音]${seconds}''"
+    } else {
+        "[语音]"
+    }
+}
+
+/**
+ * Markdown 图片语法：`![alt](url)`，允许 alt/url 为空。
+ * 只匹配带 `!` 前缀的图片语法，普通链接 `[文本](url)` 不受影响，避免误判网页链接。
+ */
+private val MARKDOWN_IMAGE_REGEX = Regex("""!\[[^\]]*]\([^)]*\)""")
+
+private fun markdownImageToPreviewPlaceholder(text: String): String =
+    if (text.contains("![")) MARKDOWN_IMAGE_REGEX.replace(text, "[图片]") else text
+
+/**
+ * 供 toPreviewText 使用：固定时长占位 "[语音]X''"（不展示转写文本）。
+ */
+private fun UIMessagePart.Audio.audioPreviewPlaceholder(): String {
     val durationMs = metadata?.get("durationMs")
         ?.jsonPrimitiveOrNull?.content?.toIntOrNull()
     return if (durationMs != null && durationMs > 0) {

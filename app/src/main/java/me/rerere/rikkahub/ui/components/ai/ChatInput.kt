@@ -1480,30 +1480,9 @@ private fun ImagePickButton(
     val settings = LocalSettings.current
     val scope = rememberCoroutineScope()
 
-    // State for crop dialog
-    var showCropScreen by remember { mutableStateOf(false) }
-    var imageToCrop by remember { mutableStateOf<Uri?>(null) }
-
-    // Show crop screen dialog
-    if (showCropScreen && imageToCrop != null) {
-        CropImageScreen(
-            sourceUri = imageToCrop!!,
-            onCropComplete = { croppedUri ->
-                scope.launch {
-                    val files = withContext(Dispatchers.IO) {
-                        context.createChatAttachmentFiles(listOf(croppedUri))
-                    }
-                    onAddImages(files)
-                }
-                showCropScreen = false
-                imageToCrop = null
-            },
-            onCancel = {
-                showCropScreen = false
-                imageToCrop = null
-            }
-        )
-    }
+    // 多图逐张编辑队列：一次选择多张后串行进入裁剪，全部完成后统一添加
+    val cropQueue = rememberImageCropQueueState()
+    ImageCropQueueHost(cropQueue)
 
     val imagePickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.GetMultipleContents()
@@ -1520,19 +1499,9 @@ private fun ImagePickButton(
                     onAddImages(files)
                 }
             } else {
-                // Show crop interface
-                if (selectedUris.size == 1) {
-                    // Single image - offer crop
-                    imageToCrop = selectedUris.first()
-                    showCropScreen = true
-                } else {
-                    // Multiple images - no crop
-                    scope.launch {
-                        val files = withContext(Dispatchers.IO) {
-                            context.createChatAttachmentFiles(selectedUris)
-                        }
-                        onAddImages(files)
-                    }
+                // 单张与多张统一走裁剪队列（单张时队列中只有一张，行为与原单图裁剪一致）
+                cropQueue.start(selectedUris) { files ->
+                    onAddImages(files)
                 }
             }
         } else {

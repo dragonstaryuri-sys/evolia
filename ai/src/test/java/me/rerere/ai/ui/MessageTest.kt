@@ -6,6 +6,8 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import me.rerere.ai.core.MessageRole
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -493,5 +495,87 @@ class MessageTest {
         assertEquals("""{"query":"weather"}""", calls[0].arguments)
         assertEquals("call_2", calls[1].toolCallId)
         assertEquals("""{"url":"b"}""", calls[1].arguments)
+    }
+
+    // ------------------------------------------------------------------
+    // 消息预览统一占位（toPreviewText）
+    // 通知、首页 Agent 列表、会话列表、引用预览共用同一套展示文本规则
+    // ------------------------------------------------------------------
+
+    private fun previewMessage(vararg parts: UIMessagePart) = UIMessage(
+        role = MessageRole.ASSISTANT,
+        parts = parts.toList()
+    )
+
+    @Test
+    fun `toPreviewText keeps plain text unchanged`() {
+        val msg = previewMessage(UIMessagePart.Text("你好，今天怎么样？"))
+        assertEquals("你好，今天怎么样？", msg.toPreviewText())
+    }
+
+    @Test
+    fun `toPreviewText shows placeholder for pure image message`() {
+        val msg = previewMessage(UIMessagePart.Image("file:///upload/a.webp"))
+        assertEquals("[图片]", msg.toPreviewText())
+    }
+
+    @Test
+    fun `toPreviewText collapses multiple images into one placeholder`() {
+        val msg = previewMessage(
+            UIMessagePart.Image("file:///upload/a.webp"),
+            UIMessagePart.Image("file:///upload/b.webp"),
+        )
+        assertEquals("[图片]", msg.toPreviewText())
+    }
+
+    @Test
+    fun `toPreviewText keeps text together with image placeholder`() {
+        val msg = previewMessage(
+            UIMessagePart.Text("看这两张照片"),
+            UIMessagePart.Image("file:///upload/a.webp"),
+            UIMessagePart.Image("file:///upload/b.webp"),
+        )
+        assertEquals("看这两张照片\n[图片]", msg.toPreviewText())
+    }
+
+    @Test
+    fun `toPreviewText converts markdown image to placeholder without leaking url`() {
+        val msg = previewMessage(
+            UIMessagePart.Text("这是为你生成的图 ![generated_image](file:///upload/gen.webp)")
+        )
+        assertEquals("这是为你生成的图 [图片]", msg.toPreviewText())
+    }
+
+    @Test
+    fun `toPreviewText does not rewrite normal links or bare urls`() {
+        val text = "参考 [文档](https://example.com/doc) 和 https://example.com/a.png"
+        val msg = previewMessage(UIMessagePart.Text(text))
+        assertEquals(text, msg.toPreviewText())
+    }
+
+    @Test
+    fun `toPreviewText keeps audio duration placeholder instead of transcription`() {
+        val metadata = buildJsonObject {
+            put("durationMs", 3200)
+            put("transcription", "这是一段很长的语音转写文本")
+        }
+        val msg = previewMessage(UIMessagePart.Audio("file:///upload/a.pcm", metadata))
+        assertEquals("[语音]3''", msg.toPreviewText())
+    }
+
+    @Test
+    fun `toPreviewText shows placeholders for video and document`() {
+        val videoMsg = previewMessage(UIMessagePart.Video("file:///upload/a.mp4"))
+        assertEquals("[视频]", videoMsg.toPreviewText())
+        val docMsg = previewMessage(
+            UIMessagePart.Document("file:///upload/a.pdf", "a.pdf", "application/pdf")
+        )
+        assertEquals("[文件]", docMsg.toPreviewText())
+    }
+
+    @Test
+    fun `toContentText is unaffected by image preview placeholder`() {
+        val msg = previewMessage(UIMessagePart.Image("file:///upload/a.webp"))
+        assertEquals("", msg.toContentText())
     }
 }

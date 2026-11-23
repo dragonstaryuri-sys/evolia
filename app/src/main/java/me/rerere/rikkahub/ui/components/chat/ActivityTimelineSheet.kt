@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -264,6 +265,20 @@ fun ActivityTimelineSheet(
     var deleteTarget by remember { mutableStateOf<MemoryDeleteTarget?>(null) }
     var deletedMemoryIds by remember { mutableStateOf(setOf<Int>()) }
 
+    // 初始定位（展开 + 滚动到目标条目）只执行一次。
+    // 思考流式期间 entries 每个 chunk 都重建，若把滚动放在 entries-keyed 的 effect 里，
+    // animateScrollToItem 会在每次内容更新时重新执行，把用户正在阅读的位置反复拽回目标条目。
+    var initialStateApplied by remember { mutableStateOf(false) }
+    // 用户手动拖动过列表后，永久停止自动滚动，保持用户的阅读位置不被流式更新破坏
+    var userScrolled by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        listState.interactionSource.interactions.collect { interaction ->
+            if (interaction is DragInteraction.Start) {
+                userScrolled = true
+            }
+        }
+    }
+
     LaunchedEffect(entries, initialExpandedType) {
         val memoryActions = entries.filterIsInstance<TimelineEntry.MemoryAction>()
             .filter { it.memoryId != null }
@@ -286,6 +301,10 @@ fun ActivityTimelineSheet(
             emptySet()
         }
 
+        // 展开状态与初始滚动只在首次执行，避免流式更新重置用户手动展开/收起与滚动位置
+        if (initialStateApplied) return@LaunchedEffect
+        initialStateApplied = true
+
         val initialIds = if (initialExpandedType != null) {
             entries.filter { entryMatchesType(it, initialExpandedType) }
                 .map { it.id }
@@ -300,7 +319,7 @@ fun ActivityTimelineSheet(
         } else {
             -1
         }
-        if (index >= 0) {
+        if (index >= 0 && !userScrolled) {
             listState.animateScrollToItem(index)
         }
     }

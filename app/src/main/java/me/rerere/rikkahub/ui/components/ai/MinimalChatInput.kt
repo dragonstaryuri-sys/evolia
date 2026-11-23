@@ -604,9 +604,13 @@ private fun MinimalPickerContent(
     var cameraOutputUri by remember { mutableStateOf<Uri?>(null) }
     var cameraOutputFile by remember { mutableStateOf<File?>(null) }
 
-    // Crop state
+    // Crop state（相机单图裁剪）
     var showCropScreen by remember { mutableStateOf(false) }
     var imageToCrop by remember { mutableStateOf<Uri?>(null) }
+
+    // 相册多图逐张编辑队列：一次选择多张后串行裁剪，全部完成后统一添加
+    val imageCropQueue = rememberImageCropQueueState()
+    ImageCropQueueHost(imageCropQueue)
 
     // Sub-picker states
     var showModelPicker by remember { mutableStateOf(false) }
@@ -715,17 +719,10 @@ private fun MinimalPickerContent(
                     onDismiss()
                 }
             } else {
-                if (selectedUris.size == 1) {
-                    imageToCrop = selectedUris.first()
-                    showCropScreen = true
-                } else {
-                    scope.launch {
-                        val files = withContext(Dispatchers.IO) {
-                            context.createChatAttachmentFiles(selectedUris)
-                        }
-                        state.addImages(files)
-                        onDismiss()
-                    }
+                // 单张与多张统一走裁剪队列（单张时队列中只有一张，行为与原单图裁剪一致）
+                imageCropQueue.start(selectedUris) { files ->
+                    state.addImages(files)
+                    onDismiss()
                 }
             }
         }
