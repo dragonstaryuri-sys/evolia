@@ -19,6 +19,7 @@ import coil3.request.placeholder
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.ui.components.ui.ImagePreviewDialog
 import me.rerere.rikkahub.ui.components.ui.LocalExportContext
+import me.rerere.rikkahub.ui.components.ui.MissingImagePlaceholder
 import me.rerere.rikkahub.ui.modifier.shimmer
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
 
@@ -42,6 +43,12 @@ fun ZoomableAsyncImage(
         .allowHardware(!export)
         .build()
     var loading by remember { mutableStateOf(false) }
+    // 加载失败（文件被删/路径失效/网络失败）→ 统一"图片缺失"占位，禁用点击放大
+    var loadError by remember(model) { mutableStateOf(model.isNullOrBlank()) }
+    if (loadError) {
+        MissingImagePlaceholder(modifier = modifier)
+        return
+    }
     AsyncImage(
         model = coilModel,
         contentDescription = contentDescription,
@@ -61,6 +68,7 @@ fun ZoomableAsyncImage(
         },
         onError = {
             loading = false
+            loadError = true
         },
     )
     if (showImageViewer) {

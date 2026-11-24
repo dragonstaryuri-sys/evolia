@@ -168,10 +168,32 @@ class DiaryImageBackupTest {
         val stats = DiaryImageBackup.BackupStats(
             dbImageCount = 2,
             packedCount = 1,
-            missingPaths = listOf("$filesDir/diary_images/d1/gone.webp")
+            missingRefs = listOf(
+                DiaryImageBackup.MissingImageRef(diaryId = "d1", diaryDate = "2026-11-20", imagePath = "$filesDir/diary_images/d1/gone.webp")
+            )
         )
         assertFalse(stats.isComplete)
         assertTrue(stats.describeIncomplete().contains("历史遗留"))
+    }
+
+    @Test
+    fun `missing refs are grouped by diary date`() {
+        val stats = DiaryImageBackup.BackupStats(
+            missingRefs = listOf(
+                DiaryImageBackup.MissingImageRef("d1", "2026-11-20", "$filesDir/diary_images/d1/a.webp"),
+                DiaryImageBackup.MissingImageRef("d1", "2026-11-20", "$filesDir/diary_images/d1/b.webp"),
+                DiaryImageBackup.MissingImageRef("d2", "2026-11-18", "$filesDir/diary_images/d2/c.webp"),
+            )
+        )
+        assertEquals(
+            "2026-11-18（1张）、2026-11-20（2张）",
+            stats.describeMissingByDate()
+        )
+    }
+
+    @Test
+    fun `empty missing refs describe by date is blank`() {
+        assertEquals("", DiaryImageBackup.BackupStats().describeMissingByDate())
     }
 
     @Test
@@ -184,18 +206,6 @@ class DiaryImageBackupTest {
         )
         assertFalse(stats.isComplete)
         assertTrue(stats.describeIncomplete().contains("打包读取失败"))
-    }
-
-    @Test
-    fun `incomplete exception message contains packed ratio`() {
-        val stats = DiaryImageBackup.BackupStats(
-            dbImageCount = 3,
-            packedCount = 2,
-            missingPaths = listOf("$filesDir/diary_images/d1/gone.webp")
-        )
-        val message = DiaryImageBackup.IncompleteBackupException(stats).message.orEmpty()
-        assertTrue(message.contains("发现3张引用"))
-        assertTrue(message.contains("成功打包2张"))
     }
 
     @Test

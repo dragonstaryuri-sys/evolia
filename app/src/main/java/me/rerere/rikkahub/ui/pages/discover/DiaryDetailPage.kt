@@ -38,6 +38,7 @@ import me.rerere.rikkahub.ui.components.nav.OneUITopAppBar
 import me.rerere.rikkahub.ui.components.richtext.MarkdownBlock
 import me.rerere.rikkahub.ui.components.ui.UIAvatar
 import me.rerere.rikkahub.ui.components.ui.ImagePreviewDialog
+import me.rerere.rikkahub.ui.components.ui.MissingImagePlaceholder
 import me.rerere.rikkahub.ui.components.ui.icons.HeartIcon
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalToaster
@@ -233,16 +234,27 @@ private fun DiaryImagesDisplaySection(
                     containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
                 )
             ) {
-                AsyncImage(
-                    model = File(image.imagePath),
-                    contentDescription = null,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 260.dp)
-                        .clip(AppShapes.CardMedium)
-                        .clickable { onClickImage(index) },
-                    contentScale = ContentScale.Fit
-                )
+                // 文件缺失（历史遗留/清理/恢复后缺失）→ 统一"图片缺失"占位，不触发放大预览
+                val imageFileExists = remember(image.imagePath) { File(image.imagePath).exists() }
+                if (imageFileExists) {
+                    AsyncImage(
+                        model = File(image.imagePath),
+                        contentDescription = null,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 260.dp)
+                            .clip(AppShapes.CardMedium)
+                            .clickable { onClickImage(index) },
+                        contentScale = ContentScale.Fit
+                    )
+                } else {
+                    MissingImagePlaceholder(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 160.dp, max = 260.dp)
+                            .clip(AppShapes.CardMedium)
+                    )
+                }
             }
         }
     }

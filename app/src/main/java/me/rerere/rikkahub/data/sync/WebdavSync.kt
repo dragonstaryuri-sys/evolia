@@ -114,11 +114,12 @@ class WebdavSync(
         }
     }
 
-    suspend fun backupToWebDav(webDavConfig: WebDavConfig) = withContext(Dispatchers.IO) {
-        val file = prepareBackupFile(webDavConfig)
+    suspend fun backupToWebDav(webDavConfig: WebDavConfig): DiaryImageBackup.BackupStats = withContext(Dispatchers.IO) {
+        val backup = prepareBackupFile(webDavConfig)
+        val file = backup.file
         if (!file.exists() || file.length() == 0L) {
             LogUtil.e(TAG, "Backup file is empty or missing, skip upload.")
-            return@withContext
+            return@withContext backup.diaryStats
         }
 
         val fileSizeKb = file.length() / 1024
@@ -166,6 +167,7 @@ class WebdavSync(
                 LogUtil.i(TAG, "Cleaned up local backup file")
             }
         }
+        return@withContext backup.diaryStats
     }
 
     private suspend fun cleanupOldBackups(webDavConfig: WebDavConfig) {
@@ -296,7 +298,16 @@ class WebdavSync(
             restoreFromBackupFile(file, webDavConfig)
         }
 
-    suspend fun prepareBackupFile(webDavConfig: WebDavConfig): File = withContext(Dispatchers.IO) {
+    /**
+     * 备份包产物：zip 文件 + 扫描日记图片打包统计。
+     * 统计不完整（缺图/IO失败/路径异常）时备份照常产出，调用方按日期提示用户，不阻断备份。
+     */
+    data class PreparedBackup(
+        val file: File,
+        val diaryStats: DiaryImageBackup.BackupStats,
+    )
+
+    suspend fun prepareBackupFile(webDavConfig: WebDavConfig): PreparedBackup = withContext(Dispatchers.IO) {
         val timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"))
         val backupFile = File(context.cacheDir, "Evolia_backup_$timestamp.zip")
 
@@ -316,7 +327,7 @@ class WebdavSync(
         }
 
         // 扫描日记图片备份统计（FILES 项勾选时由 packDiaryImagesStrictly 填充；
-        // 默认值 isComplete=true，未勾选 FILES 不参与完整性闸门）
+        // 默认值 isComplete=true，未勾选 FILES 时不参与缺失提示）
         var diaryImageStats = DiaryImageBackup.BackupStats()
 
         ZipOutputStream(FileOutputStream(backupFile)).use { zipOut ->
@@ -361,7 +372,7 @@ class WebdavSync(
                 // - extensions/workspaces：拓展开发草稿（2026-11-20；元数据全在文件内，
                 //   恢复即完整可用，无需 DB 对账；已安装 extensions/installed 仍不备份）
                 // zip 条目 = <folder>/<相对路径>；恢复侧通用分支按 FILES 项还原任意目录
-                // 注意：diary_images（扫描日记图片）不在此列，走下方专项打包（统计 + 严格失败上报）
+                // 注意：diary_images（扫描日记图片）不在此列，走下方专项打包（统计 + 按日期提示缺失，不阻断）
                 val foldersToBackup = listOf(
                     "upload", "avatars", "lorebook_attachments", "app_locks",
                     "python_sandbox", "images",
@@ -389,9 +400,10 @@ class WebdavSync(
                     }
                 }
 
-                // ===== 扫描日记图片（diary_images）：专项打包，统计 + 严格失败上报（AGENTS.md 12.7）=====
+                // ===== 扫描日记图片（diary_images）：专项打包，统计 + 按日期提示缺失（AGENTS.md 12.7）=====
                 // 不并入通用循环：通用打包吞异常，单张图片读取失败会静默生成不完整备份。
                 // 直接复制 WebP 二进制，不重新解码/压缩/转格式；zip 条目 = diary_images/<diaryId>/<imageId>.webp
+                // 缺失项仅跳过并记录（missingRefs 含日记日期），备份照常产出，提示由调用方给出。
                 diaryImageStats = packDiaryImagesStrictly(zipOut)
                 LogUtil.i(TAG, "Diary images backup stats: $diaryImageStats")
             }
@@ -443,23 +455,22 @@ class WebdavSync(
             }
         }
 
-        // ===== 扫描日记图片完整性闸门（AGENTS.md 12.7）=====
-        // zip 已写完再判定：任一引用图片缺失（历史遗留）或打包失败（本次 IO 异常）
-        // → 备份不得静默标记为完整成功，删除半截 zip 并抛可识别异常，由各备份入口给出明确提示。
-        if (!diaryImageStats.isComplete) {
-            if (backupFile.exists()) backupFile.delete()
-            throw DiaryImageBackup.IncompleteBackupException(diaryImageStats)
-        }
-        backupFile
+        // ===== 扫描日记图片打包结果（AGENTS.md 12.7，容错模式）=====
+        // 缺失/失败/路径异常仅记录统计，备份正常产出；由调用方按日期提示用户，不阻断备份。
+        return@withContext PreparedBackup(
+            file = backupFile,
+            diaryStats = diaryImageStats,
+        )
     }
 
     /**
-     * 扫描日记图片专项打包（FILES 项，严格模式）：
+     * 扫描日记图片专项打包（FILES 项，容错模式）：
      * - 递归 filesDir/diary_images，zip 条目 = diary_images/<相对路径>（相对 filesDir 语义一致）；
      * - 直接复制 WebP 二进制，不重新解码/压缩/转格式，不改命名规则；
      * - 单张读取/写入异常计入 failedPaths，不吞异常（通用 addFileToZip 行为不变）；
-     * - 对账 DB 引用：引用但磁盘缺失 → missingPaths（备份前已缺失，历史遗留）；
-     *   文件存在但不在 diary_images 布局下 → outsidePaths（无法按规则打包）。
+     * - 对账 DB 引用：引用但磁盘缺失 → missingRefs（备份前已缺失，历史遗留，含日记日期供提示）；
+     *   文件存在但不在 diary_images 布局下 → outsidePaths（无法按规则打包）；
+     * - 缺失项仅跳过打包并记录统计，**不阻断备份**（提示由调用方给出）。
      */
     private suspend fun packDiaryImagesStrictly(zipOut: ZipOutputStream): DiaryImageBackup.BackupStats {
         val root = File(context.filesDir, DiaryImageBackup.ZIP_DIR)
@@ -488,8 +499,9 @@ class WebdavSync(
             }
         }
 
-        // 对账 DB 引用：数据库引用的图片必须都能在磁盘找到，否则备份不完整（单独归类，便于排查）
-        val missingPaths = mutableListOf<String>()
+        // 对账 DB 引用：引用但磁盘缺失 → missingRefs（备份前已缺失，历史遗留，记录日期供提示）；
+        // 文件存在但不在 diary_images 布局下 → outsidePaths（无法按规则打包）
+        val missingRefs = mutableListOf<DiaryImageBackup.MissingImageRef>()
         val outsidePaths = mutableListOf<String>()
         var dbImageCount = 0
         diaryRepository.getAllDiaries().first().forEach { diary ->
@@ -499,12 +511,18 @@ class WebdavSync(
                 when (DiaryImageBackup.classifyRef(image.imagePath, context.filesDir.absolutePath, exists)) {
                     is DiaryImageBackup.RefFileStatus.Packable -> {}
                     DiaryImageBackup.RefFileStatus.Missing -> {
-                        missingPaths.add(image.imagePath)
-                        LogUtil.w(TAG, "diary image referenced but missing on disk: diary=${diary.id}, image=${image.id}, path=${image.imagePath}")
+                        missingRefs.add(
+                            DiaryImageBackup.MissingImageRef(
+                                diaryId = diary.id,
+                                diaryDate = diary.date,
+                                imagePath = image.imagePath,
+                            )
+                        )
+                        LogUtil.w(TAG, "diary image referenced but missing on disk: diary=${diary.id}, date=${diary.date}, image=${image.id}, path=${image.imagePath}")
                     }
                     DiaryImageBackup.RefFileStatus.OutsideDiaryDir -> {
                         outsidePaths.add(image.imagePath)
-                        LogUtil.w(TAG, "diary image outside diary_images layout: diary=${diary.id}, image=${image.id}, path=${image.imagePath}")
+                        LogUtil.w(TAG, "diary image outside diary_images layout: diary=${diary.id}, date=${diary.date}, image=${image.id}, path=${image.imagePath}")
                     }
                 }
             }
@@ -513,7 +531,7 @@ class WebdavSync(
         LogUtil.i(
             TAG,
             "Diary images: dbRefs=$dbImageCount, diskFiles=${diskFiles.size}, packed=$packedCount, " +
-                "failed=${failedPaths.size}, missing=${missingPaths.size}, outside=${outsidePaths.size}, bytes=$totalBytes"
+                "failed=${failedPaths.size}, missing=${missingRefs.size}, outside=${outsidePaths.size}, bytes=$totalBytes"
         )
         return DiaryImageBackup.BackupStats(
             dbImageCount = dbImageCount,
@@ -521,7 +539,7 @@ class WebdavSync(
             packedCount = packedCount,
             failedCount = failedPaths.size,
             totalBytes = totalBytes,
-            missingPaths = missingPaths,
+            missingRefs = missingRefs,
             failedPaths = failedPaths,
             outsidePaths = outsidePaths,
         )

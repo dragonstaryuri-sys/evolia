@@ -155,6 +155,8 @@
   <string name="backup_page_plaintext_warning">Backup archives are not encrypted yet: API keys, WebDAV / email passwords and other secrets are stored in the archive in plaintext and uploaded to the configured WebDAV server. Make sure the server is trusted.</string>
   <string name="backup_page_backup_now">Backup Now</string>
   <string name="backup_page_backup_success">Backup Success</string>
+  <string name="backup_page_backup_success_with_missing">Backup succeeded, but scanned diary images for these dates are missing and not included: %s</string>
+  <string name="image_missing_placeholder">Image missing</string>
   <string name="backup_page_chat_records">Core data(chat records/diary...)</string>
   <string name="backup_page_connection_failed">Connection Failed: %s</string>
   <string name="backup_page_connection_success">Connection Success</string>
@@ -1373,6 +1375,7 @@
   <string name="notification_channel_backup">Data Backup</string>
   <string name="backup_notification_success_title">Backup Successful</string>
   <string name="backup_notification_success_desc">Data has been successfully synced to WebDAV server</string>
+  <string name="backup_notification_success_with_missing_desc">Data has been successfully synced to WebDAV server. Scanned diary images missing for these dates: %s</string>
   <string name="backup_notification_error_title">Backup Failed</string>
   <string name="backup_notification_error_desc">An error occurred in the background backup task, retry will be attempted later</string>
   <string name="backup_notification_error_desc_final">Background backup failed and retries stopped. Please check your WebDAV settings or see the reason below</string>

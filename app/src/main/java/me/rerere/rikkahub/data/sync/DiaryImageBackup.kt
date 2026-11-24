@@ -9,8 +9,9 @@ import java.io.File
  * - 图片存储规则（DiaryImageUtil）：`filesDir/diary_images/<diaryId>/<imageId>.webp`
  * - FILES 项递归打包，zip 条目 = `diary_images/<diaryId>/<imageId>.webp`（相对 filesDir）；
  * - 直接复制 WebP 二进制，不重新解码/压缩/转格式；
- * - 打包读取失败 → 可识别异常上报，备份不得静默标记为完整成功；
- * - DB 引用但磁盘缺失（历史遗留）→ 明确记录并提示备份可能不完整。
+ * - 容错打包：打包读取失败 / DB 引用磁盘缺失（历史遗留）→ 仅统计并按日期提示，
+ *   **不阻断备份**（其他备份内容正常打包），但绝不静默标记为完整成功；
+ * - 占位仅在 UI 显示层（MissingImagePlaceholder），zip 不写占位图。
  *
  * 恢复规则：
  * - 通用 FILES 分支按原目录层级还原到 `filesDir/diary_images/`；
@@ -107,6 +108,7 @@ object DiaryImageBackup {
 
     /**
      * 备份统计：只有预期纳入备份的图片全部成功打包，扫描日记图片备份才算完整。
+     * 不完整时备份照常产出（缺失项跳过打包），由调用方按日期提示用户，不阻断备份。
      */
     data class BackupStats(
         /** 数据库中引用的图片总数 */
@@ -119,22 +121,32 @@ object DiaryImageBackup {
         val failedCount: Int = 0,
         /** 成功打包的总字节数 */
         val totalBytes: Long = 0,
-        /** DB 引用但磁盘缺失的路径（历史遗留，备份前就缺失） */
-        val missingPaths: List<String> = emptyList(),
+        /** DB 引用但磁盘缺失（历史遗留，备份前就缺失），按日记维度记录日期供提示 */
+        val missingRefs: List<MissingImageRef> = emptyList(),
         /** 打包时读取/写入失败的路径（本次备份过程中的文件操作失败） */
         val failedPaths: List<String> = emptyList(),
         /** 磁盘存在但不在 diary_images 布局下的 DB 引用路径 */
         val outsidePaths: List<String> = emptyList(),
     ) {
-        /** 任一图片未能打包 → 备份不完整 */
+        /** 任一图片未能打包 → 备份不完整（备份仍会产出，仅用于提示，不阻断） */
         val isComplete: Boolean
-            get() = missingPaths.isEmpty() && failedPaths.isEmpty() && outsidePaths.isEmpty()
+            get() = missingRefs.isEmpty() && failedPaths.isEmpty() && outsidePaths.isEmpty()
 
-        /** 生成用户可读的不完整原因描述（三类问题分开列举） */
+        /** 按日记日期分组聚合缺失图片，输出形如 "2026-11-20（2张）、2026-11-18（1张）" */
+        fun describeMissingByDate(): String {
+            if (missingRefs.isEmpty()) return ""
+            return missingRefs
+                .groupBy { it.diaryDate }
+                .toList()
+                .sortedBy { (date, _) -> date }
+                .joinToString("、") { (date, refs) -> "$date（${refs.size}张）" }
+        }
+
+        /** 生成用户可读的不完整原因描述（三类问题分开列举，日志用） */
         fun describeIncomplete(): String {
             val parts = buildList {
-                if (missingPaths.isNotEmpty()) {
-                    add("数据库引用但文件缺失（历史遗留）${missingPaths.size} 张：${missingPaths.take(3).joinToString()}")
+                if (missingRefs.isNotEmpty()) {
+                    add("数据库引用但文件缺失（历史遗留）${missingRefs.size} 张：${missingRefs.take(3).joinToString { it.imagePath }}")
                 }
                 if (failedPaths.isNotEmpty()) {
                     add("打包读取失败 ${failedPaths.size} 张：${failedPaths.take(3).joinToString()}")
@@ -147,7 +159,11 @@ object DiaryImageBackup {
         }
     }
 
-    /** 打包失败时向上层传递的可识别异常：备份不完整，禁止静默成功。 */
-    class IncompleteBackupException(val stats: BackupStats) :
-        Exception("扫描日记图片备份不完整（发现${stats.dbImageCount}张引用，成功打包${stats.packedCount}张）：${stats.describeIncomplete()}")
+    /** DB 引用但磁盘缺失的扫描日记图片（备份前已缺失，属历史遗留），记录所属日记日期供用户提示 */
+    data class MissingImageRef(
+        val diaryId: String,
+        /** 日记日期（yyyy-MM-dd），未知时回退为空串 */
+        val diaryDate: String,
+        val imagePath: String,
+    )
 }

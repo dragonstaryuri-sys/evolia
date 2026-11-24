@@ -189,10 +189,21 @@ private fun WebDavPage(
     LaunchedEffect(manualBackupStatus) {
         when (val s = manualBackupStatus) {
             is BackupVM.ManualBackupStatus.Success -> {
-                toaster.show(
-                    context.getString(R.string.backup_page_backup_success),
-                    type = ToastType.Success
-                )
+                if (!s.missingDiaryDates.isNullOrBlank()) {
+                    // 备份已成功，但有扫描日记图片缺失：不阻断、不报错，仅按日期提示缺失项
+                    toaster.show(
+                        context.getString(
+                            R.string.backup_page_backup_success_with_missing,
+                            s.missingDiaryDates
+                        ),
+                        type = ToastType.Warning
+                    )
+                } else {
+                    toaster.show(
+                        context.getString(R.string.backup_page_backup_success),
+                        type = ToastType.Success
+                    )
+                }
             }
             is BackupVM.ManualBackupStatus.Failed -> {
                 val reason = s.reason.trim().ifBlank {
@@ -810,8 +821,9 @@ private fun ImportExportPage(
             scope.launch {
                 isExporting = true
                 runCatching {
-                    // 导出文件
-                    val exportFile = vm.exportToFile()
+                    // 导出文件（含扫描日记图片打包统计：缺失时仅提示，不阻断导出）
+                    val backup = vm.exportToFile()
+                    val exportFile = backup.file
 
                     // 复制到用户选择的位置
                     context.contentResolver.openOutputStream(targetUri)?.use { outputStream ->
@@ -823,10 +835,21 @@ private fun ImportExportPage(
                     // 清理临时文件
                     exportFile.delete()
 
-                    toaster.show(
-                        context.getString(R.string.backup_page_backup_success),
-                        type = ToastType.Success
-                    )
+                    if (!backup.diaryStats.isComplete) {
+                        // 有扫描日记图片缺失：导出已成功，仅按日期提示缺失项
+                        toaster.show(
+                            context.getString(
+                                R.string.backup_page_backup_success_with_missing,
+                                backup.diaryStats.describeMissingByDate()
+                            ),
+                            type = ToastType.Warning
+                        )
+                    } else {
+                        toaster.show(
+                            context.getString(R.string.backup_page_backup_success),
+                            type = ToastType.Success
+                        )
+                    }
                 }.onFailure { e ->
                     e.printStackTrace()
                     toaster.show(

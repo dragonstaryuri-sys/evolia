@@ -144,6 +144,8 @@
   <string name="backup_page_backup_items">백업 항목</string>
   <string name="backup_page_backup_now">지금 백업</string>
   <string name="backup_page_backup_success">백업 성공</string>
+  <string name="backup_page_backup_success_with_missing">백업이 완료되었지만 다음 날짜의 스캔 일기 이미지가 누락되어 백업에 포함되지 않았습니다: %s</string>
+  <string name="image_missing_placeholder">이미지 없음</string>
   <string name="backup_page_chat_records">채팅 기록</string>
   <string name="backup_page_connection_failed">연결 실패: %s</string>
   <string name="backup_page_connection_success">연결 성공</string>

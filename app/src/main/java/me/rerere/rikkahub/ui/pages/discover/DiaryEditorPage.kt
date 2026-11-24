@@ -52,6 +52,7 @@ import me.rerere.rikkahub.ui.components.ui.permission.PermissionCamera
 import me.rerere.rikkahub.ui.components.ui.permission.PermissionManager
 import me.rerere.rikkahub.ui.components.ui.permission.rememberPermissionState
 import me.rerere.rikkahub.ui.components.ui.ImagePreviewDialog
+import me.rerere.rikkahub.ui.components.ui.MissingImagePlaceholder
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.theme.AppShapes
@@ -679,16 +680,27 @@ private fun EditableImageCard(
                 containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
             )
         ) {
-            AsyncImage(
-                model = File(imagePath),
-                contentDescription = null,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 220.dp)
-                    .clip(AppShapes.CardMedium)
-                    .clickable { onClick() },
-                contentScale = ContentScale.Fit
-            )
+            // 文件缺失 → 统一"图片缺失"占位，不触发预览；保留删除按钮供用户移除该缺失图
+            val imageFileExists = remember(imagePath) { File(imagePath).exists() }
+            if (imageFileExists) {
+                AsyncImage(
+                    model = File(imagePath),
+                    contentDescription = null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 220.dp)
+                        .clip(AppShapes.CardMedium)
+                        .clickable { onClick() },
+                    contentScale = ContentScale.Fit
+                )
+            } else {
+                MissingImagePlaceholder(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 160.dp, max = 220.dp)
+                        .clip(AppShapes.CardMedium)
+                )
+            }
         }
         // 右上角删除按钮
         IconButton(

@@ -133,6 +133,8 @@
   <string name="backup_page_backup_items">備份項目</string>
   <string name="backup_page_backup_now">立即備份</string>
   <string name="backup_page_backup_success">備份成功</string>
+  <string name="backup_page_backup_success_with_missing">備份成功，但以下日期的掃描日記圖片缺失，未包含在備份中：%s</string>
+  <string name="image_missing_placeholder">圖片缺失</string>
   <string name="backup_page_chat_records">聊天記錄</string>
   <string name="backup_page_connection_failed">連線失敗: %s</string>
   <string name="backup_page_connection_success">連線成功</string>

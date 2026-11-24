@@ -40,10 +40,10 @@ class BackupWorker(
                 return Result.success()
             }
 
-            webdavSync.backupToWebDav(settings.webDavConfig)
-            Log.i(TAG, "Background backup completed successfully.")
+            val stats = webdavSync.backupToWebDav(settings.webDavConfig)
+            Log.i(TAG, "Background backup completed successfully (diaryImagesComplete=${stats.isComplete}).")
 
-            showSuccessNotification()
+            showSuccessNotification(stats)
 
             Result.success()
         } catch (e: Exception) {
@@ -105,21 +105,31 @@ class BackupWorker(
         return true
     }
 
-    private fun showSuccessNotification() {
+    private fun showSuccessNotification(stats: me.rerere.rikkahub.data.sync.DiaryImageBackup.BackupStats) {
         try {
             if (!settingsStore.settingsFlow.value.notificationBackupEnabled) return
             if (!hasNotificationPermission()) return
             val notificationManager = NotificationManagerCompat.from(applicationContext)
 
-            val notification = NotificationCompat.Builder(applicationContext, NotificationSoundManager.BACKUP_CHANNEL_ID)
+            // 备份成功但有扫描日记图片缺失时：仅追加日期摘要提示，不算失败、不阻断
+            val missingSummary = if (stats.isComplete) null else stats.describeMissingByDate().takeIf { it.isNotBlank() }
+            val desc = if (missingSummary != null) {
+                applicationContext.getString(R.string.backup_notification_success_with_missing_desc, missingSummary)
+            } else {
+                applicationContext.getString(R.string.backup_notification_success_desc)
+            }
+
+            val builder = NotificationCompat.Builder(applicationContext, NotificationSoundManager.BACKUP_CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(applicationContext.getString(R.string.backup_notification_success_title))
-                .setContentText(applicationContext.getString(R.string.backup_notification_success_desc))
+                .setContentText(desc)
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .setAutoCancel(true)
-                .build()
+            if (missingSummary != null) {
+                builder.setStyle(NotificationCompat.BigTextStyle().bigText(desc))
+            }
 
-            notificationManager.notify(System.currentTimeMillis().toInt(), notification)
+            notificationManager.notify(System.currentTimeMillis().toInt(), builder.build())
         } catch (e: Exception) {
             Log.e(TAG, "Failed to show notification", e)
         }

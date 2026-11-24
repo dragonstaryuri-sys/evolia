@@ -132,6 +132,8 @@
   <string name="backup_page_backup_items">バックアップ項目</string>
   <string name="backup_page_backup_now">今すぐバックアップ</string>
   <string name="backup_page_backup_success">バックアップ成功</string>
+  <string name="backup_page_backup_success_with_missing">バックアップ成功。ただし、以下の日付のスキャン日記画像が見つからず、バックアップに含まれていません：%s</string>
+  <string name="image_missing_placeholder">画像が見つかりません</string>
   <string name="backup_page_chat_records">チャット履歴</string>
   <string name="backup_page_connection_failed">接続失敗: %s</string>
   <string name="backup_page_connection_success">接続成功</string>
