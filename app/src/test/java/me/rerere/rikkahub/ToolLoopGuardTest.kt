@@ -133,4 +133,44 @@ class ToolLoopGuardTest {
         assertTrue(f1.key != f2.key)
         assertEquals(f1.key, fp("tool", "{}").key)
     }
+
+    // ------------------------------------------------------------------
+    // FORCE_FINAL 决策标记（方案A）：任一 Block 触发强制最终回答
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `duplicate fingerprint block carries forceFinal flag`() {
+        val guard = ToolLoopGuard()
+        repeat(2) { decisionsOf(guard, fp("search_web", """{"query":"a"}""")) }
+        val decision = decisionsOf(guard, fp("search_web", """{"query":"a"}""")).single()
+            as ToolLoopGuard.CallDecision.Block
+        assertTrue("duplicate fingerprint block must force final", decision.forceFinal)
+    }
+
+    @Test
+    fun `round limit block carries forceFinal flag`() {
+        val guard = ToolLoopGuard(maxToolRounds = 0)
+        val decision = decisionsOf(guard, fp("my_tool")).single() as ToolLoopGuard.CallDecision.Block
+        assertTrue("round limit block must force final", decision.forceFinal)
+    }
+
+    @Test
+    fun `mixed round blocks duplicate only and forces final`() {
+        val guard = ToolLoopGuard()
+        // 前 2 轮建立重复序列
+        decisionsOf(guard, fp("search_web", """{"query":"a"}"""))
+        decisionsOf(guard, fp("search_web", """{"query":"a"}"""))
+        // 第 3 轮：相同指纹（连续第 3 次 → Block）+ 新工具（Execute）
+        val decisions = decisionsOf(guard, fp("search_web", """{"query":"a"}"""), fp("read_url", """{"query":"x"}"""))
+        val blocked = decisions[0] as ToolLoopGuard.CallDecision.Block
+        assertTrue("blocked duplicate must force final", blocked.forceFinal)
+        assertTrue("other calls in mixed round still execute", decisions[1] is ToolLoopGuard.CallDecision.Execute)
+    }
+
+    @Test
+    fun `execute decisions never carry forceFinal`() {
+        val guard = ToolLoopGuard()
+        val decision = decisionsOf(guard, fp("search_web", """{"query":"a"}""")).single()
+        assertTrue(decision is ToolLoopGuard.CallDecision.Execute)
+    }
 }

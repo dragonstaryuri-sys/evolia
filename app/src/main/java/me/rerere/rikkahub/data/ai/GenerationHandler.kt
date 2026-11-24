@@ -359,6 +359,19 @@ class GenerationHandler(
         private const val TRANSIENT_NETWORK_RETRY_DELAY_MS = 1000L
     }
 
+    /**
+     * 一次生成任务内的工具阶段状态机（方案A）。
+     * 仅作用于当前生成任务：不影响下一次用户请求，也不修改用户配置的工具列表。
+     */
+    private enum class ToolPhase {
+        /** 正常工具调用阶段 */
+        NORMAL,
+        /** 强制最终回答：请求不提供任何工具定义，最多允许一次模型请求 */
+        FORCE_FINAL,
+        /** 本次生成任务结束 */
+        FINISHED,
+    }
+
     // 安全解码：损坏消息返回 null，避免某条脏消息让整个生成/检索流程崩掉
     private fun safeDecodeUIMessage(contentJson: String, tagExtra: Any? = null): UIMessage? =
         runCatching { json.decodeFromString<UIMessage>(contentJson) }.getOrNull()
@@ -747,6 +760,10 @@ class GenerationHandler(
         )
         val toolLoopGuard = ToolLoopGuard(maxToolRounds = configuredMaxToolRounds)
         var toolRound = 0
+        // ===== 工具阶段状态机（方案A）：任一 CallDecision.Block 触发 FORCE_FINAL =====
+        // 触发口径：重复指纹拦截与轮次上限拦截一律触发。FORCE_FINAL 只影响本次生成
+        // 任务——下一次模型请求不提供任何工具定义，且该轮返回后强制结束（最多一次）。
+        var toolPhase = ToolPhase.NORMAL
 
         for (stepIndex in 0 until maxSteps) {
             Log.i(TAG, "[$requestTag] streamText: start step #$stepIndex (${model.id})")
@@ -788,6 +805,7 @@ class GenerationHandler(
                 providerImpl = providerImpl,
                 provider = provider,
                 tools = toolsInternal,
+                forceFinal = toolPhase == ToolPhase.FORCE_FINAL,
                 lastArchivedMessageTime = lastArchivedMessageTime,
                 stream = assistant.streamOutput,
                 includeSkipContextMessages = includeSkipContextMessages,
@@ -814,6 +832,16 @@ class GenerationHandler(
             )
             emit(GenerationChunk.Messages(currentMessages))
 
+            // ===== 方案A：FORCE_FINAL 只允许一次模型请求 =====
+            // 无论模型本次是否服从（直接回答）或仍尝试调用工具（其 Tool Call 已在
+            // generateInternal 发射边界剥离，未执行、未 emit、未入库），本轮返回后
+            // 立即终止本次生成任务。
+            if (toolPhase == ToolPhase.FORCE_FINAL) {
+                Log.i(TAG, "[$requestTag] FORCE_FINAL round finished, ending generation")
+                toolPhase = ToolPhase.FINISHED
+                break
+            }
+
             val toolCalls = currentMessages.last().getToolCalls()
             if (toolCalls.isEmpty()) {
                 break
@@ -833,6 +861,14 @@ class GenerationHandler(
                 )
             }
             val callDecisions = toolLoopGuard.evaluateRound(callFingerprints)
+
+            // ===== 方案A：任一拦截决策触发 FORCE_FINAL（含重复指纹/轮次上限） =====
+            // 本轮继续照常执行：允许执行的调用正常执行，被拦截的调用产出引导性错误
+            // ToolResult，全部调用完成配对后，下一次模型请求进入 FORCE_FINAL。
+            if (toolPhase == ToolPhase.NORMAL && callDecisions.any { it is ToolLoopGuard.CallDecision.Block }) {
+                toolPhase = ToolPhase.FORCE_FINAL
+                Log.w(TAG, "[$requestTag] tool loop guard blocked, entering FORCE_FINAL (round=$toolRound)")
+            }
 
             val results = arrayListOf<UIMessagePart.ToolResult>()
             toolCalls.forEachIndexed { callIndex, toolCall ->
@@ -1100,6 +1136,7 @@ class GenerationHandler(
         includeSkipContextMessages: Boolean = false,
         isCallMode: Boolean = false,
         snapshot: GenerationContextSnapshot,
+        forceFinal: Boolean = false,
     ): BuildMessagesResult {
         fun estimateTokens(text: String) = text.length / 4
         fun estimateTokens(message: UIMessage) = estimateTokens(message.toText())
@@ -1145,8 +1182,15 @@ class GenerationHandler(
         // ===== 组装 =====
         val builtMessages = buildList {
             // 1. Stable & Semi-stable System Prompt（快照）
-            if (snapshot.staticSystemPrompt.isNotBlank()) {
-                add(UIMessage.system(snapshot.staticSystemPrompt))
+            // FORCE_FINAL（方案A）：在静态系统提示后追加强制最终回答指令；
+            // 静态提示为空时也必须注入，不能因提示词为空而跳过强制指令
+            val systemText = when {
+                !forceFinal -> snapshot.staticSystemPrompt
+                snapshot.staticSystemPrompt.isBlank() -> ToolLoopFinalizer.FORCE_FINAL_NOTICE
+                else -> snapshot.staticSystemPrompt + "\n\n" + ToolLoopFinalizer.FORCE_FINAL_NOTICE
+            }
+            if (systemText.isNotBlank()) {
+                add(UIMessage.system(systemText))
             }
 
             // 2. Attachments（快照：模式附件 + 世界书附件）
@@ -2288,6 +2332,7 @@ class GenerationHandler(
         providerImpl: Provider<ProviderSetting>,
         provider: ProviderSetting,
         tools: List<Tool>,
+        forceFinal: Boolean = false,
         lastArchivedMessageTime: Long,
         stream: Boolean,
         includeSkipContextMessages: Boolean = false,
@@ -2307,7 +2352,8 @@ class GenerationHandler(
             lastArchivedMessageTime = lastArchivedMessageTime,
             includeSkipContextMessages = includeSkipContextMessages,
             isCallMode = isCallMode(),
-            snapshot = contextSnapshot
+            snapshot = contextSnapshot,
+            forceFinal = forceFinal
         )
         val internalMessages = buildResult.messages.transforms(transformers, context, model, assistant)
 
@@ -2349,11 +2395,14 @@ class GenerationHandler(
 
         var currentMessages: List<UIMessage> = messages
         val params = TextGenerationParams(
-            model = model,
+            // FORCE_FINAL（方案A）：请求层面彻底移除工具——标准 tools 置空 + model
+            // 内置工具（Gemini googleSearch 等，Provider 层独立序列化）置空 + 过滤
+            // customBody 中可能覆盖工具字段的键，三条路径都不给模型留下可用工具
+            model = if (forceFinal) model.copy(tools = emptySet()) else model,
             temperature = assistant.temperature,
             topP = assistant.topP,
             maxTokens = assistant.maxTokens,
-            tools = tools,
+            tools = if (forceFinal) emptyList() else tools,
             thinkingBudget = assistant.thinkingBudget,
             customHeaders = buildList {
                 addAll(assistant.customHeaders)
@@ -2362,7 +2411,7 @@ class GenerationHandler(
             customBody = buildList {
                 addAll(assistant.customBodies)
                 addAll(model.customBodies)
-            },
+            }.let { if (forceFinal) ToolLoopFinalizer.filterForbiddenCustomBody(it) else it },
             // 供 Provider 层派生 OkHttp readTimeout：思考阶段 SSE 可能长时间不下发任何字节，
             // 沿用全局 60s readTimeout 会误断连接；与应用层 chatGenerationTimeoutMinutes 兜底对齐。
             generationTimeoutMinutes = settings.chatGenerationTimeoutMinutes,
@@ -2404,8 +2453,23 @@ class GenerationHandler(
                             }
                         }
                     }
+                    // FORCE_FINAL 发射边界剥离（方案A核心）：模型若仍输出 Tool Call，
+                    // 在此剥离后再 emit —— UI 与数据库（流式边界增量落库）都拿不到孤儿
+                    // Tool Call。流式增量阶段不注入占位文本（后续文本增量仍可能到达）。
+                    if (forceFinal) {
+                        currentMessages = ToolLoopFinalizer.stripForceFinalToolCalls(currentMessages)
+                    }
                     onUpdateMessages(currentMessages)
                 }
+            }
+            // FORCE_FINAL 收尾：若模型只输出了 Tool Call（无文本/思考内容），剥离后
+            // 注入占位文本，保证消息历史不残留空 ASSISTANT 节点
+            if (forceFinal) {
+                currentMessages = ToolLoopFinalizer.stripForceFinalToolCalls(
+                    currentMessages,
+                    injectPlaceholderIfEmpty = true
+                )
+                onUpdateMessages(currentMessages)
             }
             if (hasContextSources) {
                 currentMessages = currentMessages.mapIndexed { index, message ->
@@ -2464,6 +2528,14 @@ class GenerationHandler(
                         message
                     }
                 }
+            }
+            // FORCE_FINAL 收尾（非流式一次性返回）：剥离模型仍输出的 Tool Call，
+            // 只产出 Tool Call 时注入占位文本
+            if (forceFinal) {
+                currentMessages = ToolLoopFinalizer.stripForceFinalToolCalls(
+                    currentMessages,
+                    injectPlaceholderIfEmpty = true
+                )
             }
             onUpdateMessages(currentMessages)
         }

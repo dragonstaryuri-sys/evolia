@@ -14,7 +14,9 @@ package me.rerere.rikkahub.data.ai
  *   不同参数的调用（如换关键词的再次搜索）不受影响，属于合理行为。
  *
  * 拦截不抛异常：由调用方将 [CallDecision.Block.reason] 作为 ToolResult 返回给模型，
- * 保证 Assistant 工具调用与 Tool 消息始终配对（协议完整性优先）。
+ * 保证 Assistant 工具调用与 Tool 消息始终配对（协议完整性优先）；同时任一 Block 均携带
+ * [CallDecision.Block.forceFinal] = true，由调用方在系统层面强制进入 FORCE_FINAL
+ * （后续模型请求不再提供工具定义），不依赖 Prompt 让模型「自觉」停止调用工具。
  */
 class ToolLoopGuard(
     private val maxToolRounds: Int = DEFAULT_MAX_TOOL_ROUNDS,
@@ -28,8 +30,17 @@ class ToolLoopGuard(
     sealed interface CallDecision {
         data object Execute : CallDecision
 
-        /** 拦截原因，将作为错误 ToolResult 内容返回给模型 */
-        data class Block(val reason: String) : CallDecision
+        /**
+         * 拦截决策。
+         * - [reason]：拦截原因，将作为错误 ToolResult 内容返回给模型；
+         * - [forceFinal]：本次拦截是否触发「强制最终回答」（FORCE_FINAL）。
+         *   触发口径：任一 Block（重复指纹拦截/轮次上限拦截）均为 true，由调用方在
+         *   系统层面终止工具调用阶段——下一次模型请求不再提供任何工具定义。
+         */
+        data class Block(
+            val reason: String,
+            val forceFinal: Boolean = true,
+        ) : CallDecision
     }
 
     private var executedRounds = 0
