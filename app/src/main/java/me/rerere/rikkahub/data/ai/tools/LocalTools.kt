@@ -2623,7 +2623,7 @@ class LocalTools(
         return listOf(
             Tool(
                 name = "fetch_url_content",
-                description = "获取指定 URL 网页的内容。该工具会自动提取网页正文并转换为易读的文本，适合用于阅读新闻、文章、文档等。",
+                description = "获取指定 URL 网页的完整内容。该工具会自动提取网页正文并转换为易读的文本。通常先用 search_web 获取搜索结果摘要，如果某条结果需要深入阅读，再用本工具获取该 URL 的完整内容。",
                 parameters = {
                     InputSchema.Obj(
                         properties = buildJsonObject {

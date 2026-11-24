@@ -2065,13 +2065,19 @@ class ChatService(
                             val useBuiltIn = assistant.preferBuiltInSearch && supportsBuiltIn
                             val searchMode = assistant.searchMode
 
-                            if (searchMode is AssistantSearchMode.Provider && !useBuiltIn) {
-                                addAll(
-                                    createSearchTool(
-                                        settings,
-                                        assistant,
-                                        searchMode.index,
-                                    ))
+                            // 两阶段检索：搜索功能开启 = fetch_url_content 自动开启，不再有独立开关。
+                            // 这样避免后续搜索逻辑变更时忘记同步 fetch 注册导致漂移。
+                            val searchEnabled = searchMode !is AssistantSearchMode.Off
+                            if (searchEnabled) {
+                                if (searchMode is AssistantSearchMode.Provider && !useBuiltIn) {
+                                    addAll(
+                                        createSearchTool(
+                                            settings,
+                                            assistant,
+                                            searchMode.index,
+                                        ))
+                                }
+                                addAll(localTools.getWebPageReaderTools())
                             }
 
                             val rawOptions = if (isMain) {
@@ -3074,7 +3080,7 @@ class ChatService(
         // 闭包计数天然按请求隔离）。
         val searchRetryGuard = SearchRetryGuard()
         return buildSet {
-            add(Tool(name = "search_web", description = "联网检索实时信息", parameters = {
+            add(Tool(name = "search_web", description = "联网检索实时信息。返回每条结果的标题、URL 和一段简短摘要（约 150 字）。如果摘要不足以回答问题，请使用 fetch_url_content 获取该 URL 的完整页面内容。", parameters = {
                 val opt = settings.searchServices.getOrElse(idx) { SearchServiceOptions.DEFAULT }
                 SearchService.getService(opt).parameters
             }, execute = { jsonElement ->
@@ -3100,7 +3106,10 @@ class ChatService(
                         )
                     }
                     val htmlRegex = Regex("<[^>]*>")
-                    val maxCharsPerItem = (12000 / resultSize.coerceAtLeast(1)).coerceIn(1500, 4000)
+                    // 两阶段检索：各 provider 的 item.text 本身就是原生 snippet/description，
+                    // 这里只做 500 字符兜底截断防极端 provider 返回长文本（信任 provider 原生摘要）。
+                    // 详细内容由 agent 按需用 fetch_url_content 深入。
+                    val maxCharsPerItem = 500
                     val cleanedItems = searchResult.items.take(resultSize).map { item ->
                         val cleanedText = item.text.replace(htmlRegex, "").trim()
                         item.copy(text = cleanedText.take(maxCharsPerItem))
@@ -3135,6 +3144,8 @@ class ChatService(
                 }
             }, systemPrompt = { _, _ ->
                 "## tool: search_web\n" +
+                    "该工具只返回每条结果的简短摘要。若某条结果看起来相关但摘要不足以回答用户，" +
+                    "请使用 fetch_url_content 获取该 URL 的完整内容。" +
                     "优先整合已有搜索结果作答；如果搜索结果已足够回答用户，无需再次搜索。" +
                     "确有必要时（如首次结果与目标明显不符、或需要不同角度的信息）可以换用不同关键词再次检索，" +
                     "但避免以完全相同的参数重复调用。" +

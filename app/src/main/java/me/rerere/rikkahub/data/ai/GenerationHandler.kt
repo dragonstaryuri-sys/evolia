@@ -1291,23 +1291,25 @@ class GenerationHandler(
         }
         Log.d("ContextDebug", "--- Context Build End ---")
 
+        // 两阶段检索清理：search_web + fetch_url_content 两类工具结果合并计数，保留最近 N 次
+        val WEB_TOOL_NAMES = setOf("search_web", "fetch_url_content")
         val searchPrunedMessages = assistant.maxSearchResultsRetained?.let { maxSearches ->
             if (maxSearches > 0) {
-                val searchResultIndices = chatHistoryCandidates.mapIndexedNotNull { index, msg ->
-                    val hasSearchResult = msg.parts.any { part ->
-                        part is UIMessagePart.ToolResult && part.toolName == "search_web"
+                val webContentIndices = chatHistoryCandidates.mapIndexedNotNull { index, msg ->
+                    val hasWebContent = msg.parts.any { part ->
+                        part is UIMessagePart.ToolResult && part.toolName in WEB_TOOL_NAMES
                     }
-                    if (hasSearchResult) index else null
+                    if (hasWebContent) index else null
                 }
 
-                val indicesToPrune = searchResultIndices.dropLast(maxSearches).toSet()
+                val indicesToPrune = webContentIndices.dropLast(maxSearches).toSet()
                 if (indicesToPrune.isNotEmpty()) {
                     chatHistoryCandidates.mapIndexed { index, msg ->
                         if (index in indicesToPrune) {
                             msg.copy(parts = msg.parts.map { part ->
-                                if (part is UIMessagePart.ToolResult && part.toolName == "search_web") {
+                                if (part is UIMessagePart.ToolResult && part.toolName in WEB_TOOL_NAMES) {
                                     part.copy(content = buildJsonObject {
-                                        put("note", JsonPrimitive("Earlier search results pruned to save context"))
+                                        put("note", JsonPrimitive("Earlier web content pruned to save context"))
                                     })
                                 } else part
                             })

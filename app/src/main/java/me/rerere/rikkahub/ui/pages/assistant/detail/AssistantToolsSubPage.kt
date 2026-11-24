@@ -323,7 +323,6 @@ fun AssistantToolsSubPage(
                 tools = listOf(
                     LocalToolOption.JavascriptEngine,
                     LocalToolOption.PythonEngine,
-                    LocalToolOption.WebPageReader,
                 ),
                 enabledTools = assistant.localTools,
             ) {
@@ -359,25 +358,6 @@ fun AssistantToolsSubPage(
                                     assistant.localTools + LocalToolOption.PythonEngine
                                 } else {
                                     assistant.localTools.filterNot { it is LocalToolOption.PythonEngine }
-                                }
-                                onUpdate(assistant.copy(localTools = newLocalTools))
-                            }
-                        )
-                    }
-                )
-
-                // Web Page Reader
-                SettingGroupItem(
-                    title = stringResource(R.string.assistant_page_local_tools_web_page_reader_title),
-                    subtitle = stringResource(R.string.assistant_page_local_tools_web_page_reader_desc),
-                    trailing = {
-                        HapticSwitch(
-                            checked = assistant.localTools.contains(LocalToolOption.WebPageReader),
-                            onCheckedChange = { enabled ->
-                                val newLocalTools = if (enabled) {
-                                    assistant.localTools + LocalToolOption.WebPageReader
-                                } else {
-                                    assistant.localTools - LocalToolOption.WebPageReader
                                 }
                                 onUpdate(assistant.copy(localTools = newLocalTools))
                             }
