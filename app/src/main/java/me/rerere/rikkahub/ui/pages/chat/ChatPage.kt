@@ -1241,27 +1241,29 @@ private fun ChatPageContent(
                             }
                         }
 
-                    val consolidatingHint = consolidatingProgress?.let { progress ->
-                        stringResource(
-                            R.string.consolidating_in_progress_hint,
-                            progress.doneChunks + 1,
-                            progress.totalChunks
-                        )
-                    } ?: stringResource(R.string.consolidating_in_progress)
-                    // 取消仅对手动整合生效（切换钩子路径未登记取消 Job，progress 非空 ⟺ 手动路径）
-                    val manualArchiving = isConsolidating && consolidatingProgress != null
-                    FullscreenLoadingOverlay(
-                        visible = isSyncingContext || isConsolidating,
-                        hint = if (isConsolidating) consolidatingHint else stringResource(
-                            R.string.syncing_context_animation_hint
-                        ),
-                        cancelText = if (manualArchiving) stringResource(R.string.consolidate_cancel) else null,
-                        onCancel = if (manualArchiving) {
-                            { vm.cancelConsolidation() }
-                        } else null
-                    )
                 }
             }
+
+            // —— 整合 / 同步遮罩：放在 Scaffold 外层以覆盖 TopBar（防止用户在归档时点顶部 tab 导致 bug） ——
+            val consolidatingHint = consolidatingProgress?.let { progress ->
+                stringResource(
+                    R.string.consolidating_in_progress_hint,
+                    progress.doneChunks + 1,
+                    progress.totalChunks
+                )
+            } ?: stringResource(R.string.consolidating_in_progress)
+            // 取消仅对手动整合生效（切换钩子路径未登记取消 Job，progress 非空 ⟺ 手动路径）
+            val manualArchiving = isConsolidating && consolidatingProgress != null
+            FullscreenLoadingOverlay(
+                visible = isSyncingContext || isConsolidating,
+                hint = if (isConsolidating) consolidatingHint else stringResource(
+                    R.string.syncing_context_animation_hint
+                ),
+                cancelText = if (manualArchiving) stringResource(R.string.consolidate_cancel) else null,
+                onCancel = if (manualArchiving) {
+                    { vm.cancelConsolidation() }
+                } else null
+            )
 
             // 通话 UI（来电响铃 / 拨号等待 / 已接通）已上移到 RouteActivity 的全局遮罩
 
