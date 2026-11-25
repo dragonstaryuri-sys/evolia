@@ -3066,7 +3066,9 @@ class LocalTools(
         if (options.contains(LocalToolOption.UpdateProfile)) tools.addAll(getUpdateProfileTools(assistantId))
         if (options.contains(LocalToolOption.MilestoneManagement)) tools.addAll(getMilestoneTools(assistantId))
         if (options.contains(LocalToolOption.PeekUser)) tools.addAll(getPeekUserTools(assistantId))
-        if (options.contains(LocalToolOption.WebPageReader)) tools.addAll(getWebPageReaderTools())
+        // fetch_url_content 由 ChatService 的 searchEnabled 统一管控（搜索开启即自动注册，
+        // 无独立开关）；此处不再按 WebPageReader 选项重复注册，否则请求体 tools 会出现同名项，
+        // DeepSeek 会以 "Tool names must be unique" 拒绝请求。
         if (options.contains(LocalToolOption.ImageGeneration)) tools.addAll(getImageGenerationTools())
         if (options.contains(LocalToolOption.CallControl)) {
             tools.addAll(getCallControlTools(assistantId, conversationId))

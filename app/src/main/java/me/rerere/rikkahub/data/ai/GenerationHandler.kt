@@ -1346,7 +1346,9 @@ class GenerationHandler(
                     if (hasWebContent) index else null
                 }
 
-                val indicesToPrune = webContentIndices.dropLast(maxSearches).toSet()
+                // chatHistoryCandidates 已在上方 reversed() 为「最新在前」，
+                // 因此保留前 maxSearches 个即保留最新的 N 次，其余修剪。
+                val indicesToPrune = webContentIndices.drop(maxSearches).toSet()
                 if (indicesToPrune.isNotEmpty()) {
                     chatHistoryCandidates.mapIndexed { index, msg ->
                         if (index in indicesToPrune) {
