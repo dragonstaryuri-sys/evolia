@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import me.rerere.rikkahub.core.data.db.entity.ProfileHistoryEntity
+import me.rerere.rikkahub.core.data.model.Lorebook
 import me.rerere.rikkahub.core.data.repository.CallRecordRepository
 import me.rerere.rikkahub.core.data.repository.ProfileHistoryRepository
 import me.rerere.rikkahub.data.datastore.Settings
@@ -79,6 +80,20 @@ class SettingVM(
                 launch(Dispatchers.IO) {
                     cleanupUnusedIcons(newSettings)
                 }
+            }
+        }
+    }
+
+    /**
+     * 世界书列表的原子增量修改：在 SettingsStore 写锁内基于最新快照执行，
+     * 避免删除/撤销时使用陈旧快照，导致条目重复或误删同 id 条目。
+     */
+    fun updateLorebooks(transform: (List<Lorebook>) -> List<Lorebook>) {
+        viewModelScope.launch {
+            settingsStore.update { current ->
+                val newLorebooks = transform(current.lorebooks)
+                if (newLorebooks == current.lorebooks) current
+                else current.copy(lorebooks = newLorebooks)
             }
         }
     }

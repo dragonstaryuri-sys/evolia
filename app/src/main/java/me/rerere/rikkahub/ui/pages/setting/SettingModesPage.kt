@@ -992,19 +992,25 @@ private fun LorebooksPageContent(
                         },
                         onDelete = {
                             val deletedLorebook = lorebook
-                            vm.updateSettings(
-                                settings.copy(lorebooks = settings.lorebooks.filter { it.id != lorebook.id })
-                            )
+                            // 基于最新状态删除首个匹配项，避免闭包旧快照导致重复、
+                            // 或历史遗留同 id 条目被一次性全部删除
+                            vm.updateLorebooks { lorebooks ->
+                                val target = lorebooks.indexOfFirst { it.id == lorebook.id }
+                                if (target < 0) lorebooks
+                                else lorebooks.toMutableList().apply { removeAt(target) }
+                            }
                             toaster.show(
                                 message = context.getString(R.string.lorebooks_page_deleted, lorebook.name.ifEmpty { context.getString(R.string.lorebooks_page_unnamed) }),
                                 action = ToastAction(
                                     label = context.getString(R.string.undo),
                                     onClick = {
-                                        vm.updateSettings(
-                                            settings.copy(lorebooks = settings.lorebooks.toMutableList().apply {
+                                        // 撤销时读取最新状态，已存在同 id 条目则不再重复插入
+                                        vm.updateLorebooks { lorebooks ->
+                                            if (lorebooks.any { it.id == deletedLorebook.id }) lorebooks
+                                            else lorebooks.toMutableList().apply {
                                                 add(index.coerceAtMost(size), deletedLorebook)
-                                            })
-                                        )
+                                            }
+                                        }
                                     }
                                 )
                             )
