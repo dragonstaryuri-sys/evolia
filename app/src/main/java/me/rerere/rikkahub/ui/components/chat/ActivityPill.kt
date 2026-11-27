@@ -18,6 +18,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
@@ -48,6 +50,8 @@ import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Memory
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import me.rerere.ai.activity.ActivityEvent
+import me.rerere.ai.activity.AgentActivityType
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.ui.modifier.shimmer
 
@@ -88,6 +92,13 @@ sealed interface ActivityState {
         val reasoningDurationMs: Long? = null,
         val toolsUsed: List<String> = emptyList()
     ) : ActivityState
+
+    /**
+     * 运行中的实时活动：来自 Harness 真实执行事件（上下文构建、等待模型、工具执行等）
+     * 或 Provider 进度更新。由 [ActivityTracker] 统一管理，展示优先级高于从消息 Parts
+     * 推导的 [Waiting]/[Reasoning]/[ToolUse]/[Replying]。
+     */
+    data class LiveActivity(val event: ActivityEvent) : ActivityState
 }
 
 /**
@@ -105,6 +116,7 @@ private fun stateToKey(state: ActivityState): Any = when (state) {
     is ActivityState.Hidden -> "hidden"
     is ActivityState.CompletedSingle -> "completed_single_${state.type}"
     is ActivityState.CompletedMultiple -> "completed_multi"
+    is ActivityState.LiveActivity -> "live_${state.event.activityType.name}"
 }
 
 /**
@@ -146,19 +158,6 @@ private fun ActivityType.getDisplayText(): String = when (this) {
     ActivityType.MCP -> "MCP"
     ActivityType.TOOL_OTHER -> "Used tools"
 }
-
-/**
- * Categorize a tool name into activity type.
- * get_mcp_tool_schema / call_mcp_tool 是 MCP 按需加载的两个固定工具。
- */
-internal fun categorizeToolName(toolName: String): ActivityType = when (toolName) {
-    "search_web", "scrape_web" -> ActivityType.SEARCH
-    "eval_python", "pip_install", "write_sandbox_file",
-    "read_sandbox_file", "list_sandbox_files", "delete_sandbox_file" -> ActivityType.PYTHON
-    "get_mcp_tool_schema", "call_mcp_tool" -> ActivityType.MCP
-    else -> if (toolName.startsWith("mcp_")) ActivityType.MCP else ActivityType.TOOL_OTHER
-}
-
 
 /**
  * Build activity items from a CompletedMultiple state.
@@ -316,6 +315,7 @@ fun ActivityPillRow(
                         is ActivityState.Reasoning -> ActivityType.REASONING
                         is ActivityState.ToolUse -> categorizeToolName(state.toolName)
                         is ActivityState.CompletedSingle -> state.type
+                        is ActivityState.LiveActivity -> state.event.toolName?.let { categorizeToolName(it) }
                         else -> null
                     }
                     AnimatedSinglePill(
@@ -433,6 +433,10 @@ private fun AnimatedSinglePill(
                         ExpandedActivityContent(item = item)
                     }
 
+                    is ActivityState.LiveActivity -> {
+                        LiveActivityContent(event = targetState.event)
+                    }
+
                     else -> {}
                 }
             }
@@ -477,14 +481,109 @@ private fun ReasoningContent(startTimeMs: Long, isLive: Boolean) {
 }
 
 /**
+ * 内容：实时活动（Harness 真实执行事件 / Provider 进度更新）。
+ * 展示图标 + 标题 +（可选）详情 + 实时计时器。计时器以事件 startTimeMs 为准，
+ * 消息列表重组或页面刷新不会重置（由 ActivityTracker 持有 startTimeMs）。
+ *
+ * 事件不一定仍在运行：快速工具会在最短展示时长内留在胶囊上（状态已是 COMPLETED）。
+ * 计时器与加载微光只跟随真实执行——结束后不再显示计时、停止微光，不伪装成「还在执行」。
+ */
+@Composable
+private fun RowScope.LiveActivityContent(event: ActivityEvent) {
+    val running = event.isRunning
+    var elapsedMs by remember(event.eventId) { mutableLongStateOf(0L) }
+    if (running) {
+        LaunchedEffect(event.eventId, event.startTimeMs) {
+            while (isActive) {
+                elapsedMs = (System.currentTimeMillis() - event.startTimeMs).coerceAtLeast(0L)
+                delay(100)
+            }
+        }
+    }
+    val title = liveActivityTitle(event)
+    val detail = event.detail?.takeIf { it.isNotBlank() && it != title }
+
+    when (event.activityType) {
+        AgentActivityType.WAITING_MODEL -> {
+            TypingIndicator(
+                dotSize = 7.dp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        AgentActivityType.TOOL_EXECUTING -> {
+            Icon(
+                imageVector = event.toolName?.let { toolActivityIcon(it) } ?: Icons.Rounded.Build,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.secondary
+            )
+        }
+        AgentActivityType.CONTEXT_BUILDING, AgentActivityType.CONTEXT_COMPACTING -> {
+            Icon(
+                imageVector = Icons.Rounded.Memory,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.secondary
+            )
+        }
+        else -> {
+            // PROVIDER_PROGRESS / REASONING / REPLYING
+            Icon(
+                imageVector = Icons.Rounded.Lightbulb,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.secondary
+            )
+        }
+    }
+    // 文案变长（可爱文案 + 搜索词 / URL 副标题）后需要约束。标题 + 副标题包进一个带 weight
+    // 的内层 Row：外层先量图标与计时器，再把剩余宽度分给它（fill = false，内容短时不撑开），
+    // 这样计时器始终可见；副标题在内部只占标题之外的剩余空间，过长时省略
+    Row(
+        modifier = Modifier.weight(1f, fill = false),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.secondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.shimmer(isLoading = running)
+        )
+        if (detail != null) {
+            Text(
+                text = detail,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .shimmer(isLoading = running)
+            )
+        }
+    }
+    // 计时器只在事件真实运行期间显示；最短展示保留期间（已完成）不显示，避免暗示仍在执行
+    if (running) {
+        Text(
+            text = formatDuration(elapsedMs),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            modifier = Modifier.shimmer(isLoading = true)
+        )
+    }
+}
+
+/**
  * Content for tool use pill.
  */
 @Composable
 private fun ToolUseContent(toolName: String, displayName: String, isLive: Boolean) {
-    val type = categorizeToolName(toolName)
-
     Icon(
-        imageVector = type.getIcon(),
+        imageVector = toolActivityIcon(toolName),
         contentDescription = null,
         modifier = Modifier.size(18.dp),
         tint = MaterialTheme.colorScheme.secondary

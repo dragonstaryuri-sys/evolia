@@ -32,16 +32,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkRemove
-import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Lightbulb
-import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -74,6 +72,8 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
+import me.rerere.ai.activity.ActivityStatus
+import me.rerere.ai.activity.AgentActivityType
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.common.JsonInstantPretty
@@ -130,6 +130,23 @@ sealed interface TimelineEntry {
         override val id: String,
         val preview: String
     ) : TimelineEntry
+
+    /**
+     * Harness / Provider 活动阶段（上下文整理、上下文压缩、等待模型响应、
+     * 模型进度更新、组织最终回答等），由统一 ActivityEvent 转换而来。
+     * 工具调用与思考内容已由 ToolCall / Reasoning 条目承载，此处不重复。
+     *
+     * @param phaseType 原 ActivityEvent 的活动类型，用于在 UI 层解析本地化阶段文案
+     * @param title 数据层兜底标题（phaseType 无专属文案时显示）
+     */
+    data class Phase(
+        override val id: String,
+        val phaseType: AgentActivityType,
+        val title: String,
+        val detail: String?,
+        val durationMs: Long,
+        val status: ActivityStatus
+    ) : TimelineEntry
 }
 
 enum class MemoryOperation {
@@ -180,17 +197,13 @@ private suspend fun MemoryRepository.deleteRoutedMemory(id: Int, memoryType: Int
 private fun getTimelineIcon(entry: TimelineEntry): ImageVector {
     return when (entry) {
         is TimelineEntry.Reasoning -> Icons.Rounded.Lightbulb
-        is TimelineEntry.ToolCall -> when (entry.toolName) {
-            "search_web", "scrape_web" -> Icons.Rounded.Public
-            "eval_python", "pip_install", "write_sandbox_file",
-            "read_sandbox_file", "list_sandbox_files", "delete_sandbox_file" -> Icons.Rounded.Terminal
-            else -> Icons.Rounded.Build
-        }
+        is TimelineEntry.ToolCall -> toolActivityIcon(entry.toolName)
         is TimelineEntry.MemoryAction -> when (entry.operation) {
             MemoryOperation.DELETE -> Icons.Rounded.BookmarkRemove
             else -> Icons.Rounded.Bookmark
         }
         is TimelineEntry.Reply -> Icons.Rounded.ChevronRight
+        is TimelineEntry.Phase -> Icons.Rounded.Schedule
     }
 }
 
@@ -208,6 +221,7 @@ private fun getTimelineLabel(entry: TimelineEntry): String {
             MemoryOperation.DELETE -> stringResource(R.string.chat_timeline_memory_deleted)
         }
         is TimelineEntry.Reply -> stringResource(R.string.chat_timeline_reply)
+        is TimelineEntry.Phase -> activityPhaseLabel(entry.phaseType) ?: entry.title
     }
 }
 
@@ -218,6 +232,11 @@ private fun getTimelineAccentColor(entry: TimelineEntry): Color {
         is TimelineEntry.ToolCall -> MaterialTheme.colorScheme.secondary
         is TimelineEntry.MemoryAction -> MaterialTheme.colorScheme.primary
         is TimelineEntry.Reply -> MaterialTheme.colorScheme.onSurfaceVariant
+        is TimelineEntry.Phase -> when (entry.status) {
+            ActivityStatus.FAILED -> MaterialTheme.colorScheme.error
+            ActivityStatus.CANCELLED -> MaterialTheme.colorScheme.onSurfaceVariant
+            else -> MaterialTheme.colorScheme.tertiary
+        }
     }
 }
 
@@ -509,6 +528,7 @@ private fun TimelineEntryItem(
             entry.resultJson != null
         is TimelineEntry.MemoryAction -> true
         is TimelineEntry.Reply -> false
+        is TimelineEntry.Phase -> false
     }
     val isMemoryDeleted = (entry is TimelineEntry.MemoryAction &&
         entry.operation == MemoryOperation.DELETE) || isLocallyDeleted
@@ -599,8 +619,13 @@ private fun TimelineEntryItem(
                         overflow = TextOverflow.Ellipsis
                     )
 
-                    if (entry is TimelineEntry.Reasoning) {
-                        formatDuration(entry.durationMs)?.let { duration ->
+                    if (entry is TimelineEntry.Reasoning || entry is TimelineEntry.Phase) {
+                        val entryDurationMs = when (entry) {
+                            is TimelineEntry.Reasoning -> entry.durationMs
+                            is TimelineEntry.Phase -> entry.durationMs
+                            else -> 0L
+                        }
+                        formatDuration(entryDurationMs)?.let { duration ->
                             Text(
                                 text = duration,
                                 style = MaterialTheme.typography.labelSmall,
@@ -684,6 +709,7 @@ private fun TimelinePreview(entry: TimelineEntry) {
         }
         is TimelineEntry.MemoryAction -> entry.content?.take(160) ?: entry.previousContent?.take(160).orEmpty()
         is TimelineEntry.Reply -> entry.preview
+        is TimelineEntry.Phase -> entry.detail.orEmpty().take(160)
     }
 
     if (previewText.isNotBlank()) {

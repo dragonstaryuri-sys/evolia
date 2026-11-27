@@ -139,10 +139,22 @@ class GoogleProvider(private val client: OkHttpClient) : Provider<ProviderSettin
                         return@mapNotNull null
                     }
 
+                    val isChatModel = "generateContent" in supportedGenerationMethods
+
+                    // Google /models 接口返回的能力信息：
+                    // 主要字段是 supportedGenerationMethods，没有直接的 modalities/abilities。
+                    // 仍然走 resolveCapabilities，由正则兜底填充能力。
+                    val modelId = modelObject["name"]!!.jsonPrimitive.content.substringAfter("/")
+                    val displayName = modelObject["displayName"]!!.jsonPrimitive.content
+                    val capabilities = ModelRegistry.resolveCapabilities(modelId = modelId)
+
                     Model(
-                        modelId = modelObject["name"]!!.jsonPrimitive.content.substringAfter("/"),
-                        displayName = modelObject["displayName"]!!.jsonPrimitive.content,
-                        type = if ("generateContent" in supportedGenerationMethods) ModelType.CHAT else ModelType.EMBEDDING,
+                        modelId = modelId,
+                        displayName = displayName,
+                        type = if (isChatModel) ModelType.CHAT else ModelType.EMBEDDING,
+                        inputModalities = capabilities.inputModalities,
+                        outputModalities = capabilities.outputModalities,
+                        abilities = capabilities.abilities,
                     )
                 }
             } else {

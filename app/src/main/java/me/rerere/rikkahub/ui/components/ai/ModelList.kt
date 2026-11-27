@@ -885,12 +885,13 @@ fun ModelModalityTag(model: Model) {
     Tag(
         type = TagType.SUCCESS
     ) {
-        model.inputModalities.fastForEach { modality ->
+        model.inputModalities.filter { it != Modality.VIDEO }.fastForEach { modality ->
             Icon(
                 imageVector = when (modality) {
                     Modality.TEXT -> Icons.Rounded.Title
                     Modality.IMAGE -> Icons.Rounded.Image
                     Modality.AUDIO -> Icons.Rounded.MusicNote
+                    Modality.VIDEO -> Icons.Rounded.Image
                 },
                 contentDescription = null,
                 modifier = Modifier
@@ -903,12 +904,13 @@ fun ModelModalityTag(model: Model) {
             contentDescription = null,
             modifier = Modifier.size(LocalTextStyle.current.lineHeight.toDp())
         )
-        model.outputModalities.fastForEach { modality ->
+        model.outputModalities.filter { it != Modality.VIDEO }.fastForEach { modality ->
             Icon(
                 imageVector = when (modality) {
                     Modality.TEXT -> Icons.Rounded.Title
                     Modality.IMAGE -> Icons.Rounded.Image
                     Modality.AUDIO -> Icons.Rounded.MusicNote
+                    Modality.VIDEO -> Icons.Rounded.Image
                 },
                 contentDescription = null,
                 modifier = Modifier

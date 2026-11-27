@@ -168,4 +168,57 @@ object ModelRegistry {
             null
         }
     }
+
+    /**
+     * 官方能力信息与本地正则匹配的逐字段合并结果。
+     * 作为 resolveCapabilities 的返回值。
+     */
+    data class ModelCapabilities(
+        val inputModalities: List<Modality>,
+        val outputModalities: List<Modality>,
+        val abilities: List<ModelAbility>,
+    )
+
+    /**
+     * 合并官方能力信息与本地正则匹配结果。
+     *
+     * 优先级规则：
+     * 1. 官方返回了字段（包括空集）→ 直接使用官方值
+     * 2. 官方未提供该字段（null）→ 回退到本地正则匹配
+     *
+     * 这确保了：
+     * - 官方明确返回 false（空集）不会被正则覆盖为 true
+     * - 官方未提供的字段才用正则兜底
+     * - 每个字段独立判断，不互相影响
+     *
+     * @param modelId 模型 ID，用于正则匹配兜底
+     * @param officialInputModalities 官方返回的输入模态集合，null 表示官方未提供
+     * @param officialOutputModalities 官方返回的输出模态集合，null 表示官方未提供
+     * @param officialAbilities 官方返回的能力集合，null 表示官方未提供
+     * @return 合并后的完整能力集合
+     */
+    fun resolveCapabilities(
+        modelId: String,
+        officialInputModalities: Set<Modality>? = null,
+        officialOutputModalities: Set<Modality>? = null,
+        officialAbilities: Set<ModelAbility>? = null,
+    ): ModelCapabilities {
+        // 输入模态：官方优先，正则兜底
+        val resolvedInputModalities = officialInputModalities?.toList()
+            ?: MODEL_INPUT_MODALITIES.getData(modelId)
+
+        // 输出模态：官方优先，正则兜底
+        val resolvedOutputModalities = officialOutputModalities?.toList()
+            ?: MODEL_OUTPUT_MODALITIES.getData(modelId)
+
+        // 能力：官方优先，正则兜底
+        val resolvedAbilities = officialAbilities?.toList()
+            ?: MODEL_ABILITIES.getData(modelId)
+
+        return ModelCapabilities(
+            inputModalities = resolvedInputModalities,
+            outputModalities = resolvedOutputModalities,
+            abilities = resolvedAbilities,
+        )
+    }
 }

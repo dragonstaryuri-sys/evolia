@@ -31,6 +31,9 @@ import me.rerere.ai.provider.Provider
 import me.rerere.ai.provider.ProviderManager
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.ai.provider.TextGenerationParams
+import me.rerere.ai.activity.ActivitySink
+import me.rerere.ai.activity.ActivitySource
+import me.rerere.ai.activity.AgentActivityType
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.ai.ui.MessageSource
@@ -400,6 +403,7 @@ class GenerationHandler(
         isCallMode: () -> Boolean = { false },
         isTemporarySession: () -> Boolean = { false },
         callId: String? = null,
+        activity: ActivitySink? = null,
     ): Flow<GenerationChunk> = flow {
         val provider = model.findProvider(settings.providers) ?: error("Provider not found")
         val providerImpl = providerManager.getProviderByType(provider)
@@ -410,6 +414,12 @@ class GenerationHandler(
         // ===== 上下文快照（Part 1）：一次独立用户请求只构建一次动态上下文 =====
         // 世界书激活（含 RAG 嵌入）、L1/L2 记忆、日程、日记、TimeSense 等全部在此计算一次，
         // 工具调用循环内所有模型请求复用该快照；消息历史与工具结果每轮仍基于最新数据组装。
+        // Activity：上报 CONTEXT_BUILDING（真实执行阶段，非模型生成）
+        val ctxActivityId = activity?.start(
+            type = AgentActivityType.CONTEXT_BUILDING,
+            source = ActivitySource.HARNESS,
+            title = "正在整理上下文",
+        )
         val contextSnapshot = computeContextSnapshot(
             assistant = assistant,
             settings = settings,
@@ -425,6 +435,7 @@ class GenerationHandler(
             conversationId = conversationId,
             isCallMode = isCallMode(),
         )
+        ctxActivityId?.let { activity?.complete(it) }
         Log.i(
             TAG,
             "[$requestTag] context snapshot built: dynamicContext=${contextSnapshot.dynamicContext.length} chars, " +
@@ -815,7 +826,8 @@ class GenerationHandler(
                 callId = callId,
                 contextSnapshot = contextSnapshot,
                 requestTag = requestTag,
-                round = stepIndex
+                round = stepIndex,
+                activity = activity,
             )
 
 
@@ -935,6 +947,7 @@ class GenerationHandler(
                     return@forEachIndexed
                 }
 
+                var toolActivityId: String? = null
                 runCatching {
                     val tool = toolsInternal.find { t -> t.name == toolCall.toolName }
                     if (tool == null) {
@@ -984,6 +997,18 @@ class GenerationHandler(
                     }
 
                     val toolStartAt = System.currentTimeMillis()
+                    // Activity：以工具真实执行入口为开始时间（非模型产出 ToolCall 意图时）。
+                    // title/detail 只携带结构化信息（工具名 + 参数提取），可爱文案由 UI 层
+                    // 按语言解析（ToolActivityCopy.kt），数据层不硬编码展示文案
+                    val activityInfo = extractToolActivityInfo(toolCall.toolName, args)
+                    toolActivityId = activity?.start(
+                        type = AgentActivityType.TOOL_EXECUTING,
+                        source = ActivitySource.HARNESS,
+                        title = "正在执行工具",
+                        detail = activityInfo.detail,
+                        toolName = toolCall.toolName,
+                        param = activityInfo.param,
+                    )
                     val result = tool.execute(args)
                     val toolCostMs = System.currentTimeMillis() - toolStartAt
                     val resultText = result.toString()
@@ -1011,13 +1036,15 @@ class GenerationHandler(
                         arguments = args,
                         metadata = toolCall.metadata
                     )
-                }.onFailure {
-                    it.printStackTrace()
+                    toolActivityId?.let { activity?.complete(it) }
+                }.onFailure { e ->
+                    e.printStackTrace()
                     Log.e(
                         TAG,
                         "[$requestTag] ToolCall round=$toolRound tool=${toolCall.toolName} " +
-                            "id=${toolCall.toolCallId} failed: ${it.message}"
+                            "id=${toolCall.toolCallId} failed: ${e.message}"
                     )
+                    toolActivityId?.let { activity?.fail(it, e.message) }
                     results += UIMessagePart.ToolResult(
                         toolName = toolCall.toolName,
                         toolCallId = toolCall.toolCallId,
@@ -1026,8 +1053,8 @@ class GenerationHandler(
                             put(
                                 "error",
                                 JsonPrimitive(buildString {
-                                    append("[${it.javaClass.name}] ${it.message}")
-                                    append("\n${it.stackTraceToString().take(1200)}")
+                                    append("[${e.javaClass.name}] ${e.message}")
+                                    append("\n${e.stackTraceToString().take(1200)}")
                                 })
                             )
                         },
@@ -2345,6 +2372,7 @@ class GenerationHandler(
         contextSnapshot: GenerationContextSnapshot,
         requestTag: String,
         round: Int,
+        activity: ActivitySink? = null,
     ) {
         val buildResult = buildMessages(
             assistant = assistant,
@@ -2432,11 +2460,24 @@ class GenerationHandler(
             // 本步是否已收到过任何 chunk；通话模式下已产出内容（可能已被 TTS 朗读）时不重试，
             // 避免回滚后重新生成的节点被二次朗读
             var receivedAnyChunk = false
+            // Activity：请求已发出、尚未收到响应 → WAITING_MODEL
+            var waitingActivityId: String? = activity?.start(
+                type = AgentActivityType.WAITING_MODEL,
+                source = ActivitySource.HARNESS,
+                title = "正在等待模型响应",
+            )
             withTransientNetworkRetry(
                 canRetry = { !isCallMode() || !receivedAnyChunk },
                 onRetry = {
                     currentMessages = preStreamMessages
                     onUpdateMessages(currentMessages)
+                    // 重试：重启等待模型响应状态
+                    waitingActivityId?.let { activity?.complete(it) }
+                    waitingActivityId = activity?.start(
+                        type = AgentActivityType.WAITING_MODEL,
+                        source = ActivitySource.HARNESS,
+                        title = "正在等待模型响应",
+                    )
                 },
             ) {
                 providerImpl.streamText(
@@ -2444,7 +2485,17 @@ class GenerationHandler(
                     messages = internalMessages,
                     params = params,
                 ).collect {
-                    receivedAnyChunk = true
+                    if (!receivedAnyChunk) {
+                        receivedAnyChunk = true
+                        // 收到首 chunk：等待阶段结束，后续 Reasoning/Replying 由消息推导展示
+                        waitingActivityId?.let { activity?.complete(it) }
+                    }
+                    // Provider Progress Update：模型自报的进度描述。
+                    // 仅作为当前活动的自然语言补充，不替代 Harness 的真实执行事件
+                    // （例如模型说"准备搜索"但工具尚未真正启动时，不会显示"正在搜索"）。
+                    it.progress?.takeIf { p -> p.isNotBlank() }?.let { p ->
+                        activity?.emitProgress(title = p)
+                    }
                     currentMessages = currentMessages.handleMessageChunk(it, model = model)
                     it.usage?.let { usage ->
                         currentMessages = currentMessages.mapIndexed { index, message ->
@@ -2464,6 +2515,8 @@ class GenerationHandler(
                     onUpdateMessages(currentMessages)
                 }
             }
+            // 流结束后若等待状态仍在运行（无任何 chunk 到达），兜底完成避免卡住
+            waitingActivityId?.let { activity?.complete(it) }
             // FORCE_FINAL 收尾：若模型只输出了 Tool Call（无文本/思考内容），剥离后
             // 注入占位文本，保证消息历史不残留空 ASSISTANT 节点
             if (forceFinal) {
@@ -2497,12 +2550,22 @@ class GenerationHandler(
                 )
             )
             // 非流式一次性返回，期间无部分产出，直接整请求重试即可
+            val nonStreamWaitingId = activity?.start(
+                type = AgentActivityType.WAITING_MODEL,
+                source = ActivitySource.HARNESS,
+                title = "正在等待模型响应",
+            )
             val chunk = withTransientNetworkRetry {
                 providerImpl.generateText(
                     providerSetting = provider,
                     messages = internalMessages,
                     params = params,
                 )
+            }
+            nonStreamWaitingId?.let { activity?.complete(it) }
+            // Provider Progress Update（非流式同样可能携带一次性进度描述）
+            chunk.progress?.takeIf { p -> p.isNotBlank() }?.let { p ->
+                activity?.emitProgress(title = p)
             }
             currentMessages = currentMessages.handleMessageChunk(chunk = chunk, model = model)
             chunk.usage?.let { usage ->

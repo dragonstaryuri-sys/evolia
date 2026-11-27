@@ -49,6 +49,9 @@ import me.rerere.ai.provider.ProviderManager
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.ai.provider.TextGenerationParams
 import me.rerere.ai.registry.ModelRegistry
+import me.rerere.ai.activity.ActivityTracker
+import me.rerere.ai.activity.ActivitySource
+import me.rerere.ai.activity.AgentActivityType
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.ai.ui.MessageSource
@@ -462,6 +465,14 @@ class ChatService(
 
     private val _generatingNodeIds = MutableStateFlow<Set<Uuid>>(emptySet())
     val generatingNodeIds: StateFlow<Set<Uuid>> = _generatingNodeIds.asStateFlow()
+
+    /**
+     * 每个会话当前回合的 Activity 追踪器（内存态，不持久化）。
+     * 生成开始时写入，下一轮生成开始时替换；UI 通过 [ChatVM] 读取当前活动与时间线。
+     */
+    private val _activityTrackers = MutableStateFlow<Map<Uuid, ActivityTracker>>(emptyMap())
+    val activityTrackers: StateFlow<Map<Uuid, ActivityTracker>> = _activityTrackers.asStateFlow()
+
     suspend fun loadMoreHistory(conversationId: Uuid) {
         val currentConv = conversations[conversationId]?.value ?: return
 
@@ -2046,6 +2057,10 @@ class ChatService(
                     .mapNotNull { msg -> msg.usage?.let { msg.id to it } }
                     .toMap()
 
+                // Activity：为本回合创建追踪器（内存态），下一轮生成会替换掉旧的
+                val activityTracker = ActivityTracker(turnId = "turn_${conversationId}_${System.currentTimeMillis()}")
+                _activityTrackers.update { it + (conversationId to activityTracker) }
+
                 generationHandler.generateText(
                         settings = settings,
                         model = model,
@@ -2165,8 +2180,11 @@ class ChatService(
                         includeSkipContextMessages = includeSkipContextMessages,
                         responseMessageSource = responseMessageSource,
                         conversationId = conversationId,
-                        callId = callId
-                    ).onCompletion {
+                        callId = callId,
+                        activity = activityTracker
+                    ).onCompletion { cause ->
+                        // Activity：正常完成 → finishTurn；取消或异常 → cancelAll（避免胶囊永久停留"执行中"）
+                        if (cause == null) activityTracker.finishTurn() else activityTracker.cancelAll()
                         _generatingNodeIds.update { old ->
                             old - currentConversation.messageNodes.map { it.id }.toSet()
                         }
@@ -3222,8 +3240,16 @@ class ChatService(
         if (!summarizingConversations.add(id)) {
             return@withContext ContextRefreshResult(false, errorMessage = "正在总结中...请勿重复操作")
         }
+        // Activity：真实发生上下文压缩时上报；仅当该会话存在活动 tracker 时才有 UI 展示
+        val compactTracker = _activityTrackers.value[id]
+        var compactActivityId: String? = null
         var totalSummarized = 0
         try {
+            compactActivityId = compactTracker?.start(
+                type = AgentActivityType.CONTEXT_COMPACTING,
+                source = ActivitySource.HARNESS,
+                title = "正在压缩上下文",
+            )
             // 自动触发（excludeLatestMessage=true）时，计算最后一条选中版本消息的游标作为上界，
             // 留出"可刷新的最后一条"给下一轮归档，避免 segment 已包含旧版本却已越过时间锚点。
             val upperCursor = if (excludeLatestMessage) {
@@ -3375,6 +3401,7 @@ class ChatService(
             }
             ContextRefreshResult(false, errorMessage = e.message)
         } finally {
+            compactActivityId?.let { compactTracker?.complete(it) }
             summarizingConversations.remove(id)
         }
     }

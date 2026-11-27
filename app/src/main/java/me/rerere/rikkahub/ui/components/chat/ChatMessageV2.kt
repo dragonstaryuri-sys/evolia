@@ -86,6 +86,8 @@ import me.rerere.ai.core.MessageRole
 import me.rerere.ai.core.TokenUsage
 import me.rerere.ai.provider.Model
 import me.rerere.ai.ui.UIMessagePart
+import me.rerere.ai.activity.ActivityEvent
+import me.rerere.ai.activity.AgentActivityType
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.core.data.model.Assistant
@@ -97,6 +99,8 @@ import me.rerere.rikkahub.ui.theme.AppShapes
 import me.rerere.rikkahub.ui.components.message.ChatMessageActionsSheet
 import me.rerere.rikkahub.common.JsonInstant
 import me.rerere.rikkahub.common.jsonPrimitiveOrNull
+import me.rerere.rikkahub.data.ai.extractToolActivityInfo
+import me.rerere.rikkahub.data.ai.extractToolActivityInfoFromRaw
 import me.rerere.rikkahub.data.ai.tools.extractRadioShareEpisodeId
 import me.rerere.rikkahub.data.backgroundtask.BackgroundTaskRules
 import me.rerere.rikkahub.data.ai.transformers.AudioToTextTransformer
@@ -278,8 +282,58 @@ fun List<MessageNode>.groupIntoTurns(): List<MessageTurnGroup> {
 }
 
 /**
- * Build timeline entries from message parts.
+ * 将 Harness / Provider 的实时活动事件合并进时间线。
+ *
+ * 工具调用（TOOL_EXECUTING / TOOL_PROCESSING）与思考内容（REASONING）已由
+ * [buildTimelineEntries] 从消息 part 推导并承载（带有参数/结果/正文），此处不再重复生成，
+ * 仅补充消息中没有的阶段：上下文整理、上下文压缩、等待模型响应、模型进度更新、
+ * 组织最终回答，以及失败 / 取消。
+ *
+ * 排序：早期阶段（上下文/等待/进度）前置，最终阶段（组织回答/失败/取消）后置，
+ * 中间保留消息推导的工具与思考顺序，从而呈现近似真实的执行时间线。
  */
+private fun mergeTimelineEntries(
+    partEntries: List<TimelineEntry>,
+    activityEvents: List<ActivityEvent>
+): List<TimelineEntry> {
+    if (activityEvents.isEmpty()) return partEntries
+
+    // 这些类型已由消息 part 承载或无独立展示价值，跳过以避免重复
+    val skipped = setOf(
+        AgentActivityType.TOOL_EXECUTING,
+        AgentActivityType.TOOL_PROCESSING,
+        AgentActivityType.REASONING,
+        AgentActivityType.COMPLETED
+    )
+    // 这些阶段发生在工具/思考之后，置于时间线末尾
+    val lateTypes = setOf(
+        AgentActivityType.REPLYING,
+        AgentActivityType.FAILED,
+        AgentActivityType.CANCELLED
+    )
+
+    fun convert(e: ActivityEvent): TimelineEntry.Phase = TimelineEntry.Phase(
+        id = "phase_${e.eventId}",
+        phaseType = e.activityType,
+        title = e.title,
+        detail = e.detail?.takeIf { it.isNotBlank() && it != e.title },
+        // 已结束事件用记录耗时；仍在运行的事件用「当前时间 - 开始时间」近似已耗时
+        durationMs = e.durationMs
+            ?: (System.currentTimeMillis() - e.startTimeMs).coerceAtLeast(0L),
+        status = e.status
+    )
+
+    val relevant = activityEvents.filter { it.activityType !in skipped }
+    val early = relevant.filter { it.activityType !in lateTypes }.map(::convert)
+    val late = relevant.filter { it.activityType in lateTypes }.map(::convert)
+    return early + partEntries + late
+}
+
+/**
+ * Build timeline entries from message parts.
+ * 工具行 displayName 走 [toolActionLabel] 的本地化中性标签（需 Composable 上下文读取 stringResource）。
+ */
+@Composable
 private fun buildTimelineEntries(parts: List<UIMessagePart>): List<TimelineEntry> {
     val entries = mutableListOf<TimelineEntry>()
     val memoryTools = setOf("create_memory", "edit_memory", "delete_memory")
@@ -322,7 +376,11 @@ private fun buildTimelineEntries(parts: List<UIMessagePart>): List<TimelineEntry
                         TimelineEntry.ToolCall(
                             id = "tool_${part.toolCallId}",
                             toolName = part.toolName,
-                            displayName = getToolDisplayName(part.toolName),
+                            // 网关类工具带上内层工具名，时间线里多次调用才能区分
+                            displayName = toolActionLabel(
+                                part.toolName,
+                                extractToolActivityInfo(part.toolName, argumentsJson).param
+                            ),
                             argumentsText = part.arguments.take(200),
                             resultText = result?.content?.toString()?.take(500),
                             argumentsJson = argumentsJson,
@@ -385,27 +443,6 @@ private fun parseJsonObjectOrNull(raw: String): JsonObject? {
 private const val CALL_CONTROL_TOOL_NAME = "call_control"
 
 /**
- * Get display name for a tool.
- */
-private fun getToolDisplayName(toolName: String): String {
-    return when (toolName) {
-        "search_web" -> "Searching web"
-        "scrape_web" -> "Reading page"
-        "eval_python" -> "Running Python"
-        "pip_install" -> "Installing packages"
-        "write_sandbox_file" -> "Writing file"
-        "read_sandbox_file" -> "Reading file"
-        "list_sandbox_files" -> "Listing files"
-        "delete_sandbox_file" -> "Deleting file"
-        "create_memory" -> "Creating memory"
-        "edit_memory" -> "Editing memory"
-        "delete_memory" -> "Deleting memory"
-        "print_content" -> "Preparing print"
-        else -> toolName.replace("_", " ").replaceFirstChar { it.uppercase() }
-    }
-}
-
-/**
  * Determine the current activity state from message parts.
  */
 @Composable
@@ -455,7 +492,7 @@ private fun deriveActivityState(
             activityCount == 1 && hasTools -> ActivityState.CompletedSingle(
                 type = toolCategories.first(),
                 toolName = visibleToolCalls.first().toolName,
-                displayName = getToolDisplayName(visibleToolCalls.first().toolName),
+                displayName = toolActionLabel(visibleToolCalls.first().toolName),
                 count = visibleToolCalls.size
             )
 
@@ -475,7 +512,10 @@ private fun deriveActivityState(
     if (activeTool != null) {
         return ActivityState.ToolUse(
             toolName = activeTool.toolName,
-            displayName = getToolDisplayName(activeTool.toolName),
+            displayName = toolActionLabel(
+                activeTool.toolName,
+                extractToolActivityInfoFromRaw(activeTool.toolName, activeTool.arguments).param
+            ),
             startTimeMs = System.currentTimeMillis()
         )
     }
@@ -515,6 +555,10 @@ fun ChatMessageTurn(
     onManualTranscribe: (nodeId: Uuid, audioUrl: String) -> Unit = { _, _ -> },
     /** 点击用户消息中的引用卡片跳转被引用的原消息（messageId） */
     onJumpToMessage: (String) -> Unit = {},
+    /** 当前回合实时活动状态（Harness 事件优先 > Provider 进度）；为 null 时完全由消息推导 */
+    liveActivity: ActivityEvent? = null,
+    /** 当前回合完整活动事件列表（时间线） */
+    activityEvents: List<ActivityEvent> = emptyList(),
 ) {
     val settings = LocalSettings.current
     val navController = LocalNavController.current
@@ -544,12 +588,22 @@ fun ChatMessageTurn(
     var voiceActionTarget by remember(group) { mutableStateOf<VoiceActionTarget?>(null) }
 
     // ✨ Pass autoCloseThinking to activity state derivation
-    val activityState = deriveActivityState(
+    val derivedState = deriveActivityState(
         group.allParts,
         loading && isLastTurn,
         effectiveDisplay.autoCloseThinking
     )
-    val timelineEntries = buildTimelineEntries(group.allParts)
+    // 实时活动优先级：存在可展示的 Harness/Provider 活动事件时覆盖消息推导结果。
+    // 这样思考胶囊（由 ReasoningContent 单独渲染）与工具/思考的已完成聚合逻辑均不受影响；
+    // 展示流变 null 后自动回退到 derivedState。
+    // 注意 liveActivity 来自 ActivityTracker.displayActivity，事件不一定仍在运行——快速工具会在
+    // 最短展示时长内继续留在胶囊上（状态已是 COMPLETED），所以这里只判非空，不再判 isRunning。
+    val activityState = if (loading && isLastTurn && liveActivity != null) {
+        ActivityState.LiveActivity(liveActivity)
+    } else {
+        derivedState
+    }
+    val timelineEntries = mergeTimelineEntries(buildTimelineEntries(group.allParts), activityEvents)
 
     // Current focused/clicked node for actions
     var selectedNode by remember(group) { mutableStateOf<MessageNode?>(null) }

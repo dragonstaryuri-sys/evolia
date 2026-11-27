@@ -81,6 +81,7 @@ import kotlinx.datetime.number
 import kotlinx.datetime.toLocalDateTime
 import me.rerere.ai.core.MessageRole
 import me.rerere.ai.ui.UsedMemory
+import me.rerere.ai.activity.ActivityEvent
 import me.rerere.rikkahub.core.data.repository.ConversationRepository
 import me.rerere.rikkahub.data.datastore.getEffectiveChatModel
 import kotlin.time.Instant
@@ -105,6 +106,10 @@ fun ChatList(
     loading: Boolean,
     settings: Settings,
     isSyncing: Boolean = false,
+    /** 当前回合实时活动状态（Harness 事件优先 > Provider 进度），仅 loading 回合使用 */
+    liveActivity: ActivityEvent? = null,
+    /** 当前回合完整活动事件列表（时间线） */
+    activityEvents: List<ActivityEvent> = emptyList(),
     recentlyRestoredNodeIds: Set<Uuid> = emptySet(),
     targetMessageId: String? = null,
     /** 点击用户消息中的引用卡片跳转被引用的原消息（messageId） */
@@ -220,6 +225,8 @@ fun ChatList(
                         onCallRecordClick = onCallRecordClick,
                         onRedialCall = onRedialCall,
                         onLongPressCallRecord = onLongPressCallRecord,
+                        liveActivity = liveActivity,
+                        activityEvents = activityEvents,
                     )
                 }
             }
@@ -260,6 +267,10 @@ private fun SharedTransitionScope.ChatListNormal(
     onCallRecordClick: (me.rerere.rikkahub.core.data.db.entity.CallRecordEntity) -> Unit = {},
     onRedialCall: () -> Unit = {},
     onLongPressCallRecord: (me.rerere.rikkahub.core.data.db.entity.CallRecordEntity) -> Unit = {},
+    /** 当前回合实时活动状态（Harness 事件优先 > Provider 进度），仅 loading 回合使用 */
+    liveActivity: ActivityEvent? = null,
+    /** 当前回合完整活动事件列表（时间线） */
+    activityEvents: List<ActivityEvent> = emptyList(),
 ) {
     val scope = rememberCoroutineScope()
     val navController = LocalNavController.current
@@ -397,6 +408,8 @@ private fun SharedTransitionScope.ChatListNormal(
                         isLastTurn = true,
                         assistant = settings.getAssistantById(conversation.assistantId),
                         loading = true,
+                        liveActivity = liveActivity,
+                        activityEvents = activityEvents,
                         showRegenerate = false,
                         onCitationClick = onCitationClick,
                         shownTranscriptions = shownTranscriptions,
@@ -476,6 +489,9 @@ private fun SharedTransitionScope.ChatListNormal(
                                 // invokeOnCompletion 中清除（后），两者之间存在时序间隙，
                                 // 会导致 loading 短暂变 false 从而让操作按钮提前显示。
                                 loading = loading && (index == 0),
+                                // 仅 loading 回合注入实时活动状态，避免污染历史回合
+                                liveActivity = if (loading && index == 0) liveActivity else null,
+                                activityEvents = if (loading && index == 0) activityEvents else emptyList(),
                                 model = settings.getEffectiveChatModel(
                                     settings.getAssistantById(conversation.assistantId)
                                 ),

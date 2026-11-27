@@ -843,6 +843,13 @@ data class MessageChunk(
     val model: String,
     val choices: List<UIMessageChoice>,
     val usage: TokenUsage? = null,
+    /**
+     * Provider 返回的进度更新文本（Progress Update），可选。
+     * 例如 "正在分析信息"、"准备调用工具"。仅当 Provider 解析到模型主动发送的
+     * 进度事件时填充；为 null 时不影响基础 Harness 活动状态。
+     * 注意：这是模型自报的活动描述，**不**代表真实工具已开始执行。
+     */
+    val progress: String? = null,
 )
 
 @Serializable

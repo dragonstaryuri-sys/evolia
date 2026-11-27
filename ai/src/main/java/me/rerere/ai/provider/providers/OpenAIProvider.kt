@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.intOrNull
@@ -18,6 +19,9 @@ import me.rerere.ai.provider.ProviderSetting
 import me.rerere.ai.provider.TextGenerationParams
 import me.rerere.ai.provider.RerankResult
 import me.rerere.ai.provider.ModelType
+import me.rerere.ai.provider.Modality
+import me.rerere.ai.provider.ModelAbility
+import me.rerere.ai.registry.ModelRegistry
 import me.rerere.ai.provider.providers.openai.ChatCompletionsAPI
 import me.rerere.ai.provider.providers.openai.ResponseAPI
 import me.rerere.ai.ui.ImageAspectRatio
@@ -129,9 +133,44 @@ class OpenAIProvider(
                 ?.mapNotNull { it.jsonPrimitive.contentOrNull }
                 ?: emptyList()
 
+            // --- 解析官方输入模态 ---
+            // OpenAI / OpenRouter 的 architecture.modality 格式如 "text", "image,text", "audio,text"
+            val officialInputModalities = modality?.let { modalityStr ->
+                modalityStr.split(',')
+                    .mapNotNull { it.trim().lowercase().toInputModalityOrNull() }
+                    .toSet()
+            }
+
+            // --- 解析官方输出模态 ---
+            // OpenRouter 的 architecture.output_modalities: ["text"], ["image", "text"] 等
+            val officialOutputModalities = outputModalities.mapNotNull { raw ->
+                raw.lowercase().toOutputModalityOrNull()
+            }.toSet().takeIf { it.isNotEmpty() }
+
+            // --- 解析官方能力字段 ---
+            // OpenRouter 等可能在顶层或 architecture 下提供能力标识
+            val officialAbilities = mutableSetOf<ModelAbility>()
+            // 检查 function/tool calling 能力
+            val supportsFunctionCalling = modelObj["supports_function_calling"]?.jsonPrimitive?.booleanOrNull
+                ?: architecture?.get("supports_function_calling")?.jsonPrimitive?.booleanOrNull
+            if (supportsFunctionCalling == true) {
+                officialAbilities.add(ModelAbility.TOOL)
+            } else if (supportsFunctionCalling == false) {
+                // 官方明确返回不支持 → 保留空集标记
+            }
+            // 检查 reasoning / extended thinking 能力
+            val supportsReasoning = modelObj["supports_reasoning"]?.jsonPrimitive?.booleanOrNull
+                ?: architecture?.get("supports_reasoning")?.jsonPrimitive?.booleanOrNull
+            if (supportsReasoning == true) {
+                officialAbilities.add(ModelAbility.REASONING)
+            }
+            // 官方确实提供了某些能力字段（无论 true 还是 false）才保留 officialAbilities；
+            // 如果官方完全没提供任何能力字段，返回 null 让正则兜底
+            val resolvedOfficialAbilities = if (
+                supportsFunctionCalling != null || supportsReasoning != null
+            ) officialAbilities.toSet() else null
+
             // 识别逻辑：rerank 优先于 embedding 判断
-            // 因为 bge / gte 系列同时存在 embedding 和 reranker 变体（如 bge-reranker-v2-m3），
-            // "rerank" 关键词同时匹配 "rerank" 和 "reranker"，先排除 reranker 避免被误判为 embedding
             val isRerank = id.contains("rerank", ignoreCase = true)
 
             val isEmbedding = !isRerank && (
@@ -147,6 +186,14 @@ class OpenAIProvider(
 
             val providerSlug = if (id.contains("/")) id.substringBefore("/") else null
 
+            // 用官方能力 + 正则匹配合并得到最终能力集
+            val capabilities = ModelRegistry.resolveCapabilities(
+                modelId = id,
+                officialInputModalities = officialInputModalities,
+                officialOutputModalities = officialOutputModalities,
+                officialAbilities = resolvedOfficialAbilities,
+            )
+
             Model(
                 modelId = id,
                 displayName = modelObj["name"]?.jsonPrimitive?.contentOrNull ?: id,
@@ -155,7 +202,9 @@ class OpenAIProvider(
                     isRerank -> ModelType.RERANK
                     else -> ModelType.CHAT
                 },
-                outputModalities = listOf(me.rerere.ai.provider.Modality.TEXT),
+                inputModalities = capabilities.inputModalities,
+                outputModalities = capabilities.outputModalities,
+                abilities = capabilities.abilities,
                 iconUrl = iconUrl,
                 providerSlug = providerSlug
             )
@@ -443,4 +492,26 @@ class OpenAIProvider(
             )
         }
     }
+}
+
+/**
+ * 将 OpenAI/OpenRouter 官方返回的 modality 字符串映射为 Modality 枚举。
+ * OpenRouter 的 architecture.modality 格式: "text", "image,text", "audio,text", "image,text,audio" 等
+ */
+private fun String.toInputModalityOrNull(): Modality? = when (this) {
+    "text" -> Modality.TEXT
+    "image" -> Modality.IMAGE
+    "audio" -> Modality.AUDIO
+    else -> null  // video 等暂不映射（视频输入能力不对外暴露）
+}
+
+/**
+ * 将 OpenRouter architecture.output_modalities 数组中的字符串映射为 Modality 枚举。
+ * 格式: "text", "image", "audio", "embedding" 等
+ */
+private fun String.toOutputModalityOrNull(): Modality? = when (this) {
+    "text" -> Modality.TEXT
+    "image" -> Modality.IMAGE
+    "audio" -> Modality.AUDIO
+    else -> null  // embedding, classification 等不映射为 Modality
 }

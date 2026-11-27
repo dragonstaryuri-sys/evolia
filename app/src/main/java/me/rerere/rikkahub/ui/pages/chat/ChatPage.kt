@@ -703,6 +703,10 @@ private fun ChatPageContent(
     val isConsolidating by vm.isConsolidating.collectAsStateWithLifecycle()
     val consolidatingProgress by vm.consolidatingProgress.collectAsStateWithLifecycle()
 
+    // Agent 实时活动状态（Harness 事件 + Provider 进度；含工具最短展示保留）
+    val displayActivity by vm.displayActivity.collectAsStateWithLifecycle()
+    val activityEvents by vm.activityEvents.collectAsStateWithLifecycle()
+
     val tts = LocalTTSState.current
 
     var lastProviderIndex by rememberSaveable { mutableStateOf(0) }
@@ -781,6 +785,8 @@ private fun ChatPageContent(
                         loading = loadingJob != null,
                         settings = setting,
                         isSyncing = isSyncingContext || isConsolidating,
+                        liveActivity = displayActivity,
+                        activityEvents = activityEvents,
                         recentlyRestoredNodeIds = vm.recentlyRestoredNodeIds.collectAsStateWithLifecycle().value,
                         targetMessageId = targetMessageId,
                         onJumpToMessage = onJumpToMessage,

@@ -36,6 +36,7 @@ enum class Modality {
     TEXT,
     IMAGE,
     AUDIO,
+    VIDEO,  // 新增：视频输入/输出模态
 }
 
 @Serializable
@@ -48,7 +49,19 @@ enum class ImageGenerationMethod {
 
 @Serializable
 enum class ModelAbility {
+    /**
+     * 工具调用（Function Calling）能力。
+     * 模型能处理 function/tool 定义并生成 tool_calls。
+     */
     TOOL,
+
+    /**
+     * 深度思考/推理能力。
+     * 模型支持开启 extended thinking / reasoning mode，
+     * 在生成过程中会先产生一段推理过程再输出正式回答。
+     * 注意：这个能力只代表模型本身支持思考模式开启，
+     * 不代表思考内容会以某种特定格式返回给用户。
+     */
     REASONING,
 }
 

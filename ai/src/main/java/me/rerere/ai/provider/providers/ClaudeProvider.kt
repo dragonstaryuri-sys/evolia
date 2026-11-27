@@ -31,6 +31,7 @@ import me.rerere.ai.provider.ModelAbility
 import me.rerere.ai.provider.Provider
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.ai.provider.TextGenerationParams
+import me.rerere.ai.registry.ModelRegistry
 import me.rerere.ai.ui.ImageGenerationResult
 import me.rerere.ai.ui.MessageChunk
 import me.rerere.ai.ui.UIMessage
@@ -117,9 +118,16 @@ class ClaudeProvider(private val client: OkHttpClient) : Provider<ProviderSettin
                 val id = modelObj["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
                 val displayName = modelObj["display_name"]?.jsonPrimitive?.contentOrNull ?: id
 
+                // Anthropic /models 接口返回字段有限，通常只有 id 和 display_name。
+                // 但仍然走 resolveCapabilities：官方未提供的字段由正则兜底。
+                val capabilities = ModelRegistry.resolveCapabilities(modelId = id)
+
                 Model(
                     modelId = id,
                     displayName = displayName,
+                    inputModalities = capabilities.inputModalities,
+                    outputModalities = capabilities.outputModalities,
+                    abilities = capabilities.abilities,
                 )
             }
         }

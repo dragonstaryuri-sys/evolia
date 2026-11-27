@@ -1967,6 +1967,8 @@ private fun ModelModalitySelector(
     onUpdateOutputModalities: (List<Modality>) -> Unit
 ) {
     if (model.type == ModelType.CHAT) {
+        // 视频输入能力暂不对外暴露（Modality.VIDEO 保留以兼容历史配置反序列化）
+        val selectableModalities = Modality.entries.filter { it != Modality.VIDEO }
         Text(
             stringResource(R.string.setting_provider_page_input_modality),
             style = MaterialTheme.typography.titleSmall
@@ -1974,10 +1976,10 @@ private fun ModelModalitySelector(
         MultiChoiceSegmentedButtonRow(
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Modality.entries.forEachIndexed { index, modality ->
+            selectableModalities.forEachIndexed { index, modality ->
                 SegmentedButton(
                     checked = modality in inputModalities,
-                    shape = SegmentedButtonDefaults.itemShape(index, Modality.entries.size),
+                    shape = SegmentedButtonDefaults.itemShape(index, selectableModalities.size),
                     onCheckedChange = {
                         if (it) {
                             onUpdateInputModalities(inputModalities + modality)
@@ -1992,6 +1994,7 @@ private fun ModelModalitySelector(
                                 Modality.TEXT -> R.string.setting_provider_page_text
                                 Modality.IMAGE -> R.string.setting_provider_page_image
                                 Modality.AUDIO -> R.string.setting_provider_page_audio
+                                Modality.VIDEO -> R.string.setting_provider_page_video
                             }
                         )
                     )
@@ -2006,10 +2009,10 @@ private fun ModelModalitySelector(
         MultiChoiceSegmentedButtonRow(
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Modality.entries.forEachIndexed { index, modality ->
+            selectableModalities.forEachIndexed { index, modality ->
                 SegmentedButton(
                     checked = modality in outputModalities,
-                    shape = SegmentedButtonDefaults.itemShape(index, Modality.entries.size),
+                    shape = SegmentedButtonDefaults.itemShape(index, selectableModalities.size),
                     onCheckedChange = {
                         if (it) {
                             onUpdateOutputModalities(outputModalities + modality)
@@ -2024,6 +2027,7 @@ private fun ModelModalitySelector(
                                 Modality.TEXT -> R.string.setting_provider_page_text
                                 Modality.IMAGE -> R.string.setting_provider_page_image
                                 Modality.AUDIO -> R.string.setting_provider_page_audio
+                                Modality.VIDEO -> R.string.setting_provider_page_video
                             }
                         )
                     )

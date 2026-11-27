@@ -18,6 +18,7 @@ import me.rerere.ai.provider.Model
 import me.rerere.ai.provider.Modality
 import me.rerere.ai.ui.MessageSource
 import me.rerere.ai.ui.UIMessage
+import me.rerere.ai.activity.ActivityEvent
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.ai.ui.isEmptyInputMessage
 import me.rerere.rikkahub.R
@@ -598,6 +599,31 @@ class ChatVM(
         chatService.episodeArchiveProgress
             .map { it.values.firstOrNull() }
             .stateIn(viewModelScope, SharingStarted.Lazily, null)
+
+    /**
+     * 当前会话回合供胶囊**展示**用的活动状态（[ActivityTracker.displayActivity]）。
+     *
+     * 取自展示流而非真实当前活动：快速工具真实结束后，会在最短展示时长内继续留在胶囊上，
+     * 因此这里的事件**不一定仍在运行**（可能是刚完成的工具）。UI 用它覆盖消息推导状态时只判非空，
+     * 计时 / 加载动效则以 `event.isRunning` 为准。
+     * null 表示当前无可展示活动（UI 回退到消息推导的 Reasoning/ToolUse/Replying/Waiting）。
+     */
+    val displayActivity: StateFlow<ActivityEvent?> = _currentActiveId
+        .flatMapLatest { id ->
+            chatService.activityTrackers
+                .map { it[id] }
+                .flatMapLatest { tracker -> tracker?.displayActivity ?: flowOf(null) }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    /** 当前会话回合的完整活动事件列表（时间线），按发生顺序排列。 */
+    val activityEvents: StateFlow<List<ActivityEvent>> = _currentActiveId
+        .flatMapLatest { id ->
+            chatService.activityTrackers
+                .map { it[id] }
+                .flatMapLatest { tracker -> tracker?.events ?: flowOf(emptyList()) }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     init {
         // 手动整合结果 → toast。页面关闭期间的结果不重放（SharedFlow 无 replay）。
