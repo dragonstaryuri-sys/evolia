@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.core.content.ContextCompat
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.SavedStateHandle
 import androidx.navigation.NavHostController
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -87,18 +88,24 @@ private enum class PaginationBoundary {
     Newer
 }
 
+/**
+ * 历史搜索页回传命中消息 id 用的 SavedStateHandle key：
+ * 搜索页写入发起搜索的聊天页（栈中上一个 Chat 目的地），聊天页消费后立即清空。
+ */
+const val CHAT_SEARCH_HIT_MESSAGE_ID_KEY = "chat_search_hit_message_id"
+
 @Composable
 fun ChatPage(
     id: Uuid,
     text: String?,
     files: List<Uri>,
-    searchQuery: String? = null,
-    targetMessageId: String? = null,
-    assistantId: String? = null
+    assistantId: String? = null,
+    /** 本页 NavBackStackEntry 的 savedStateHandle：历史搜索页经它回传命中消息，本页内切换消息浏览窗口 */
+    savedStateHandle: SavedStateHandle,
 ) {
     val vm: ChatVM = koinViewModel(
         parameters = {
-            parametersOf(id.toString(), targetMessageId, assistantId)
+            parametersOf(id.toString(), assistantId)
         }
     )
     val navController = LocalNavController.current
@@ -192,14 +199,25 @@ fun ChatPage(
 
     val chatListState = rememberLazyListState()
 
-    // 检索跳转定位目标（可变）：初始来自路由参数（历史检索跳转），
-    // 点击引用卡片跳转原消息时动态更新，ChatList 据此定位滚动
-    var targetMessageIdState by rememberSaveable { mutableStateOf(targetMessageId) }
-    // 检索跳转定位模式：仅控制 UI 呈现（TopBar 标题/返回按钮、返回键行为），
-    // 与输入框显示完全解耦——检索跳转后仍可正常输入、发送、引用。
-    // 发送成功（scrollToBottomEvent）后自动退出该模式，后续按正常聊天处理。
-    // 注意与 targetMessageIdState 解耦：引用卡片跳转只改定位目标，不进入该模式。
-    var isSearchJumpMode by rememberSaveable { mutableStateOf(!targetMessageId.isNullOrBlank()) }
+    // 历史搜索命中回传：搜索页把命中消息 id 写进本页的 SavedStateHandle 后 popBackStack，
+    // 回到同一个 ChatPage / ChatVM / 输入状态，这里只切换消息浏览窗口
+    //（不新开页面、不重建 VM、不改变发送目标）。消费后立刻清空，
+    // 避免再次回到本页（如从子页面返回）时重复触发。
+    val pendingSearchHitId by savedStateHandle
+        .getStateFlow(CHAT_SEARCH_HIT_MESSAGE_ID_KEY, "")
+        .collectAsStateWithLifecycle()
+    LaunchedEffect(pendingSearchHitId) {
+        val messageId = pendingSearchHitId
+        if (messageId.isNotBlank()) {
+            savedStateHandle[CHAT_SEARCH_HIT_MESSAGE_ID_KEY] = ""
+            vm.jumpToSearchResult(messageId)
+        }
+    }
+
+    // 消息浏览窗口（Latest / History）：事实源在 ChatVM + 分页管理器，
+    // 引用卡片跳转与历史搜索共用同一套窗口切换。
+    val browseWindow by vm.browseWindow.collectAsStateWithLifecycle()
+
     LaunchedEffect(isConversationLoaded) {
         if (isConversationLoaded && !vm.chatListInitialized) {
             vm.chatListInitialized = true
@@ -244,19 +262,16 @@ fun ChatPage(
         }
     }
 
-    // 监听滚动到底部事件（发送新消息后触发）。
-    // animated=true 走动画滚动；false 表示刚从历史检索窗口切换到最新窗口，直接定位，
-    // 避免从历史位置到最新位置的长距离滚动动画。
-    // 发送成功同时退出检索定位模式（覆盖文字/语音/建议等所有发送路径）。
+    // 监听滚动到底部事件（发送新消息后触发；历史窗口回到最新窗口时 animated=false 直接定位，
+    // 避免从历史位置到最新位置的长距离滚动动画）。
     LaunchedEffect(Unit) {
         vm.scrollToBottomEvent.collect { animated ->
+            // 倒序列表：index=0 即为最新消息（底部）
             if (animated) {
-                // 倒序列表：index=0 即为最新消息（底部）
                 chatListState.animateScrollToItem(0)
             } else {
                 chatListState.scrollToItem(0)
             }
-            isSearchJumpMode = false
         }
     }
 
@@ -273,12 +288,8 @@ fun ChatPage(
         enableWebSearch = enableWebSearch,
         currentSearchMode = currentSearchMode,
         currentChatModel = currentChatModel,
-        targetMessageId = targetMessageIdState,
-        isSearchJumpMode = isSearchJumpMode,
-        onJumpToMessage = { messageId ->
-            vm.jumpToMessage(messageId)
-            targetMessageIdState = messageId
-        },
+        browseWindow = browseWindow,
+        onJumpToMessage = vm::jumpToMessage,
     )
 }
 
@@ -296,15 +307,20 @@ private fun ChatPageContent(
     enableWebSearch: Boolean,
     currentSearchMode: me.rerere.rikkahub.core.data.model.AssistantSearchMode,
     currentChatModel: Model?,
-    targetMessageId: String? = null,
-    /** 检索跳转定位模式（发送成功后由 UI 置 false），仅影响 TopBar 与返回行为，不影响输入框 */
-    isSearchJumpMode: Boolean = false,
+    /** 消息浏览窗口：Latest = 最新消息窗口；History = 以某条消息定位出的历史窗口（仅展示位置） */
+    browseWindow: ChatBrowseWindow = ChatBrowseWindow.Latest,
     /** 点击引用卡片跳转被引用的原消息：VM 重建分页窗口 + UI 更新定位目标 */
     onJumpToMessage: (String) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val toaster = LocalToaster.current
     val context = LocalContext.current
+
+    // 历史浏览窗口派生状态
+    val historyWindow = browseWindow as? ChatBrowseWindow.History
+    val isBrowsingHistory = historyWindow != null
+    // 搜索命中的历史窗口：TopBar 标题显示「搜索结果」，返回键先回到最新消息窗口
+    val isSearchResultWindow = historyWindow?.fromSearch == true
 
     // 通话期间禁止向当前通话 AI 发送普通消息
     val activeCallConversationId by vm.activeCallConversationId.collectAsStateWithLifecycle()
@@ -485,8 +501,15 @@ private fun ChatPageContent(
         // 不再要求 currentChatModel 非空：语音消息入列不需要 chat model，
         // ASR 转写用的是 ASR provider，AI 回复在 onASRNodeCompleted 里按需触发。
         // 达到 59s 自动停录时也能正常发送（类似微信效果）。
-        vm.sendVoiceMessage(result.uri, result.durationMs, preTranscribedText = streamedText, quotedMessages = inputState.quotedMessages)
-        inputState.clearQuotedMessages()
+        // 引用随语音条一起发送：仅在语音条成功入列后才清除引用，
+        // 被拒绝（通话中 / 历史窗口恢复失败 / 发送失败）时引用原样保留。
+        vm.sendVoiceMessage(
+            audioUri = result.uri,
+            durationMs = result.durationMs,
+            preTranscribedText = streamedText,
+            quotedMessages = inputState.quotedMessages,
+            onSent = { inputState.clearQuotedMessages() }
+        )
     }
 
     // 达到录音最长时长（59s）时，自动停录并发送
@@ -672,10 +695,10 @@ private fun ChatPageContent(
             }
 
             else -> {
-                // 检索跳转模式（尚未发送消息）下返回上一页（回到检索页）；
-                // 发送成功后已退出该模式，恢复"一键回主页"逻辑
-                if (isSearchJumpMode) {
-                    navController.popBackStack()
+                // 搜索命中的历史窗口：返回键先回到最新消息窗口（停留在本页，ChatVM / 会话 / 输入状态
+                // 都不丢），再次返回才按「一键回主页」离开。引用卡片跳转等普通浏览保持原有返回行为。
+                if (isSearchResultWindow) {
+                    vm.returnToLatestWindow()
                 } else {
                     // 强制返回主页并清空所有中间栈（如检索页），实现“一键回主页”
                     navController.navigate(Screen.Home) {
@@ -760,7 +783,7 @@ private fun ChatPageContent(
                             )
                         },
                         isLoading = effectiveTypingIndicator,
-                        isReadOnly = isSearchJumpMode
+                        isSearchResultWindow = isSearchResultWindow
                     )
                 },
                 containerColor = Color.Transparent,
@@ -788,7 +811,8 @@ private fun ChatPageContent(
                         liveActivity = displayActivity,
                         activityEvents = activityEvents,
                         recentlyRestoredNodeIds = vm.recentlyRestoredNodeIds.collectAsStateWithLifecycle().value,
-                        targetMessageId = targetMessageId,
+                        jumpRequest = historyWindow?.jump,
+                        isBrowsingHistory = isBrowsingHistory,
                         onJumpToMessage = onJumpToMessage,
                         onRegenerate = { message ->
                             pendingRegenerateMessage = message
@@ -917,8 +941,10 @@ private fun ChatPageContent(
                     val hasTextInput =
                         inputState.textContent.text.isNotEmpty() || inputState.messageContent.isNotEmpty()
 
+                    // 浏览历史窗口时不展示「新对话」空态：空态属于当前聊天会话，
+                    // 与正在浏览的历史消息窗口无关，否则会盖在历史消息上
                     val shouldShowNewChatContent =
-                        isConversationLoaded && !hasUserSentMessages && !hasAnyPresetMessages && !hasTextInput && !isKeyboardOpen
+                        isConversationLoaded && !hasUserSentMessages && !hasAnyPresetMessages && !hasTextInput && !isKeyboardOpen && !isBrowsingHistory
                     val errorSelectModelText = stringResource(R.string.error_select_model_first)
 
                     if (showRegenerateConfirmDialog && pendingRegenerateMessage != null) {
@@ -1029,8 +1055,40 @@ private fun ChatPageContent(
                         }
                     }
 
-                    // 检索跳转定位模式同样渲染输入框：发送/引用能力与正常聊天完全一致，
-                    // targetMessageId 仅负责历史消息定位，不再隐藏输入框
+                    // 发送输入框内容（最新窗口与历史窗口共用；历史窗口发送时 VM 会先安全返回最新窗口，
+                    // 发送目标始终是当前聊天会话）。
+                    // 编辑模式沿用原路径：提交编辑后立即清空。
+                    // 新消息走可等待的 vm.sendMessage：仅在 VM 确认已发送（Accepted）后才清空输入；
+                    // 被拒绝（通话中 / 窗口恢复失败 / 发送失败 / 重复点击）时文字、附件、引用、
+                    // 编辑态都原样保留，提示由 VM 统一发出。
+                    fun submitInput(answer: Boolean) {
+                        val editingMessageId = inputState.editingMessage
+                        if (editingMessageId != null) {
+                            vm.handleMessageEdit(
+                                parts = inputState.getContents(),
+                                messageId = editingMessageId
+                            )
+                            inputState.clearInput()
+                            return
+                        }
+                        if (currentChatModel == null) {
+                            toaster.show(errorSelectModelText, type = ToastType.Error)
+                            return
+                        }
+                        val sentContents = inputState.getSendContents()
+                        scope.launch {
+                            val result = vm.sendMessage(sentContents, answer = answer)
+                            val inputUntouched = inputState.getSendContents() == sentContents
+                            if (result is MessageSendResult.Accepted && inputUntouched) {
+                                // 在途期间（历史窗口需要等待恢复）用户若继续输入或增删附件 / 引用，
+                                // 输入内容已变化则不清空，避免吞掉新输入
+                                inputState.clearInput()
+                            }
+                        }
+                    }
+
+                    // 历史浏览窗口同样渲染输入框：发送 / 引用 / 附件能力与正常聊天完全一致，
+                    // 浏览窗口只决定消息列表展示哪一段。
                     when (effectiveDisplaySetting.chatInputStyle) {
                             ChatInputStyle.MINIMAL -> {
                                 MinimalChatInput(
@@ -1064,43 +1122,8 @@ private fun ChatPageContent(
                                             )
                                         }
                                     },
-                                    onSendClick = {
-                                        if (inputState.isEditing()) vm.handleMessageEdit(
-                                            parts = inputState.getContents(),
-                                            messageId = inputState.editingMessage!!
-                                        )
-                                        else {
-                                            if (currentChatModel == null) {
-                                                toaster.show(
-                                                    errorSelectModelText,
-                                                    type = ToastType.Error
-                                                ); return@MinimalChatInput
-                                            }
-                                            vm.handleMessageSend(
-                                                inputState.getSendContents()
-                                            )
-                                        }
-                                        inputState.clearInput()
-                                    },
-                                    onLongSendClick = {
-                                        if (inputState.isEditing()) vm.handleMessageEdit(
-                                            parts = inputState.getContents(),
-                                            messageId = inputState.editingMessage!!
-                                        )
-                                        else {
-                                            if (currentChatModel == null) {
-                                                toaster.show(
-                                                    errorSelectModelText,
-                                                    type = ToastType.Error
-                                                ); return@MinimalChatInput
-                                            }
-                                            vm.handleMessageSend(
-                                                content = inputState.getSendContents(),
-                                                answer = false
-                                            )
-                                        }
-                                        inputState.clearInput()
-                                    },
+                                    onSendClick = { submitInput(answer = true) },
+                                    onLongSendClick = { submitInput(answer = false) },
                                     onUpdateChatModel = {
                                         vm.setChatModel(
                                             assistant = currentAssistant,
@@ -1174,37 +1197,8 @@ private fun ChatPageContent(
                                             )
                                         }
                                     },
-                                    onSendClick = {
-                                        if (inputState.isEditing()) vm.handleMessageEdit(
-                                            parts = inputState.getContents(),
-                                            messageId = inputState.editingMessage!!
-                                        )
-                                        else {
-                                            if (currentChatModel == null) {
-                                                toaster.show(errorSelectModelText, type = ToastType.Error); return@ChatInput
-                                            }
-                                            vm.handleMessageSend(
-                                                inputState.getSendContents()
-                                            )
-                                        }
-                                        inputState.clearInput()
-                                    },
-                                    onLongSendClick = {
-                                        if (inputState.isEditing()) vm.handleMessageEdit(
-                                            parts = inputState.getContents(),
-                                            messageId = inputState.editingMessage!!
-                                        )
-                                        else {
-                                            if (currentChatModel == null) {
-                                                toaster.show(errorSelectModelText, type = ToastType.Error); return@ChatInput
-                                            }
-                                            vm.handleMessageSend(
-                                                content = inputState.getSendContents(),
-                                                answer = false
-                                            )
-                                        }
-                                        inputState.clearInput()
-                                    },
+                                    onSendClick = { submitInput(answer = true) },
+                                    onLongSendClick = { submitInput(answer = false) },
                                     onUpdateChatModel = {
                                         vm.setChatModel(
                                             assistant = currentAssistant,
@@ -1311,7 +1305,8 @@ private fun TopBar(
     onUpdateSettings: (Settings) -> Unit,
     onEnterTemporaryChat: () -> Unit,
     isLoading: Boolean,
-    isReadOnly: Boolean = false
+    /** 是否处于搜索命中的历史浏览窗口：标题显示「搜索结果」。只影响标题，输入框与聊天能力不变 */
+    isSearchResultWindow: Boolean = false
 ) {
     val navController = LocalNavController.current
     val topContainerColor = MaterialTheme.colorScheme.surfaceContainer
@@ -1349,7 +1344,7 @@ private fun TopBar(
         // 旧值 80dp 小于按钮实际占用宽度，长助手名会伸到按钮底下被遮挡。
         val wechatMode = settings.getEffectiveDisplaySetting(currentAssistant).wechatMode
         val titleText = when {
-            isReadOnly -> stringResource(R.string.chat_page_search_result_title)
+            isSearchResultWindow -> stringResource(R.string.chat_page_search_result_title)
             isLoading && wechatMode -> stringResource(R.string.chat_status_typing)
             else -> currentAssistant.name
         }

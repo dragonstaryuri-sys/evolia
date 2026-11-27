@@ -43,7 +43,6 @@ fun navigateToChatPage(
     chatId: Uuid = Uuid.random(),
     initText: String? = null,
     initFiles: List<Uri> = emptyList(),
-    searchQuery: String? = null,
     /** 新建会话时显式指定的归属助手（2026-11 取消全局当前助手，不再经全局指针传递身份） */
     assistantId: Uuid? = null,
 ) {
@@ -53,7 +52,6 @@ fun navigateToChatPage(
             id = chatId.toString(),
             text = initText,
             files = initFiles.map { it.toString() },
-            searchQuery = searchQuery,
             assistantId = assistantId?.toString(),
         ),
     ) {

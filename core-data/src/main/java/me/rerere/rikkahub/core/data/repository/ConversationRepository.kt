@@ -302,7 +302,7 @@ class ConversationRepository(
 
     private suspend fun fetchFullConversations(
         entities: List<ConversationEntity>,
-        targetMessageId: String? = null, // ✨ 新增参数
+        targetMessageId: String? = null, // ✨ 新增参数：定向水合的目标消息（删除 / 重生成老消息时经 hydrateTargetNodes 传入）
         loadAllMessages: Boolean = false, // 日记生成等场景：加载给定会话的全部节点消息，不做全局 200 条深度限制
         hydrateMessages: Boolean = true // false = 只装载节点占位（元数据扫描场景），不解码任何消息内容
     ): List<Conversation> = withContext(Dispatchers.IO) {
@@ -323,7 +323,8 @@ class ConversationRepository(
             // 日记生成等场景：加载给定会话的全部节点消息，不做全局深度限制
             allNodesRaw.values.flatten().map { it.id }
         } else if (!targetMessageId.isNullOrBlank()) {
-            // 如果是搜索跳转，查出该消息的深度，确保加载范围能覆盖到它
+            // 定向加载：查出该消息的深度，确保加载范围能覆盖到它。
+            // 历史搜索浏览走 MessagePaginationManager.loadAroundMessage（纯展示窗口），不经此路径
             val depth = chatMessageDAO.getMessageGlobalDepth(firstAssistantId, targetMessageId)
             chatMessageDAO.getLatestNodeIdsOfAssistant(firstAssistantId, (depth + 20).coerceAtLeast(100))
         } else {
@@ -889,6 +890,12 @@ class ConversationRepository(
         data class Error(val cause: Throwable) : ChatPaginationState()
     }
 
+    /** 分页管理器从 DB 读出的最新窗口：最新 BATCH_SIZE 条节点（旧 → 新）与是否还有更早节点 */
+    private class LatestWindow(
+        val nodes: List<MessageNode>,
+        val hasOlder: Boolean
+    )
+
     /**
      * 创建消息分页管理器工厂方法
      */
@@ -920,6 +927,11 @@ class ConversationRepository(
         // 目标消息的选中态，导致显示成别的版本甚至被 skipContext 过滤掉。
         private var jumpTargetMessageId: String? = null
 
+        // 浏览窗口模式（Latest / History）：仅描述窗口展示时间线的哪一段，与发送目标无关。
+        // 只在 mutex 内变更；UI 据此呈现标题 / 返回行为，返回最新窗口时据此决定执行计划。
+        private val _windowMode = MutableStateFlow(ChatWindowMode.LATEST)
+        val windowMode: StateFlow<ChatWindowMode> = _windowMode.asStateFlow()
+
         private fun publish(
             loadingDirection: PageLoadDirection? = null,
             errorDirection: PageLoadDirection? = null,
@@ -941,22 +953,9 @@ class ConversationRepository(
         suspend fun loadInitial(): ChatPaginationState = mutex.withLock {
             _state.value = ChatPaginationState.Loading
             return@withLock try {
-                val nodeEntities = withContext(Dispatchers.IO) {
-                    chatMessageDAO.getLatestNodesWithMetadata(assistantId.toString(), BATCH_SIZE + 1)
-                }
-                hasOlder = nodeEntities.size > BATCH_SIZE
-                hasNewer = false
-                jumpTargetMessageId = null
+                applyLatestWindowLocked(loadLatestWindowFromDb())
 
-                val nodesToLoad = nodeEntities.take(BATCH_SIZE)
-                val messagesByNodeId = withContext(Dispatchers.IO) { loadMessagesForNodes(nodesToLoad) }
-                val nodes = nodesToLoad.map { node ->
-                    mapMetadataToNode(node, messagesByNodeId[node.id] ?: emptyList())
-                }.reversed()
-                _currentNodes.clear()
-                _currentNodes.addAll(nodes)
-
-                Log.d(TAG, "pagination initial: nodes=${nodes.size}, hasOlder=$hasOlder")
+                Log.d(TAG, "pagination initial: nodes=${_currentNodes.size}, hasOlder=$hasOlder")
 
                 // ✨ 3. 更新状态流并返回
                 publish()
@@ -1024,6 +1023,9 @@ class ConversationRepository(
                 hasOlder = olderResults.size > sideSize
                 hasNewer = newerResults.size > sideSize
                 jumpTargetMessageId = messageId
+                // 定位成功即进入历史浏览窗口（即使窗口恰好覆盖最新端，也保持定位态，
+                // 直到发送 / 返回键显式回到最新窗口）
+                _windowMode.value = ChatWindowMode.HISTORY
 
                 Log.d(
                     TAG,
@@ -1051,19 +1053,7 @@ class ConversationRepository(
          */
         private suspend fun loadInitialLocked(): ChatPaginationState {
             return try {
-                val nodeEntities = withContext(Dispatchers.IO) {
-                    chatMessageDAO.getLatestNodesWithMetadata(assistantId.toString(), BATCH_SIZE + 1)
-                }
-                hasOlder = nodeEntities.size > BATCH_SIZE
-                hasNewer = false
-                jumpTargetMessageId = null
-                val nodesToLoad = nodeEntities.take(BATCH_SIZE)
-                val messagesByNodeId = withContext(Dispatchers.IO) { loadMessagesForNodes(nodesToLoad) }
-                val nodes = nodesToLoad.map { node ->
-                    mapMetadataToNode(node, messagesByNodeId[node.id] ?: emptyList())
-                }.reversed()
-                _currentNodes.clear()
-                _currentNodes.addAll(nodes)
+                applyLatestWindowLocked(loadLatestWindowFromDb())
                 Log.w(TAG, "pagination target missing; fallback to latest window")
                 publish()
             } catch (e: Exception) {
@@ -1071,6 +1061,67 @@ class ConversationRepository(
                 _state.value = errorState
                 errorState
             }
+        }
+
+        /**
+         * 从 DB 读取最新 BATCH_SIZE 条节点。不改动窗口与状态流，失败直接抛出——
+         * 由调用方决定窗口去留（loadInitial 转成 Error 态；restoreLatestWindow 保留历史窗口）。
+         */
+        private suspend fun loadLatestWindowFromDb(): LatestWindow {
+            val nodeEntities = withContext(Dispatchers.IO) {
+                chatMessageDAO.getLatestNodesWithMetadata(assistantId.toString(), BATCH_SIZE + 1)
+            }
+            val nodesToLoad = nodeEntities.take(BATCH_SIZE)
+            val messagesByNodeId = withContext(Dispatchers.IO) { loadMessagesForNodes(nodesToLoad) }
+            val nodes = nodesToLoad.map { node ->
+                mapMetadataToNode(node, messagesByNodeId[node.id] ?: emptyList())
+            }.reversed()
+            return LatestWindow(
+                nodes = nodes,
+                hasOlder = nodeEntities.size > BATCH_SIZE
+            )
+        }
+
+        /** 用 DB 最新窗口整体替换当前窗口，并清除历史定位态（必须持有 [mutex]） */
+        private fun applyLatestWindowLocked(latest: LatestWindow) {
+            _currentNodes.clear()
+            _currentNodes.addAll(latest.nodes)
+            hasOlder = latest.hasOlder
+            hasNewer = false
+            jumpTargetMessageId = null
+            _windowMode.value = ChatWindowMode.LATEST
+        }
+
+        /**
+         * 把一个会话的节点按既有规则合并进当前窗口（必须持有 [mutex]），
+         * 规则见 [mergeConversationNodesIntoWindow]。
+         *
+         * @return 窗口是否发生变化（变化时已 publish）
+         */
+        private fun applyConversationNodesLocked(
+            conversationId: Uuid,
+            nodes: List<MessageNode>,
+            deletedNodeIds: Set<Uuid> = emptySet()
+        ): Boolean {
+            val result = mergeConversationNodesIntoWindow(
+                windowNodes = _currentNodes,
+                conversationId = conversationId,
+                incomingNodes = nodes,
+                deletedNodeIds = deletedNodeIds,
+                jumpTargetMessageId = jumpTargetMessageId,
+                allowAppend = !hasNewer,
+                windowLimit = WINDOW_LIMIT
+            )
+            if (result.trimmedOldest) {
+                hasOlder = true
+            }
+            if (!result.changed) return false
+
+            Log.d("ChatJump", "syncConversationNodes: done conv=$conversationId " +
+                    "incomingCount=${nodes.size} windowSize=${_currentNodes.size} " +
+                    "hasNewer=$hasNewer hasOlder=$hasOlder")
+            publish()
+            return true
         }
 
         suspend fun loadOlder(): ChatPaginationState = mutex.withLock {
@@ -1154,27 +1205,56 @@ class ConversationRepository(
         }
 
         /**
-         * 当前窗口是否已是「最新窗口」。
-         * hasNewer=true 表示窗口曾被裁剪过最新端（历史定位/上滑加载更早消息），
-         * jumpTargetMessageId 非空表示仍处于检索跳转定位状态。
-         * 两者都为否时窗口必然包含时间线最新节点（loadInitial / injectNewNode 维护）。
+         * 安全返回最新窗口——历史窗口发送消息、历史窗口内按返回键的唯一入口。
+         *
+         * 浏览窗口只是展示位置：发送目标由调用方（ChatVM 的正常聊天会话）决定，这里不感知。
+         * 与直接 [loadInitial] 的区别（均为硬约束）：
+         *
+         * 1. 不发布 Loading：窗口在同一把锁内一次性换成最终内容，不出现「清空 → 重建」的闪失。
+         * 2. 重载 DB 后必须叠加内存节点：DB 只包含已落库的节点，生成中的流式 partial、
+         *    ToolCall / ToolResult 新节点可能尚未写库（增量落库有节流）。重建后在**同一把锁内**
+         *    用 [memoryNodes]（ChatService 内存快照）按 syncConversationNodes 的规则合并，
+         *    窗口不会停在缺节点的中间态，也不依赖「稍后还有一次流发射」来补回。
+         * 3. 窗口已覆盖最新端（hasNewer=false）时不重载 DB，只清除定位状态。
+         * 4. DB 读取失败时窗口与状态流原样保留（仍是历史窗口），返回 [ChatWindowRestoreResult.Failed]；
+         *    调用方不得继续发送。
+         *
+         * @param conversationId [memoryNodes] 所属会话
+         * @param memoryNodes 该会话当前的内存节点快照（含未落库节点；空壳节点不会覆盖窗口内容）
          */
-        fun isAtLatestWindow(): Boolean = !hasNewer && jumpTargetMessageId == null
+        suspend fun restoreLatestWindow(
+            conversationId: Uuid,
+            memoryNodes: List<MessageNode>,
+        ): ChatWindowRestoreResult = mutex.withLock {
+            when (resolveLatestWindowPlan(_windowMode.value, hasNewer)) {
+                LatestWindowPlan.ALREADY_LATEST -> ChatWindowRestoreResult.AlreadyLatest
 
-        /**
-         * 切换到最新分页窗口（复用 loadInitialLocked，仅加载最新 BATCH_SIZE 条，不扫描中间历史）。
-         *
-         * 用于「历史检索定位后发送消息」场景：发送前调用，避免新消息注入被
-         * hasNewer=true 跳过（injectNewNode 的窗口保护），同时清除 jumpTargetMessageId
-         * 定位状态。已处于最新窗口时为幂等操作，直接返回 false 不重复加载。
-         *
-         * @return true 表示发生了窗口切换（调用方据此选择非动画滚动定位），
-         *         false 表示窗口本来就是最新窗口，无需切换。
-         */
-        suspend fun switchToLatestWindow(): Boolean = mutex.withLock {
-            if (isAtLatestWindow()) return@withLock false
-            val state = loadInitialLocked()
-            return@withLock state is ChatPaginationState.Success
+                LatestWindowPlan.KEEP_WINDOW -> {
+                    // 窗口内容已含最新端：只清定位态，避免无意义的重载闪烁与内存节点丢失
+                    jumpTargetMessageId = null
+                    _windowMode.value = ChatWindowMode.LATEST
+                    applyConversationNodesLocked(conversationId, memoryNodes)
+                    ChatWindowRestoreResult.Restored(publish())
+                }
+
+                LatestWindowPlan.RELOAD_FROM_DB -> {
+                    // 先读 DB 再改窗口：读取失败时历史窗口原样保留
+                    val latest = try {
+                        loadLatestWindowFromDb()
+                    } catch (e: Exception) {
+                        Log.w(TAG, "restore latest window failed: keep history window", e)
+                        return@withLock ChatWindowRestoreResult.Failed(e)
+                    }
+                    applyLatestWindowLocked(latest)
+                    applyConversationNodesLocked(conversationId, memoryNodes)
+                    Log.d(
+                        TAG,
+                        "pagination restore latest: window=${_currentNodes.size}, " +
+                            "hasOlder=$hasOlder, memoryNodes=${memoryNodes.size}"
+                    )
+                    ChatWindowRestoreResult.Restored(publish())
+                }
+            }
         }
 
         suspend fun retry(): ChatPaginationState {
@@ -1192,14 +1272,7 @@ class ConversationRepository(
 
         suspend fun injectNewNode(node: MessageNode) = mutex.withLock {
             if (!hasNewer) {
-                val normalizedNode = if (node.timelineCreatedAt > 0L) {
-                    node
-                } else {
-                    val createdAt = node.messages
-                        .minOfOrNull { it.createdAt.toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds() }
-                        ?: System.currentTimeMillis()
-                    node.copy(timelineCreatedAt = createdAt)
-                }
+                val normalizedNode = normalizeNodeTimelineCursor(node)
                 val index = _currentNodes.indexOfFirst { it.id == normalizedNode.id }
                 if (index != -1) {
                     if (_currentNodes[index] != normalizedNode) {
@@ -1225,94 +1298,17 @@ class ConversationRepository(
          * pagination window stale until the page is reopened. Missing nodes are not
          * treated as deleted because callers may hold a partially loaded snapshot;
          * physical removals must be supplied through [deletedNodeIds].
+         *
+         * 窗口不覆盖最新端（hasNewer=true，例如正在浏览历史）时只做原地按 id 替换，
+         * 不把新节点追加进来——历史浏览期间 AI 生成的消息不会打断用户正在看的位置。
          */
         suspend fun syncConversationNodes(
             conversationId: Uuid,
             nodes: List<MessageNode>,
             deletedNodeIds: Set<Uuid> = emptySet()
-        ) = mutex.withLock {
-            val normalizedNodes = nodes.map { node ->
-                if (node.timelineCreatedAt > 0L) {
-                    node
-                } else {
-                    val createdAt = node.messages
-                        .minOfOrNull {
-                            it.createdAt.toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds()
-                        }
-                        ?: System.currentTimeMillis()
-                    node.copy(timelineCreatedAt = createdAt)
-                }
-            }
-            val incomingById = normalizedNodes.associateBy { it.id }
-            var changed = false
-
-            for (index in _currentNodes.indices) {
-                val cached = _currentNodes[index]
-                if (cached.conversationId != conversationId) continue
-                val replacement = incomingById[cached.id] ?: continue
-                if (cached != replacement) {
-                    val isEmptyReplacement = replacement.messages.isEmpty() && cached.messages.isNotEmpty()
-                    val isTargetNode = jumpTargetMessageId != null &&
-                        (cached.messages.any { it.id.toString() == jumpTargetMessageId } ||
-                            replacement.messages.any { it.id.toString() == jumpTargetMessageId })
-                    if (isEmptyReplacement || isTargetNode) {
-                        Log.d("ChatJump", "syncConversationNodes: node=${cached.id} " +
-                            "cachedMsgCount=${cached.messages.size} newMsgCount=${replacement.messages.size} " +
-                            "isEmptyReplacement=$isEmptyReplacement isTargetNode=$isTargetNode")
-                    }
-
-                    // 会话对象对老节点只加载了元数据（messages 为空），
-                    // 不能用空壳覆盖分页窗口里已加载好消息的节点（例如 loadAroundMessage 的目标节点）。
-                    val merged = if (replacement.messages.isEmpty() && cached.messages.isNotEmpty()) {
-                        replacement.copy(
-                            messages = cached.messages,
-                            selectIndex = cached.selectIndex
-                        )
-                    } else replacement
-
-                    // 搜索跳转场景：若被替换的节点正是目标消息所在节点，
-                    // 保留 selectIndex 指向目标消息，避免持久化值把显示切到别的版本。
-                    val finalReplacement = if (jumpTargetMessageId != null &&
-                        merged.messages.any { it.id.toString() == jumpTargetMessageId }) {
-                        val targetIdx = merged.messages.indexOfFirst {
-                            it.id.toString() == jumpTargetMessageId
-                        }
-                        merged.copy(selectIndex = targetIdx)
-                    } else merged
-                    if (finalReplacement != cached) {
-                        _currentNodes[index] = finalReplacement
-                        changed = true
-                    }
-                }
-            }
-
-            val removed = _currentNodes.removeAll { cached ->
-                cached.conversationId == conversationId && cached.id in deletedNodeIds
-            }
-            changed = changed || removed
-
-            if (!hasNewer) {
-                val cachedIds = _currentNodes.mapTo(mutableSetOf()) { it.id }
-                normalizedNodes
-                    .asSequence()
-                    .filter { it.messages.isNotEmpty() && it.id !in cachedIds }
-                    .forEach { node ->
-                        _currentNodes.add(node)
-                        cachedIds += node.id
-                        changed = true
-                    }
-                _currentNodes.sortWith(compareBy<MessageNode> { it.timelineCreatedAt }.thenBy { it.id.toString() })
-                while (_currentNodes.size > WINDOW_LIMIT) {
-                    _currentNodes.removeAt(0)
-                    hasOlder = true
-                }
-            }
-
-            if (changed) {
-                Log.d("ChatJump", "syncConversationNodes: done conv=$conversationId " +
-                    "incomingCount=${normalizedNodes.size} windowSize=${_currentNodes.size} " +
-                    "hasNewer=$hasNewer hasOlder=$hasOlder")
-                publish()
+        ) {
+            mutex.withLock {
+                applyConversationNodesLocked(conversationId, nodes, deletedNodeIds)
             }
         }
 
@@ -1324,6 +1320,7 @@ class ConversationRepository(
             hasOlder = false
             hasNewer = false
             jumpTargetMessageId = null
+            _windowMode.value = ChatWindowMode.LATEST
             _state.value = ChatPaginationState.Idle
         }
     }

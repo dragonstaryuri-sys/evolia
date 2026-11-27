@@ -741,5 +741,8 @@
   <string name="chat_tool_label_extension">Вызов расширения</string>
   <string name="chat_tool_label_get_background_task">Проверка фоновых задач</string>
   <string name="chat_tool_label_cancel_background_task">Отмена фоновой задачи</string>
+  <!-- Просмотр истории: не удалось вернуться к последним сообщениям перед отправкой (не отправлено, ввод сохранён) / не удалось отправить сообщение -->
+  <string name="chat_window_restore_failed">Не удалось вернуться к последним сообщениям. Повторите попытку</string>
+  <string name="chat_send_failed">Не удалось отправить сообщение</string>
     <string name="default_assistant_name">Evolia</string>
 </resources>

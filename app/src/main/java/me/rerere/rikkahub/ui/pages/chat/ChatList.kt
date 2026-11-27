@@ -83,6 +83,7 @@ import me.rerere.ai.core.MessageRole
 import me.rerere.ai.ui.UsedMemory
 import me.rerere.ai.activity.ActivityEvent
 import me.rerere.rikkahub.core.data.repository.ConversationRepository
+import me.rerere.rikkahub.core.data.repository.MessageJumpRequest
 import me.rerere.rikkahub.data.datastore.getEffectiveChatModel
 import kotlin.time.Instant
 
@@ -111,7 +112,10 @@ fun ChatList(
     /** 当前回合完整活动事件列表（时间线） */
     activityEvents: List<ActivityEvent> = emptyList(),
     recentlyRestoredNodeIds: Set<Uuid> = emptySet(),
-    targetMessageId: String? = null,
+    /** 历史窗口定位请求（搜索命中 / 引用卡片跳转）：ChatList 找到目标消息所在回合后定位滚动 */
+    jumpRequest: MessageJumpRequest? = null,
+    /** 是否正在浏览历史窗口：历史消息不显示「重新生成」入口（规则见 AGENTS.md 历史窗口章节） */
+    isBrowsingHistory: Boolean = false,
     /** 点击用户消息中的引用卡片跳转被引用的原消息（messageId） */
     onJumpToMessage: (String) -> Unit = {},
     onRegenerate: (UIMessage) -> Unit = {},
@@ -135,12 +139,13 @@ fun ChatList(
     var scrollToNodeId by remember { mutableStateOf<Uuid?>(null) }
     var instantScroll by remember { mutableStateOf(false) }
 
-    // ✨ 增加标记位，并以 targetMessageId 为 key。
-    // 这样当 targetMessageId 变化时（比如从搜索页点击了另一个结果再次跳转进来），它会重置为 false。
-    var hasScrolledToTarget by remember(targetMessageId) { mutableStateOf(false) }
+    // ✨ 以定位请求为 key：每次跳转的 requestId 都不同，
+    // 即使重复命中同一条消息，也会重新定位滚动一次。
+    var hasScrolledToTarget by remember(jumpRequest) { mutableStateOf(false) }
 
-    LaunchedEffect(targetMessageId, items) {
-        if (!targetMessageId.isNullOrBlank() && !hasScrolledToTarget) {
+    LaunchedEffect(jumpRequest, items) {
+        val targetMessageId = jumpRequest?.messageId ?: return@LaunchedEffect
+        if (!hasScrolledToTarget) {
             val targetNode = items.asSequence()
                 .mapNotNull { item ->
                     when (item) {
@@ -227,6 +232,7 @@ fun ChatList(
                         onLongPressCallRecord = onLongPressCallRecord,
                         liveActivity = liveActivity,
                         activityEvents = activityEvents,
+                        isBrowsingHistory = isBrowsingHistory,
                     )
                 }
             }
@@ -271,6 +277,8 @@ private fun SharedTransitionScope.ChatListNormal(
     liveActivity: ActivityEvent? = null,
     /** 当前回合完整活动事件列表（时间线） */
     activityEvents: List<ActivityEvent> = emptyList(),
+    /** 是否正在浏览历史窗口：历史消息不显示「重新生成」入口 */
+    isBrowsingHistory: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val navController = LocalNavController.current
@@ -339,7 +347,13 @@ private fun SharedTransitionScope.ChatListNormal(
     var selecting by remember { mutableStateOf(false) }
     var showExportSheet by remember { mutableStateOf(false) }
 
-    val needsPhantomLoadingTurn = loading && (
+    val pageState = paginationState as? ConversationRepository.ChatPaginationState.Success
+    // 生成中的回合 = 时间线最新回合（index 0），只有窗口覆盖最新端（hasNewer=false）时它才在窗口内。
+    // 浏览历史窗口（hasNewer=true）期间 AI 仍在后台生成，但生成中的回合不在当前窗口里：
+    // 此时不在历史回合上显示生成态 / 实时活动，也不在窗口底部插入幻影加载回合，
+    // 也不会因生成而改变用户正在浏览的位置。
+    val generatingTurnInWindow = loading && pageState?.hasNewer != true
+    val needsPhantomLoadingTurn = generatingTurnInWindow && (
         items.isEmpty() || run {
             val firstItem = items.firstOrNull()
             firstItem is ChatUIItem.Turn && firstItem.group.role == MessageRole.USER
@@ -392,7 +406,6 @@ private fun SharedTransitionScope.ChatListNormal(
 
             // 当前助手最近发布的电台节目卡片：点击直接播放（无需进入小机电台页）
 
-            val pageState = paginationState as? ConversationRepository.ChatPaginationState.Success
             if (pageState?.loadingDirection == ConversationRepository.PageLoadDirection.NEWER) {
                 item("newer_loading_indicator") {
                     Box(modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
@@ -488,14 +501,18 @@ private fun SharedTransitionScope.ChatListNormal(
                                 // isAiTyping 在 finally 块中清除（先），loadingJob 在
                                 // invokeOnCompletion 中清除（后），两者之间存在时序间隙，
                                 // 会导致 loading 短暂变 false 从而让操作按钮提前显示。
-                                loading = loading && (index == 0),
+                                loading = generatingTurnInWindow && (index == 0),
                                 // 仅 loading 回合注入实时活动状态，避免污染历史回合
-                                liveActivity = if (loading && index == 0) liveActivity else null,
-                                activityEvents = if (loading && index == 0) activityEvents else emptyList(),
+                                liveActivity = if (generatingTurnInWindow && index == 0) liveActivity else null,
+                                activityEvents = if (generatingTurnInWindow && index == 0) activityEvents else emptyList(),
                                 model = settings.getEffectiveChatModel(
                                     settings.getAssistantById(conversation.assistantId)
                                 ),
-                                showRegenerate = index == latestUserTurnIndex || index == latestAssistantTurnIndex,
+                                // 重生成按钮显隐规则不变：只有最新一组 USER / ASSISTANT 回合显示。
+                                // 浏览历史窗口时窗口里「最新」的回合是历史消息而非 Agent 最新消息，
+                                // 因此不显示重生成入口——历史消息不允许重生成，避免上下文错乱。
+                                showRegenerate = !isBrowsingHistory &&
+                                    (index == latestUserTurnIndex || index == latestAssistantTurnIndex),
                                 onCitationClick = onCitationClick,
                                 onRegenerate = { node -> onRegenerate(node.currentMessage) },
                                 onEdit = { node -> onEdit(node.currentMessage) },

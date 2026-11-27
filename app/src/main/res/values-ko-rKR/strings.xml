@@ -988,6 +988,9 @@
   <string name="chat_tool_label_extension">확장 호출</string>
   <string name="chat_tool_label_get_background_task">백그라운드 작업 조회</string>
   <string name="chat_tool_label_cancel_background_task">백그라운드 작업 취소</string>
+  <!-- 기록 둘러보기 창: 전송 전 최신 메시지로 돌아가지 못함(전송 안 함·입력 유지) / 메시지 전송 실패 -->
+  <string name="chat_window_restore_failed">최신 메시지로 돌아가지 못했습니다. 다시 시도해 주세요</string>
+  <string name="chat_send_failed">메시지 전송에 실패했습니다</string>
 
 
 

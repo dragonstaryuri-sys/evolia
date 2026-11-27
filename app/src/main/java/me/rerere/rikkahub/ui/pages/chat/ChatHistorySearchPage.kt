@@ -36,6 +36,8 @@ import me.rerere.rikkahub.core.data.repository.ConversationRepository
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.context.LocalNavController
+import me.rerere.rikkahub.ui.pages.chat.CHAT_SEARCH_HIT_MESSAGE_ID_KEY
+import androidx.navigation.NavDestination.Companion.hasRoute
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 import me.rerere.ai.core.MessageRole
@@ -150,14 +152,14 @@ fun ChatHistorySearchPage(assistantId: String) {
                     assistantName = assistant?.name ?: stringResource(R.string.assistant_page_default_assistant),
                     query = query,
                     onClick = {
-                        // 2. 传递 targetMessageId 以实现秒开精准定位
-                        navController.navigate(
-                            Screen.Chat(
-                                id = entity.conversationId,
-                                searchQuery = query,
-                                targetMessageId = entity.id
-                            )
-                        )
+                        // 历史命中不再新开聊天页：把命中消息 id 回传给发起搜索的聊天页
+                        //（栈中上一个目的地，固定是 Screen.Chat），由同一个 ChatPage 把消息浏览窗口
+                        // 切换到命中消息附近——ChatVM / 输入状态 / 发送目标都保持不变。
+                        navController.previousBackStackEntry
+                            ?.takeIf { it.destination.hasRoute<Screen.Chat>() }
+                            ?.savedStateHandle
+                            ?.set(CHAT_SEARCH_HIT_MESSAGE_ID_KEY, entity.id)
+                        navController.popBackStack()
                     }
                 )
             }

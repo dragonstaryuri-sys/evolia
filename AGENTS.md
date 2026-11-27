@@ -208,3 +208,67 @@ Progress Update 不能替代 Harness 真实事件；Thought Summary 与 Reasonin
 - 不为了显示更多状态而人为拆分过多执行阶段。
 - 不进行与需求无关的 UI 大改造，不破坏已有工具调用、多轮对话、思考内容展示和语音等功能。
 - 调整核心执行循环或消息数据结构前，先说明影响范围再实施；不覆盖用户已有的未提交修改。
+
+---
+
+## 4. 历史消息浏览窗口与发送（2026-11-27，硬约束）
+
+> 核心文件：
+> - `core-data/.../data/repository/ChatWindowRules.kt`：窗口模式、返回最新窗口的执行计划、节点合并规则（纯函数，单测 `app/src/test/.../ChatWindowRulesTest.kt`）。
+> - `core-data/.../data/repository/ConversationRepository.kt`：`MessagePaginationManager`（窗口状态与 `restoreLatestWindow`）。
+> - `app/.../ui/pages/chat/ChatVM.kt`、`ChatPage.kt`、`ChatList.kt`、`ChatHistorySearchPage.kt`。
+
+### 4.1 两个互相独立的概念（禁止耦合）
+
+- **聊天会话 = 发送目标**：`ChatVM._currentActiveId`，由路由会话解析（`resolveChatTarget`）决定。文字 / 附件 / 引用 / 语音一律发给它。
+- **消息浏览窗口 = 展示位置**：`MessagePaginationManager.windowMode`
+  - `LATEST`：最新消息窗口（`loadInitial` / `injectNewNode` 维护，含在最新窗口内手动上翻分页）。
+  - `HISTORY`：以某条消息为中心定位出的历史窗口（`loadAroundMessage`：搜索命中、引用卡片跳转）。
+- 浏览历史只切换窗口。**禁止**为此新建 `ChatVM`、重绑会话、调用 `initializeConversation`、中断生成、改变 Context / Memory、重建 `ChatInputState`。
+- 发送目标不得由搜索目标、窗口位置或历史消息所在的会话隐式决定。
+- 窗口模式的事实源只在分页管理器（`windowMode: StateFlow<ChatWindowMode>`，仅在 mutex 内变更）。
+  `ChatVM.browseWindow`（`ChatBrowseWindow.Latest` / `History(jump, fromSearch)`）= 管理器模式 + 定位请求（`resolveBrowseWindow`，纯函数）。
+  任何让管理器回到 `LATEST` 的路径（`loadInitial` / `restoreLatestWindow` / `clear`）都自动退出历史浏览，VM 不另行维护一份窗口状态。
+
+### 4.2 进入历史窗口
+
+- 历史搜索：`ChatHistorySearchPage` 把命中消息 id 写入 `previousBackStackEntry.savedStateHandle[CHAT_SEARCH_HIT_MESSAGE_ID_KEY]` 后 `popBackStack`；原 `ChatPage` 消费后立即清空，再调用 `ChatVM.jumpToSearchResult`。
+  **禁止**再用 `Screen.Chat` 路由参数新开聊天页实现历史浏览（`targetMessageId` / `searchQuery` 路由参数已删除，不要恢复）。
+- 引用卡片跳转：`ChatVM.jumpToMessage`。两者共用 `loadAroundMessage`；定位请求带递增的 `requestId`（同一条消息被重复命中也会重新定位滚动）。
+- `conversationRepo.getConversationById(id, targetMessageId)` 的 `targetMessageId` 只服务于删除 / 重生成的定向水合（`ChatService.hydrateTargetNodes`），与历史浏览无关，不要误删。
+
+### 4.3 返回最新窗口：只走 `restoreLatestWindow`
+
+- 唯一入口：`MessagePaginationManager.restoreLatestWindow(conversationId, memoryNodes)`，执行计划由 `resolveLatestWindowPlan(mode, hasNewer)` 决定：
+
+| 计划 | 条件 | 动作 |
+|------|------|------|
+| `ALREADY_LATEST` | `LATEST` 且 `hasNewer=false` | 不动 |
+| `KEEP_WINDOW` | `HISTORY` 且 `hasNewer=false` | 窗口已含最新端：只清定位态并叠加内存节点，不重载 DB |
+| `RELOAD_FROM_DB` | `hasNewer=true`（任意模式） | DB 重建最新窗口，再在**同一把锁内**叠加内存节点 |
+
+- **为什么不能只用 `loadInitial`**：DB 只含已落库的节点，生成中的流式 partial、ToolCall / ToolResult 可能尚未写库（增量落库有节流）。只靠 DB 重建会丢节点，而且「稍后还有一次流发射把它补回」并不成立（TTS 等工具阻塞期间会话流没有新发射）。这与「内存节点同步 collector 必须在 `loadInitial` 之后启动」是同一个约束的两面。
+- `hasNewer=true` 时必须重载，即使模式是 `LATEST`（最新窗口内上翻超过窗口上限）：此时 `injectNewNode` / `syncConversationNodes` 的缺节点追加都会被跳过，新消息进不了窗口。
+- 不发布 `Loading`：窗口一次性换成最终内容，不出现「清空 → 重建」的闪失。
+- DB 读取失败时窗口与状态流原样保留（仍是历史窗口），返回 `ChatWindowRestoreResult.Failed`。
+- 内存叠加与节点同步共用 `mergeConversationNodesIntoWindow`：按 id 替换 / 空壳不覆盖 / 定位目标版本保持 / 物理删除 / 仅在窗口覆盖最新端时追加缺节点。两处规则必须一致，不要各写一套。
+
+### 4.4 发送流程
+
+- 文字与语音共用 `prepareSend` → `dispatchSend`，顺序硬约束：
+  通话限制检查 → 发送目标取 `_currentActiveId` → `restoreLatestWindow()`（等待完成）→ `ChatService.sendMessage` → `injectNewNode` + 滚动到底部。
+  **禁止**「异步重载窗口 + 立即发送」并行发起。
+- `restoreLatestWindow` 返回 `Failed` 时不得发送；输入原样保留并 toast。
+- 防重复：`sendInFlight`（CAS）包住提交段。窗口恢复期间输入尚未清空，连续点击的第二个请求返回 `DUPLICATE`（静默丢弃）。
+- 输入清空规则：输入框发送按钮使用可等待的 `ChatVM.sendMessage`，仅在返回 `Accepted`（且在途期间输入内容未变化）后才 `clearInput()`。
+  `handleMessageSend`（fire-and-forget）只给不涉及输入框内容的调用方使用（如建议 chips）。**禁止**改回「调用后立即清空输入」。
+- `ChatService.sendMessage` 自身会取消目标会话进行中的生成（原有规则），历史窗口发送同样适用。
+
+### 4.5 历史窗口内的 UI 规则
+
+- 输入框照常渲染，浏览 / 上下分页 / 引用 / 文字 / 附件 / 发送都可用；浏览历史窗口时不展示「新对话」空态。
+- 重生成按钮显隐规则不变（只有最新一组 USER / ASSISTANT 回合）。历史窗口里「最新」的回合是历史消息而非 Agent 最新消息，因此不显示重生成入口；不要通过改显隐规则或放宽操作权限来实现历史发送。编辑沿用原规则。
+- 生成态只落在覆盖最新端的窗口：`generatingTurnInWindow = loading && hasNewer != true`。
+  浏览被裁剪的历史窗口时 AI 仍在后台生成，但不在历史回合上显示生成态 / 实时活动，不插入幻影加载回合，也不改变浏览位置（`syncConversationNodes` 在 `hasNewer=true` 时只做原地按 id 替换）。
+- 返回键：搜索命中的历史窗口先 `ChatVM.returnToLatestWindow()`（回到最新窗口，停留在本页），再次返回才回主页；引用卡片跳转保持原有返回行为。标题「搜索结果」只用于搜索来源的历史窗口。
+- 新增用户可见文案走 `strings.xml` 并同步 6 个语言目录（`chat_window_restore_failed` / `chat_send_failed`）。

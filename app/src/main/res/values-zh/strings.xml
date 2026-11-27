@@ -1961,6 +1961,9 @@
   <string name="setting_mcp_page_custom_server">自定义服务器</string>
   <string name="setting_mcp_page_custom_server_desc">手动输入名称和 URL</string>
   <string name="chat_page_search_result_title">搜索结果</string>
+  <!-- 历史浏览窗口：发送前返回最新消息窗口失败（不发送、输入保留）/ 消息发送失败 -->
+  <string name="chat_window_restore_failed">无法返回最新消息，请重试</string>
+  <string name="chat_send_failed">发送失败</string>
   <string name="chat_topic_started">已开启新话题</string>
   <string name="chat_activity_reasoning">思考中</string>
   <string name="chat_activity_thinking">思考过程</string>

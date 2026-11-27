@@ -40,6 +40,10 @@ import me.rerere.rikkahub.core.data.model.deleteMessages
 import me.rerere.rikkahub.core.data.model.replaceRegexes
 import me.rerere.rikkahub.core.data.model.restoreMessagesFrom
 import me.rerere.rikkahub.core.data.repository.ConversationRepository
+import me.rerere.rikkahub.core.data.repository.ChatWindowMode
+import me.rerere.rikkahub.core.data.repository.ChatWindowRestoreResult
+import me.rerere.rikkahub.core.data.repository.ChatWindowSource
+import me.rerere.rikkahub.core.data.repository.MessageJumpRequest
 import me.rerere.rikkahub.core.data.repository.MemoryRepository
 import me.rerere.rikkahub.core.data.repository.FavoriteRepository
 import me.rerere.rikkahub.core.data.repository.CallRecordRepository
@@ -76,7 +80,6 @@ private const val TAG = "ChatVM"
 
 class ChatVM(
     id: String,
-    private val targetMessageId: String? = null,
     /** 路由显式指定的助手（新会话创建入口传入）；为 null 时新会话默认绑定主智能体 */
     private val routeAssistantId: String? = null,
     private val context: Application,
@@ -452,25 +455,96 @@ class ChatVM(
         viewModelScope.launch { paginationManager?.retry() }
     }
 
-    /**
-     * 点击引用卡片跳转被引用的原消息：目标消息可能不在当前分页窗口内，
-     * 以其为中心重建窗口（loadAroundMessage），随后 ChatList 按 targetMessageId 定位滚动。
-     */
-    fun jumpToMessage(messageId: String) {
-        viewModelScope.launch { paginationManager?.loadAroundMessage(messageId) }
+    // --- 消息浏览窗口（Latest / History）---
+    // 只控制分页窗口展示时间线的哪一段，与发送目标无关：发送目标始终是 _currentActiveId
+    //（聊天页绑定会话）。浏览历史不新建 ChatVM、不重绑会话、不触碰 ChatService 的生成任务 /
+    // 上下文 / 记忆，也不清空输入状态。窗口模式的事实源在分页管理器（windowMode），
+    // 这里只叠加定位请求与来源，因此任何让管理器回到 LATEST 的路径都会自动退出历史浏览。
+    private val _historyBrowse = MutableStateFlow<ChatBrowseWindow.History?>(null)
+    private var jumpRequestId = 0L
+
+    /** 当前浏览窗口：Latest = 最新消息窗口；History = 以某条消息定位出的历史窗口 */
+    val browseWindow: StateFlow<ChatBrowseWindow> = _managerFlow
+        .flatMapLatest { manager -> manager?.windowMode ?: flowOf(ChatWindowMode.LATEST) }
+        .combine(_historyBrowse) { mode, history -> resolveBrowseWindow(mode, history) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, ChatBrowseWindow.Latest)
+
+    /** 历史搜索命中：在本页内把分页窗口切换到命中消息附近，不新开聊天页、不改变发送目标 */
+    fun jumpToSearchResult(messageId: String) {
+        browseHistory(messageId, ChatWindowSource.SEARCH)
     }
 
-    private fun initPaginationManager(assistantId: Uuid, targetMessageId: String? = null) {
+    /**
+     * 点击引用卡片跳转被引用的原消息：目标消息可能不在当前分页窗口内，
+     * 以其为中心重建窗口（loadAroundMessage），随后 ChatList 按定位请求滚动。
+     */
+    fun jumpToMessage(messageId: String) {
+        browseHistory(messageId, ChatWindowSource.QUOTE)
+    }
+
+    /**
+     * 浏览历史窗口：以 [messageId] 为中心重建分页窗口。搜索命中与引用卡片跳转共用，
+     * 来源只影响 UI 呈现（标题 / 返回键行为），不影响发送目标。
+     * 目标消息不存在时管理器回退到最新窗口，[browseWindow] 随之回到 Latest。
+     */
+    private fun browseHistory(messageId: String, source: ChatWindowSource) {
+        if (messageId.isBlank()) return
+        val request = MessageJumpRequest(
+            messageId = messageId,
+            requestId = ++jumpRequestId
+        )
+        // 先登记定位请求再加载：窗口发布时定位请求已就绪，不会出现「新历史窗口 + 旧定位目标」的中间态
+        _historyBrowse.value = ChatBrowseWindow.History(
+            jump = request,
+            fromSearch = source == ChatWindowSource.SEARCH
+        )
+        viewModelScope.launch {
+            paginationManager?.loadAroundMessage(messageId)
+        }
+    }
+
+    /**
+     * 回到最新消息窗口但不发送消息（历史窗口内按返回键）。
+     * 成功后无动画直接定位到最新消息；恢复失败时停留在历史窗口并提示。
+     */
+    fun returnToLatestWindow() {
+        viewModelScope.launch {
+            when (val result = restoreLatestWindow()) {
+                is ChatWindowRestoreResult.Restored,
+                ChatWindowRestoreResult.AlreadyLatest -> _scrollToBottomEvent.tryEmit(false)
+
+                is ChatWindowRestoreResult.Failed -> {
+                    Log.w(TAG, "returnToLatestWindow: restore failed", result.cause)
+                    _toastFlow.emit(context.getString(R.string.chat_window_restore_failed))
+                }
+            }
+        }
+    }
+
+    /**
+     * 安全返回最新窗口（发送前置步骤 / 返回键共用）。分页管理器在同一把锁内完成
+     * 「DB 重建 + 内存节点叠加」，这里只负责提供发送目标会话的内存快照。
+     * 发送目标取自 _currentActiveId，与浏览窗口无关。
+     */
+    private suspend fun restoreLatestWindow(): ChatWindowRestoreResult {
+        val manager = paginationManager
+            ?: return ChatWindowRestoreResult.Failed(IllegalStateException("pagination manager not ready"))
+        val targetId = _currentActiveId.value
+        // 生成中的流式 partial / ToolCall / ToolResult 可能尚未落库：以 ChatService 内存快照为准叠加
+        val memoryNodes = chatService.getConversationFlow(targetId).value.messageNodes
+        return manager.restoreLatestWindow(
+            conversationId = targetId,
+            memoryNodes = memoryNodes
+        )
+    }
+
+    private fun initPaginationManager(assistantId: Uuid) {
         destroyPaginationManager()
         val manager = conversationRepo.createPaginationManager(assistantId)
         paginationManager = manager
         _managerFlow.value = manager
         viewModelScope.launch {
-            if (targetMessageId.isNullOrBlank()) {
-                manager.loadInitial()
-            } else {
-                manager.loadAroundMessage(targetMessageId)
-            }
+            manager.loadInitial()
         }
     }
 
@@ -774,13 +848,10 @@ class ChatVM(
             // 主智能体 = 新建会话默认身份 + 回退查询键（2026-11 取消全局当前助手）
             val mainAssistantId = settings.getMainAssistant()?.id ?: DEFAULT_ASSISTANTS.first().id
 
-            val jumpConvId = if (!targetMessageId.isNullOrBlank()) {
-                conversationRepo.chatMessageDAO.getConversationIdByMessageId(targetMessageId)?.let { Uuid.parse(it) }
-            } else null
-
-            val anchorConversation = jumpConvId?.let {
-                conversationRepo.getConversationById(it, targetMessageId)
-            } ?: conversationRepo.getConversationById(anchorConversationId)
+            // 聊天页始终绑定路由会话（或回退的最新会话 / 新建会话）。
+            // 历史搜索浏览只是分页窗口的展示位置，不再参与会话解析：
+            // 发送目标 = 本会话，与浏览到哪条历史消息无关。
+            val anchorConversation = conversationRepo.getConversationById(anchorConversationId)
             // anchor 未命中（新建会话 / 已删除会话的通知跳转）时回退该助手最新会话：
             // 回退键 = 路由助手参数 ?: 主智能体（不再读全局当前助手）
             val fallbackConversation = if (anchorConversation == null) {
@@ -801,13 +872,12 @@ class ChatVM(
             _currentActiveId.value = resolution.conversationId
             trackConversation(resolution.conversationId)
 
-            initPaginationManager(resolution.assistantId, targetMessageId)
+            initPaginationManager(resolution.assistantId)
 
             chatService.initializeConversation(
                 conversationId = resolution.conversationId,
                 // 仅 DB 未命中的新会话显式传入身份；已存在会话身份来自 DB，禁止覆盖
-                targetAssistantId = if (resolution.isNewConversation) resolution.assistantId else null,
-                skipAutoArchive = !targetMessageId.isNullOrBlank()
+                targetAssistantId = if (resolution.isNewConversation) resolution.assistantId else null
             )
 
             // 内存节点同步 collector 必须在 loadInitial 完成之后启动（修复「重进页面丢失流式 partial」
@@ -951,25 +1021,57 @@ class ChatVM(
         }
     }
 
-    fun handleMessageSend(content: List<UIMessagePart>, answer: Boolean = true) {
-        if (content.isEmptyInputMessage()) return
-        viewModelScope.launch {
-            val targetId = _currentActiveId.value
-            // 通话期间禁止向当前通话 AI 发送普通文字消息
-            val activeCallConvId = voiceCallManager.activeCallConversationId.value
-            if (activeCallConvId != null && activeCallConvId == targetId) {
-                val name = voiceCallManager.getActiveCallAssistantName() ?: "AI"
-                _toastFlow.emit("正在与「$name」通话，请结束当前通话后再发送文字消息。")
-                return@launch
-            }
+    // ========================================================================
+    // 发送消息（文字 / 附件 / 引用；语音条见 sendVoiceMessage）
+    //
+    // 发送目标永远是 _currentActiveId——聊天页绑定的正常聊天会话，与分页窗口浏览到哪条历史无关。
+    // 正在浏览历史窗口时先安全返回最新窗口（restoreLatestWindow：DB 重建 + 内存节点叠加，在
+    // 分页管理器的同一把锁内完成），再发送；恢复失败则不发送、输入原样保留。
+    // ========================================================================
 
-            // 消息预处理按目标会话归属助手（2026-11 取消全局当前助手）
-            val assistant = settings.value.getAssistantByIdOrMain(conversation.value.assistantId)
-            trackConversation(targetId)
+    /** 同一时刻只允许一次发送在提交段内：窗口恢复期间输入框尚未清空，连续点击会被判重丢弃 */
+    private val sendInFlight = AtomicBoolean(false)
+
+    /**
+     * 发送消息（fire-and-forget，供不涉及输入框内容的调用方使用，如建议 chips）。
+     * 被拒绝时由本方法 toast 提示。
+     */
+    fun handleMessageSend(content: List<UIMessagePart>, answer: Boolean = true) {
+        viewModelScope.launch {
+            sendMessageInternal(content, answer)
+        }
+    }
+
+    /**
+     * 可等待的发送，供输入框发送按钮使用：仅在返回 [MessageSendResult.Accepted] 后才清空输入；
+     * 被拒绝（通话中 / 窗口恢复失败 / 发送失败 / 重复点击）时输入原样保留。
+     * 被拒绝的提示由本方法统一发出，调用方无需再 toast。
+     */
+    suspend fun sendMessage(
+        content: List<UIMessagePart>,
+        answer: Boolean = true
+    ): MessageSendResult = sendMessageInternal(content, answer)
+
+    private suspend fun sendMessageInternal(
+        content: List<UIMessagePart>,
+        answer: Boolean
+    ): MessageSendResult {
+        if (content.isEmptyInputMessage()) {
+            return MessageSendResult.Rejected(MessageSendRejectReason.EMPTY_INPUT)
+        }
+        return withSendGuard {
+            val ready = when (val preparation = prepareSend()) {
+                is SendPreparation.Refused -> {
+                    return@withSendGuard rejectSend(preparation.reason)
+                }
+
+                is SendPreparation.Ready -> preparation
+            }
 
             // 引用以 Quote Part 结构落库（UI 渲染引用卡片、可点击跳转原消息）；
             // 构建上下文时由 GenerationHandler 物化为「引用{发送者}在{时间}说的内容：」文本，
             // 历史轮次不再丢失引用内容
+            val assistant = settings.value.getAssistantByIdOrMain(conversation.value.assistantId)
             val processedContent = if (assistant != null) {
                 content.map { part ->
                     when (part) {
@@ -979,36 +1081,150 @@ class ChatVM(
                 }
             } else content
 
-            // 检索历史窗口发送：发送前切换到最新分页窗口（复用 loadInitialLocked，仅加载
-            // 最新 BATCH_SIZE 条），保证 injectNewNode 不被 hasNewer=true 跳过，新消息
-            // 一定进入最新位置；同时清除 jumpTargetMessageId 定位状态。
-            // 切换必须在 sendMessage 之前：sendMessage 落库是异步的，先发后查 DB 会竞态丢节点。
-            val switchedToLatest = paginationManager?.switchToLatestWindow() ?: false
-
-            chatService.sendMessage(
-                conversationId = targetId,
-                content = processedContent,
-                answer = answer,
-                includeSkipContextMessages = true
-            )
-            // 注入新发送的节点到窗口：sendMessage 同步更新 ChatService 内存快照，
-            // 优先从快照取最新节点，避免 conversation StateFlow 刷新延迟拿到旧节点
-            val serviceSnapshotNodes = chatService.getConversationFlow(targetId).value.messageNodes
-            (serviceSnapshotNodes.lastOrNull { it.currentMessage.role == MessageRole.USER }
-                ?: conversation.value.messageNodes.lastOrNull())?.let {
-                paginationManager?.injectNewNode(it)
+            dispatchSend(ready.targetId, processedContent, answer)?.let {
+                return@withSendGuard rejectSend(MessageSendRejectReason.SEND_FAILED)
             }
-            // 通知 UI 滚动到底部：窗口发生过切换时直接定位，避免长距离滚动动画
-            _scrollToBottomEvent.tryEmit(!switchedToLatest)
+
+            // —— 消息已进入 ChatService 内存快照：此后均为展示层的尽力而为，不再回头报失败 ——
+            showSentMessage(ready.targetId, ready.switchedFromHistory)
 
             // 优化2：文字发送后也走调度器
             // 如果此时有语音 pending ASR，就等所有 ASR 完成后统一触发一次 AI（同一 turn 合并发送）
             // 如果没有 pending，就立即触发（原行为）
             if (answer) {
-                maybeTriggerAIAfterAsr(targetId, markPending = true)
+                maybeTriggerAIAfterAsr(ready.targetId, markPending = true)
             }
+            MessageSendResult.Accepted(ready.switchedFromHistory)
         }
     }
+
+    /**
+     * 发送的提交段（前置检查 + 返回最新窗口 + 交给 ChatService）同一时刻只允许一次。
+     * 历史窗口恢复需要读 DB，期间输入框尚未清空；这段窗口内到达的重复点击被判重丢弃（静默）。
+     */
+    private suspend fun withSendGuard(block: suspend () -> MessageSendResult): MessageSendResult {
+        if (!sendInFlight.compareAndSet(false, true)) {
+            return MessageSendResult.Rejected(MessageSendRejectReason.DUPLICATE)
+        }
+        try {
+            return block()
+        } finally {
+            sendInFlight.set(false)
+        }
+    }
+
+    /** 发送前置流程的结果 */
+    private sealed interface SendPreparation {
+        /** 可以发送：[targetId] 是发送目标，[switchedFromHistory] 表示发送前刚从历史窗口回到最新窗口 */
+        data class Ready(
+            val targetId: Uuid,
+            val switchedFromHistory: Boolean
+        ) : SendPreparation
+
+        data class Refused(val reason: MessageSendRejectReason) : SendPreparation
+    }
+
+    /**
+     * 发送前置流程（文字 / 语音共用）：通话限制检查 → 发送目标 = _currentActiveId →
+     * 正在浏览历史时安全返回最新窗口。任何一步被拒绝都不发送消息，窗口与输入保持原样。
+     */
+    private suspend fun prepareSend(): SendPreparation {
+        val targetId = _currentActiveId.value
+
+        // 通话期间禁止向当前通话 AI 发送普通消息（先于窗口恢复：被拒绝时浏览窗口不发生任何变化）
+        val activeCallConvId = voiceCallManager.activeCallConversationId.value
+        if (activeCallConvId != null && activeCallConvId == targetId) {
+            return SendPreparation.Refused(MessageSendRejectReason.IN_CALL)
+        }
+
+        trackConversation(targetId)
+
+        // 历史窗口发送：先安全返回最新窗口，再发送。先后顺序由当前协程保证（不允许并行发起）：
+        // 窗口恢复完成后新消息才会注入，避免「异步重载窗口 + 立即发送」的竞态丢节点。
+        return when (val restore = restoreLatestWindow()) {
+            is ChatWindowRestoreResult.Restored -> SendPreparation.Ready(
+                targetId = targetId,
+                switchedFromHistory = true
+            )
+
+            ChatWindowRestoreResult.AlreadyLatest -> SendPreparation.Ready(
+                targetId = targetId,
+                switchedFromHistory = false
+            )
+
+            is ChatWindowRestoreResult.Failed -> SendPreparation.Refused(
+                MessageSendRejectReason.WINDOW_RESTORE_FAILED
+            )
+        }
+    }
+
+    /** 调用 ChatService.sendMessage（原有业务流程不变）；失败返回异常，不吞 CancellationException */
+    private fun dispatchSend(
+        targetId: Uuid,
+        content: List<UIMessagePart>,
+        answer: Boolean
+    ): Exception? = try {
+        chatService.sendMessage(
+            conversationId = targetId,
+            content = content,
+            answer = answer,
+            includeSkipContextMessages = true
+        )
+        null
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.e(TAG, "sendMessage failed", e)
+        e
+    }
+
+    /**
+     * 把刚发送的文字消息立即放进最新窗口并滚动到底部（纯展示，失败只记日志）。
+     * 节点取自 ChatService 内存快照：sendMessage 同步更新内存，优先从快照取最新节点，
+     * 避免 conversation StateFlow 刷新延迟拿到旧节点。
+     */
+    private suspend fun showSentMessage(targetId: Uuid, switchedFromHistory: Boolean) {
+        runCatching {
+            val serviceSnapshotNodes = chatService.getConversationFlow(targetId).value.messageNodes
+            (serviceSnapshotNodes.lastOrNull { it.currentMessage.role == MessageRole.USER }
+                ?: conversation.value.messageNodes.lastOrNull())?.let {
+                paginationManager?.injectNewNode(it)
+            }
+        }.onFailure { Log.w(TAG, "inject sent node into window failed", it) }
+        // 通知 UI 滚动到底部：窗口发生过切换时直接定位，避免长距离滚动动画
+        _scrollToBottomEvent.tryEmit(!switchedFromHistory)
+    }
+
+    /** 发送被拒绝：统一 toast（输入内容由调用方保留） */
+    private suspend fun rejectSend(
+        reason: MessageSendRejectReason,
+        isVoice: Boolean = false
+    ): MessageSendResult {
+        sendRejectMessage(reason, isVoice)?.let { _toastFlow.emit(it) }
+        return MessageSendResult.Rejected(reason)
+    }
+
+    /** 发送被拒绝的用户提示；空输入 / 重复点击静默 */
+    private fun sendRejectMessage(reason: MessageSendRejectReason, isVoice: Boolean): String? =
+        when (reason) {
+            MessageSendRejectReason.IN_CALL -> {
+                val name = voiceCallManager.getActiveCallAssistantName() ?: "AI"
+                if (isVoice) {
+                    "正在与「$name」通话，请结束当前通话后再发送消息。"
+                } else {
+                    "正在与「$name」通话，请结束当前通话后再发送文字消息。"
+                }
+            }
+
+            MessageSendRejectReason.WINDOW_RESTORE_FAILED ->
+                context.getString(R.string.chat_window_restore_failed)
+
+            MessageSendRejectReason.SEND_FAILED ->
+                context.getString(R.string.chat_send_failed)
+
+            MessageSendRejectReason.EMPTY_INPUT,
+            MessageSendRejectReason.DUPLICATE -> null
+        }
 
     /**
      * 发送语音消息。
@@ -1028,19 +1244,16 @@ class ChatVM(
      * @param preTranscribedText 录音期间已通过并行流式 ASR 拿到的文本（例如 SystemASR 实时识别结果）。
      *   传非空文本时**直接跳过** transcribeFile（省去一次云端 fallback）；传 null 则走原有 ASR 转写逻辑。
      */
-    fun sendVoiceMessage(audioUri: Uri, durationMs: Long, preTranscribedText: String? = null, quotedMessages: List<QuotedMessage> = emptyList()) {
+    fun sendVoiceMessage(
+        audioUri: Uri,
+        durationMs: Long,
+        preTranscribedText: String? = null,
+        quotedMessages: List<QuotedMessage> = emptyList(),
+        /** 语音条成功交给 ChatService 后回调（UI 据此清除引用等输入状态）；被拒绝时不回调，输入原样保留 */
+        onSent: () -> Unit = {}
+    ) {
         viewModelScope.launch {
-            val targetId = _currentActiveId.value
-            // 通话期间禁止向当前通话 AI 发送普通语音消息
-            val activeCallConvId = voiceCallManager.activeCallConversationId.value
-            if (activeCallConvId != null && activeCallConvId == targetId) {
-                val name = voiceCallManager.getActiveCallAssistantName() ?: "AI"
-                _toastFlow.emit("正在与「$name」通话，请结束当前通话后再发送消息。")
-                return@launch
-            }
-
             val currentSettings = settingsStore.settingsFlow.value
-            trackConversation(targetId)
 
             // 1. 立即入列显示语音条（answer=false，暂不触发 AI）。
             // audioUrl 包含 UUID，可作为唯一匹配定位该 Audio Part。
@@ -1063,30 +1276,52 @@ class ChatVM(
                     messageId = quote.messageId
                 )
             }
-            // 检索历史窗口发送语音：发送前切换到最新分页窗口（与 handleMessageSend 一致），
-            // 避免 injectNewNode 被 hasNewer=true 跳过、新语音条不显示
-            val switchedToLatest = paginationManager?.switchToLatestWindow() ?: false
-            chatService.sendMessage(
-                conversationId = targetId,
-                content = quoteParts + listOf(audioPart),
-                answer = false,
-                includeSkipContextMessages = true
-            )
-            // 定位刚插入节点的 nodeId。
-            // 注意：ChatVM.conversation.value 是通过 StateFlow 异步收集的，可能还没刷新。
-            // 必须从 ChatService 内部内存快照（getConversationFlow.value）同步读取最新数据。
-            val serviceSnapshot = chatService.getConversationFlow(targetId).value
-            val insertedNode = serviceSnapshot.messageNodes.lastOrNull { node ->
-                node.currentMessage.role == MessageRole.USER &&
-                    node.currentMessage.parts.any { p -> p is UIMessagePart.Audio && p.url == audioUrl }
+
+            // 2. 前置检查 + 安全返回最新窗口 + 发送（与文字发送共用 prepareSend / dispatchSend）。
+            // 正在浏览历史窗口时先回到最新窗口，新语音条才不会被 injectNewNode 的窗口保护跳过。
+            var sentTargetId: Uuid? = null
+            var sentNodeId: Uuid? = null
+            val outcome = withSendGuard {
+                val ready = when (val preparation = prepareSend()) {
+                    is SendPreparation.Refused -> {
+                        return@withSendGuard rejectSend(preparation.reason, isVoice = true)
+                    }
+
+                    is SendPreparation.Ready -> preparation
+                }
+                val targetId = ready.targetId
+                dispatchSend(targetId, quoteParts + listOf(audioPart), answer = false)?.let {
+                    return@withSendGuard rejectSend(MessageSendRejectReason.SEND_FAILED, isVoice = true)
+                }
+                sentTargetId = targetId
+
+                // —— 语音条已入列：此后均为展示与转写的后续流程 ——
+                // 定位刚插入节点的 nodeId。
+                // 注意：ChatVM.conversation.value 是通过 StateFlow 异步收集的，可能还没刷新。
+                // 必须从 ChatService 内部内存快照（getConversationFlow.value）同步读取最新数据。
+                val serviceSnapshot = chatService.getConversationFlow(targetId).value
+                val insertedNode = serviceSnapshot.messageNodes.lastOrNull { node ->
+                    node.currentMessage.role == MessageRole.USER &&
+                        node.currentMessage.parts.any { p -> p is UIMessagePart.Audio && p.url == audioUrl }
+                }
+                sentNodeId = insertedNode?.id
+                // UI 注入刚入列的节点（让列表立即显示新语音条）：优先用 ChatService 快照的节点，
+                // 否则回退到 ChatVM conversation 的最后一条节点。
+                (insertedNode ?: conversation.value.messageNodes.lastOrNull())
+                    ?.let { paginationManager?.injectNewNode(it) }
+                // 通知 UI 滚动到底部：窗口发生过切换时直接定位，避免长距离滚动动画
+                _scrollToBottomEvent.tryEmit(!ready.switchedFromHistory)
+
+                MessageSendResult.Accepted(ready.switchedFromHistory)
             }
-            val nodeId = insertedNode?.id
-            // UI 注入刚入列的节点（让列表立即显示新语音条）：优先用 ChatService 快照的节点，
-            // 否则回退到 ChatVM conversation 的最后一条节点。
-            (insertedNode ?: conversation.value.messageNodes.lastOrNull())
-                ?.let { paginationManager?.injectNewNode(it) }
-            // 通知 UI 滚动到底部：窗口发生过切换时直接定位，避免长距离滚动动画
-            _scrollToBottomEvent.tryEmit(!switchedToLatest)
+            if (outcome !is MessageSendResult.Accepted) {
+                // 未发送（通话中 / 窗口恢复失败 / 发送失败 / 重复点击）：引用等输入状态由 UI 原样保留
+                return@launch
+            }
+            onSent()
+
+            val targetId = sentTargetId ?: return@launch
+            val nodeId = sentNodeId
             if (nodeId == null) {
                 // 理论上不会发生：sendMessage 不抛异常就会插入节点
                 chatService.triggerAIResponse(conversationId = targetId)
@@ -1508,4 +1743,64 @@ internal fun resolveChatTarget(
         assistantId = assistantId,
         isNewConversation = isNewConversation,
     )
+}
+
+/**
+ * 聊天页的消息浏览窗口：只描述分页窗口展示的是时间线哪一段，与发送目标无关。
+ *
+ * - [Latest]：最新消息窗口。
+ * - [History]：以某条消息定位出的历史窗口（[jump] 定位请求；[fromSearch] 区分搜索命中与引用卡片跳转，
+ *   只影响 UI 呈现：标题与返回键行为）。
+ */
+sealed interface ChatBrowseWindow {
+    data object Latest : ChatBrowseWindow
+
+    data class History(
+        val jump: MessageJumpRequest,
+        val fromSearch: Boolean
+    ) : ChatBrowseWindow
+}
+
+/**
+ * 浏览窗口 = 分页管理器的窗口模式 + 定位请求（纯函数，可单测）。
+ * 管理器回到 LATEST（发送 / 返回键 / 编辑 / 重生成 / 清空会话等任何重载路径）时自动退出历史浏览，
+ * 残留的定位请求不再生效；管理器处于 HISTORY 但没有定位请求时按 Latest 处理。
+ */
+internal fun resolveBrowseWindow(
+    mode: ChatWindowMode,
+    history: ChatBrowseWindow.History?
+): ChatBrowseWindow =
+    if (mode == ChatWindowMode.HISTORY && history != null) {
+        history
+    } else {
+        ChatBrowseWindow.Latest
+    }
+
+/** 发送消息的结果：仅在 [Accepted] 时消息才真正进入了会话 */
+sealed interface MessageSendResult {
+    /**
+     * 已发送（消息已进入 ChatService 会话内存快照）。
+     * [switchedFromHistory] 为 true 表示发送前刚从历史窗口回到了最新窗口（滚动定位不走动画）。
+     */
+    data class Accepted(val switchedFromHistory: Boolean) : MessageSendResult
+
+    /** 未发送。调用方必须保留输入内容；提示由 ChatVM 统一发出 */
+    data class Rejected(val reason: MessageSendRejectReason) : MessageSendResult
+}
+
+enum class MessageSendRejectReason {
+    /** 输入为空（静默） */
+    EMPTY_INPUT,
+
+    /** 同一时刻已有一次发送在提交中（静默；防止窗口恢复期间连续点击重复发送） */
+    DUPLICATE,
+
+    /** 正在与该 AI 通话 */
+    IN_CALL,
+
+    /** 从历史窗口返回最新窗口失败（窗口仍是历史窗口） */
+    WINDOW_RESTORE_FAILED,
+
+    /** ChatService.sendMessage 抛出异常 */
+    SEND_FAILED
 }

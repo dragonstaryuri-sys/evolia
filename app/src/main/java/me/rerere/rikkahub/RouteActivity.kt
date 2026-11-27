@@ -468,9 +468,10 @@ class RouteActivity : AppCompatActivity() {
                             id = Uuid.parse(route.id),
                             text = route.text,
                             files = route.files.map { it.toUri() },
-                            searchQuery = route.searchQuery,
-                            targetMessageId = route.targetMessageId,
-                            assistantId = route.assistantId
+                            assistantId = route.assistantId,
+                            // 历史搜索页经本 entry 的 savedStateHandle 回传命中消息，
+                            // 由同一个 ChatPage 内切换消息浏览窗口
+                            savedStateHandle = backStackEntry.savedStateHandle
                         )
                     }
 

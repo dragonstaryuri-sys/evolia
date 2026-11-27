@@ -1980,6 +1980,9 @@
   <string name="setting_mcp_page_custom_server">Custom Server</string>
   <string name="setting_mcp_page_custom_server_desc">Manually enter name and URL</string>
   <string name="chat_page_search_result_title">Search Result</string>
+  <!-- 历史浏览窗口：发送前返回最新消息窗口失败（不发送、输入保留）/ 消息发送失败 -->
+  <string name="chat_window_restore_failed">Unable to return to the latest messages. Please try again.</string>
+  <string name="chat_send_failed">Failed to send the message</string>
   <string name="chat_topic_started">New topic started</string>
   <string name="chat_activity_reasoning">Reasoning</string>
   <string name="chat_activity_thinking">Thinking</string>

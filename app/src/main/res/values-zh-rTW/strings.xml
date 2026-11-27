@@ -893,4 +893,7 @@ Agent 保存的未發佈節目會出現在這裡</string>
   <string name="chat_tool_label_extension">呼叫擴充功能</string>
   <string name="chat_tool_label_get_background_task">查詢背景任務</string>
   <string name="chat_tool_label_cancel_background_task">取消背景任務</string>
+  <!-- 歷史瀏覽視窗：傳送前返回最新訊息視窗失敗（不傳送、輸入保留）/ 訊息傳送失敗 -->
+  <string name="chat_window_restore_failed">無法返回最新訊息，請重試</string>
+  <string name="chat_send_failed">傳送失敗</string>
 </resources>

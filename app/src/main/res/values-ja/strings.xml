@@ -754,4 +754,7 @@
   <string name="chat_tool_label_extension">拡張機能の呼び出し</string>
   <string name="chat_tool_label_get_background_task">バックグラウンドタスクの照会</string>
   <string name="chat_tool_label_cancel_background_task">バックグラウンドタスクの中止</string>
+  <!-- 履歴閲覧ウィンドウ：送信前に最新メッセージへ戻れなかった（送信しない・入力は保持）/ メッセージ送信失敗 -->
+  <string name="chat_window_restore_failed">最新のメッセージに戻れませんでした。もう一度お試しください</string>
+  <string name="chat_send_failed">メッセージを送信できませんでした</string>
 </resources>
