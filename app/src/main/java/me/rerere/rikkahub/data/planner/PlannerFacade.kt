@@ -12,6 +12,7 @@ import kotlinx.coroutines.withContext
 import me.rerere.rikkahub.core.data.db.DbTransactionRunner
 import me.rerere.rikkahub.core.data.db.dao.ScheduleDAO
 import me.rerere.rikkahub.core.data.db.dao.ScheduleEventDAO
+import me.rerere.rikkahub.core.data.db.entity.ScheduleEntity
 import me.rerere.rikkahub.core.data.db.entity.ScheduleEventEntity
 import java.io.File
 import java.text.SimpleDateFormat
@@ -24,11 +25,11 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * SchedulePlanner 业务门面：日程查询、排程草案、确认后保存、日计划 Markdown 导出。
+ * SchedulePlanner 业务门面：日程查询、排程草案、确认后保存、日程删除、日计划 Markdown 导出。
  *
  * 职责边界：
  * - 待办 CRUD 仍由 ScheduleManager 背后的 ScheduleRepository/ScheduleDAO 负责，
- *   本类只做只读查询，不重复实现待办管理；
+ *   本类只操作 schedule_events（待办在时间轴上的安排），不读写待办表、不重复实现待办管理；
  * - 「生成草案」不写库，「保存」在事务内完成并做保存前二次校验（冲突/待办存在性）；
  * - 草案由应用层持有（draftId 一次性消费），用户确认流程不依赖提示词；
  * - Markdown / PDF 为只读渲染，绝不修改真实待办与日程。
@@ -127,6 +128,7 @@ class PlannerFacade(
         val warnings = mutableListOf<String>()
         val accepted = mutableListOf<PlannerDraftItem>()
         val acceptedTimes = mutableListOf<PlannerDraftValidator.ParsedTime>()
+        val acceptedEventIds = mutableSetOf<Long>()
 
         // 某日期的现有日程（含待办标题，用于重叠提示）
         suspend fun existingEventsOf(date: LocalDate): List<PlannerEventInfo> =
@@ -169,7 +171,7 @@ class PlannerFacade(
                     return@forEachIndexed
                 }
                 if (item.taskId != null && item.taskId != event.taskId) {
-                    issues.add("第${index + 1}条：修改日程不支持更换关联待办（该日程属于「${owner.title}」），请删除该日程后重新排程")
+                    issues.add("第${index + 1}条：修改日程不支持更换关联待办（该日程属于「${owner.title}」），请用 action=delete 删除该日程后，再按新增条目重新排程")
                     return@forEachIndexed
                 }
                 todo = owner
@@ -183,6 +185,12 @@ class PlannerFacade(
                 }
                 todo = owner
                 eventId = null
+            }
+
+            // 同一日程在草案中只能出现一次，否则保存时后者会静默覆盖前者
+            if (eventId != null && !acceptedEventIds.add(eventId)) {
+                issues.add("第${index + 1}条：日程 $eventId 在草案中出现了多次，同一日程只能修改一次")
+                return@forEachIndexed
             }
 
             // 时间重叠：允许保存，但提示该时段已有的日程（修改条目排除自身）
@@ -338,6 +346,46 @@ class PlannerFacade(
         )
     }
 
+    // ---------------- 删除日程 ----------------
+
+    /**
+     * 删除日程（只删 schedule_events 记录，关联待办保留），单事务内完成。
+     * 与日程页时间轴上的「删除日程」同一语义：不改动待办的完成状态、截止时间与提醒任务。
+     *
+     * 返回被删除日程的快照（删除前读取，供 AI 准确转述）与未命中的 ID；
+     * [PlannerDeleteResult.remainingByTask] 给出每个受影响待办剩余的日程数，归零即回到「未排程」。
+     */
+    suspend fun deleteEvents(eventIds: List<Long>): PlannerDeleteResult {
+        val ids = eventIds.distinct()
+        if (ids.isEmpty()) {
+            return PlannerDeleteResult(deleted = emptyList(), notFound = emptyList(), remainingByTask = emptyMap())
+        }
+        val todosById = scheduleDAO.getAllSchedules().first().associateBy { it.id }
+        val deleted = mutableListOf<PlannerEventInfo>()
+        val notFound = mutableListOf<Long>()
+        transactionRunner.runInTransaction {
+            ids.forEach { id ->
+                val event = scheduleEventDAO.getEventById(id)
+                if (event == null) {
+                    notFound += id
+                    return@forEach
+                }
+                deleted += event.toInfo(todosById[event.taskId])
+                scheduleEventDAO.deleteEvent(id)
+            }
+        }
+        val remainingByTask = deleted.map { it.taskId }.distinct()
+            .associateWith { scheduleEventDAO.countEventsForTask(it) }
+        return PlannerDeleteResult(
+            deleted = deleted.sortedWith(compareBy({ it.date }, { it.startMinute })),
+            notFound = notFound,
+            remainingByTask = remainingByTask,
+        )
+    }
+
+    /** 某待办的日程条数（schedule_manager 删除待办前用于告知 AI 将连带移除多少条日程） */
+    suspend fun countEventsForTask(taskId: Long): Int = scheduleEventDAO.countEventsForTask(taskId)
+
     // ---------------- 日计划 Markdown 导出 ----------------
 
     /**
@@ -429,6 +477,18 @@ class PlannerFacade(
         private const val MAX_PENDING_DRAFTS = 20
     }
 }
+
+/** 日程记录 → 带待办信息的快照（关联待办缺失时标题退回 ID，防御性兜底） */
+private fun ScheduleEventEntity.toInfo(todo: ScheduleEntity?): PlannerEventInfo = PlannerEventInfo(
+    eventId = id,
+    taskId = taskId,
+    taskTitle = todo?.title ?: "待办 $taskId",
+    date = LocalDate.ofEpochDay(date).format(DateTimeFormatter.ISO_LOCAL_DATE),
+    startMinute = startTime,
+    endMinute = endTime,
+    completed = todo?.isCompleted ?: false,
+    category = category,
+)
 
 /** 日程查询结果 */
 data class PlannerQueryResult(

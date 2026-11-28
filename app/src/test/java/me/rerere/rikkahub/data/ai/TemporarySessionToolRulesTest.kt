@@ -91,7 +91,9 @@ class TemporarySessionToolRulesTest {
         val expected = setOf(
             "call_control",
             "agent_task_manager",
+            // ScheduleManagement：待办与日程规划两个工具同受一个开关注册
             "schedule_manager",
+            "schedule_planner",
             "update_profile",
             "milestone_manager",
             "peek_user",

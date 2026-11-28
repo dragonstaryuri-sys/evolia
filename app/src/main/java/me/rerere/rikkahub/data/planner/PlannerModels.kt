@@ -76,6 +76,19 @@ data class PlannerSaveResult(
     )
 }
 
+/** 日程删除结果（只删日程记录，待办保留） */
+data class PlannerDeleteResult(
+    /** 被删除日程的快照（删除前读取，供 AI 准确转述） */
+    val deleted: List<PlannerEventInfo>,
+    /** 未命中的日程 ID（不存在或已被删除），未做任何处理 */
+    val notFound: List<Long>,
+    /** 受影响待办剩余的日程数，0 表示该待办回到「未排程」 */
+    val remainingByTask: Map<Long, Int>,
+) {
+    /** 至少删除了一条即为成功；notFound 中的条目被跳过 */
+    val success: Boolean get() = deleted.isNotEmpty()
+}
+
 /** 纸张尺寸：A4 打印与 58mm / 80mm 热敏小票纸。
  * 热敏纸为连续纸（continuous=true）：PDF 按内容实际高度生成单页，不做固定高度分页。
  */

@@ -224,6 +224,10 @@ fun SchedulePlannerScreen(
         EventEditSheet(
             form = form,
             viewModel = viewModel,
+            // 「在此时段添加」：不关闭抽屉，直接把表单切成预填同样日期+时段的新增模式（formId 变化驱动内部状态整体重置）
+            onAddAtSlot = { date, start, end ->
+                formRequest = EventFormRequest.newAtRange(date, start, end)
+            },
             onDismiss = { formRequest = null }
         )
     }
@@ -270,6 +274,17 @@ data class EventFormRequest(
                 initialEndMinute = end
             )
         }
+
+        /** 按完整时段预填的新增表单：用于「在已排程时段下再添加一条事项」 */
+        fun newAtRange(date: LocalDate, startMinute: Int, endMinute: Int): EventFormRequest = EventFormRequest(
+            formId = nextFormId(),
+            editEventId = null,
+            presetTaskId = null,
+            initialTitle = null,
+            initialDate = date,
+            initialStartMinute = startMinute,
+            initialEndMinute = endMinute.coerceIn(startMinute + 1, DAY_LAST_MINUTE)
+        )
 
         fun forTask(task: ScheduleEntity, date: LocalDate, startMinute: Int): EventFormRequest {
             val end = (startMinute + 60).coerceAtMost(DAY_LAST_MINUTE)
@@ -667,6 +682,7 @@ private fun ScheduleTimePickerDialog(
 private fun EventEditSheet(
     form: EventFormRequest,
     viewModel: SchedulePlannerViewModel,
+    onAddAtSlot: (date: LocalDate, startMinute: Int, endMinute: Int) -> Unit,
     onDismiss: () -> Unit
 ) {
     val isEdit = form.editEventId != null
@@ -919,15 +935,21 @@ private fun EventEditSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // 编辑模式提供删除日程（仅删除当前日程，不影响待办）
                 if (isEdit) {
-                    TextButton(
-                        onClick = { showDeleteConfirm = true },
-                        colors = ButtonDefaults.textButtonColors(
-                            contentColor = MaterialTheme.colorScheme.error
-                        )
-                    ) {
-                        Text(stringResource(R.string.schedule_event_delete_title))
+                    Row {
+                        // 在此时段添加：切到预填同样日期+时段的新增表单（重叠时段允许多条事项）
+                        TextButton(onClick = { onAddAtSlot(date, startMinute, endMinute) }) {
+                            Text(stringResource(R.string.schedule_event_add_below))
+                        }
+                        // 编辑模式提供删除日程（仅删除当前日程，不影响待办）
+                        TextButton(
+                            onClick = { showDeleteConfirm = true },
+                            colors = ButtonDefaults.textButtonColors(
+                                contentColor = MaterialTheme.colorScheme.error
+                            )
+                        ) {
+                            Text(stringResource(R.string.schedule_event_delete_title))
+                        }
                     }
                 } else {
                     Spacer(Modifier.width(8.dp))

@@ -33,6 +33,14 @@ class ScheduleRepository(
      */
     fun getAllCompleted(): Flow<List<ScheduleEntity>> = scheduleDAO.getAllCompleted()
 
+    /** 已完成待办限量查询（按最后更新时间≈完成时间倒序），供 agent 的 list(status=completed) 使用 */
+    suspend fun getCompleted(category: String, limit: Int): List<ScheduleEntity> =
+        scheduleDAO.getCompletedByCategory(category, limit)
+
+    /** 某分类已完成待办总数，用于提示 agent 是否还有更早的记录未返回 */
+    suspend fun countCompleted(category: String): Int =
+        scheduleDAO.countCompletedByCategory(category)
+
     suspend fun getScheduleById(id: Long): ScheduleEntity? = scheduleDAO.getScheduleById(id)
 
     fun getTodayUnfinishedCount(): Flow<Int> {

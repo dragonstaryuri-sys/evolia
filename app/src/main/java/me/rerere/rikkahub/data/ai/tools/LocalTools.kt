@@ -47,7 +47,6 @@ import kotlinx.coroutines.Dispatchers
 import me.rerere.rikkahub.core.data.db.entity.AssistantExtendedStateEntity
 import me.rerere.rikkahub.core.data.db.entity.AgentTaskEntity
 import java.text.SimpleDateFormat
-import java.util.Calendar
 import java.util.Locale
 import me.rerere.rikkahub.core.data.repository.AgentMonitorTaskRepository
 import me.rerere.rikkahub.core.data.repository.AppLockRepository
@@ -1175,10 +1174,70 @@ class LocalTools(
     fun getScheduleTools(
         assistantId: Uuid
     ): List<Tool> {
+        // 截止时间的示例日期随当前日期生成，避免模型照抄过期示例
+        val exampleDay = java.time.LocalDate.now().plusDays(3)
+        // 已完成列表的返回上限：防止几百条已办撑爆上下文
+        val completedListLimit = 50
+
+        /** 统一的失败返回：success=false + error，与成功结构对齐（部分模型只认 success 字段） */
+        fun scheduleError(error: String): JsonObject = buildJsonObject {
+            put("success", false)
+            put("error", error)
+        }
+
+        /** 读重要度/紧急度/难度：缺省取 [defaultValue]，越界值归一到 0~2 并记入 [warnings] */
+        fun parseLevel(name: String, value: Int?, defaultValue: Int, warnings: MutableList<String>): Int {
+            val level = ScheduleToolArgs.coerceLevel(value, defaultValue)
+            if (value != null && level != value) warnings.add("$name 取值 $value 超出 0~2，已按 $level 保存")
+            return level
+        }
+
+        /** 解析 end_time：空白（"" / null）表示「没有截止时间」，格式无效返回 error 文案 */
+        fun parseEndTimeOrNull(raw: String?): Pair<Long?, String?> {
+            val text = raw?.trim().orEmpty()
+            if (text.isEmpty()) return null to null
+            val time = ScheduleToolArgs.parseDeadline(text)
+                ?: return null to "end_time 格式无效：请用 yyyy-MM-dd（仅日期）或 yyyy-MM-ddTHH:mm:ss（例如 $exampleDay、${exampleDay}T18:00:00）"
+            return time to null
+        }
+
+        /** 截止时间早于当前时间时给出提示：提醒任务会立即触发，避免模型误用过去的日期而不自知 */
+        fun pastDeadlineWarning(endTime: Long?): String? {
+            if (endTime == null || endTime >= System.currentTimeMillis()) return null
+            val text = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(java.util.Date(endTime))
+            return "截止时间 $text 早于当前时间，提醒任务会立即触发；如非本意请用 edit 修正 end_time"
+        }
+
+        /** 切换单条待办完成状态并联动提醒任务（标记完成时删除提醒，取消完成时不重建），返回切换后的实体 */
+        suspend fun toggleOne(schedule: ScheduleEntity): ScheduleEntity {
+            val nowCompleted = !schedule.isCompleted
+            val finalAgentTaskId = if (nowCompleted) {
+                val existingTaskId = schedule.agentTaskId
+                if (existingTaskId != null) {
+                    val existingTask = agentTaskRepository.getTaskById(existingTaskId)
+                    if (existingTask != null) {
+                        agentTaskRepository.deleteTask(existingTask)
+                    }
+                    agentTaskScheduler.cancelTask(existingTaskId)
+                }
+                null
+            } else {
+                schedule.agentTaskId
+            }
+            val updated = schedule.copy(
+                isCompleted = nowCompleted,
+                agentTaskId = finalAgentTaskId,
+                updatedAt = System.currentTimeMillis()
+            )
+            scheduleRepository.updateSchedule(updated)
+            return updated
+        }
+
         return listOf(
             Tool(
                 name = "schedule_manager",
-                description = "管理你或用户的日程和待办。重要原则：凡是你向用户承诺的事、两人共同的约定、你答应要提醒的事或你自己的计划，必须归类为 'assistant'；仅用户纯粹的个人私事（如用户自己去取快递）才记为 'user'。支持操作：add, list, edit, toggle, delete。add 成功后会返回新增日程的 id（如同时设置了截止时间还会返回自动创建的提醒任务 reminder_task_id），后续 edit/toggle/delete 直接使用该 id。",
+                description = "管理你或用户的待办。重要原则：凡是你向用户承诺的事、两人共同的约定、你答应要提醒的事或你自己的计划，必须归类为 'assistant'；仅用户纯粹的个人私事（如用户自己去取快递）才记为 'user'。支持操作：add, list, edit, toggle, delete；toggle 可用 ids 数组一次切换多条。list 默认返回未完成待办，status=completed 查询已完成待办（按完成时间倒序，最多 50 条）。add 成功后会返回新增待办的 id（如同时设置了截止时间还会返回自动创建的提醒任务 reminder_task_id），后续 edit/toggle/delete 直接使用该 id。" +
+                    "注意分工：本工具增删改的是「待办」本身，delete 会连同它的全部日程安排与提醒一起删除；只删除某天某个时间段的安排而保留待办时，用 schedule_planner 的 delete。",
                 parameters = {
                     InputSchema.Obj(
                         properties = buildJsonObject {
@@ -1186,7 +1245,7 @@ class LocalTools(
                                 put("type", "string")
                                 put(
                                     "description",
-                                    "要执行的操作：add（新任务）, list（获取未完成列表）, edit（修改现有）, toggle（切换完成状态）, delete（移除）"
+                                    "要执行的操作：add（新增待办）, list（获取待办列表）, edit（修改现有待办）, toggle（切换完成状态，可用 ids 批量）, delete（删除待办及其全部日程与提醒）"
                                 )
                                 put(
                                     "enum", JsonArray(
@@ -1202,11 +1261,16 @@ class LocalTools(
                             })
                             put("id", buildJsonObject {
                                 put("type", "integer")
-                                put("description", "日程 ID，编辑、切换状态和删除时必填；add 操作成功后会返回该 ID")
+                                put("description", "待办 ID，编辑、切换状态和删除时必填；add 操作成功后会返回该 ID")
+                            })
+                            put("ids", buildJsonObject {
+                                put("type", "array")
+                                put("items", buildJsonObject { put("type", "integer") })
+                                put("description", "toggle 批量切换：待办 ID 数组（如 [1,2,3]，也接受单个数字）；未传时回退到 id 参数")
                             })
                             put("title", buildJsonObject {
                                 put("type", "string")
-                                put("description", "日程标题，添加时必填")
+                                put("description", "待办标题，添加时必填")
                             })
                             put("priority", buildJsonObject {
                                 put("type", "integer")
@@ -1224,7 +1288,8 @@ class LocalTools(
                                 put("type", "string")
                                 put(
                                     "description",
-                                    "截止日期/结束时间。只知道日期时可只填日期（例如：2023-10-27），需要精确到点时使用 ISO 8601 格式（例如：2023-10-27T10:00:00）。该字段可选，仅在任务有明确截止时间时填写，填写该字段后，系统会自动为你创建用于提醒截止时间的agent_tasks"
+                                    "截止时间。只知道日期时可只填日期（如 $exampleDay，按当天 12:00 提醒），需要精确到点时用 yyyy-MM-ddTHH:mm:ss（如 ${exampleDay}T18:00:00），也可带时区偏移。" +
+                                        "该字段可选，仅在待办有明确截止时间时填写，填写后系统会自动创建到期提醒任务。edit 时传空字符串 \"\" 表示清除截止时间（同时取消提醒）"
                                 )
                             })
                             put("category", buildJsonObject {
@@ -1242,6 +1307,21 @@ class LocalTools(
                                     )
                                 )
                             })
+                            put("status", buildJsonObject {
+                                put("type", "string")
+                                put(
+                                    "description",
+                                    "list：pending（默认）=未完成待办；completed=已完成待办（按完成时间倒序，最多返回 $completedListLimit 条）"
+                                )
+                                put(
+                                    "enum", JsonArray(
+                                        listOf(
+                                            JsonPrimitive("pending"),
+                                            JsonPrimitive("completed")
+                                        )
+                                    )
+                                )
+                            })
                         },
                         required = listOf("action")
                     )
@@ -1252,20 +1332,22 @@ class LocalTools(
                     try {
                         when (action) {
                             "add" -> {
-                                val title = json["title"]?.jsonPrimitive?.contentOrNull ?: ""
-                                val priority = json["priority"]?.jsonPrimitive?.intOrNull ?: 1
-                                val urgency = json["urgency"]?.jsonPrimitive?.intOrNull ?: 1
-                                val difficulty = json["difficulty"]?.jsonPrimitive?.intOrNull ?: 0
-                                val category = json["category"]?.jsonPrimitive?.contentOrNull ?: "user"
+                                val title = json["title"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                                if (title.isEmpty()) return@Tool scheduleError("title 不能为空（待办需要一个标题）")
+                                // 分类白名单：其他取值会造出日程页两个 Tab 都看不到、list 也查不到的待办
+                                val rawCategory = json["category"]?.jsonPrimitive?.contentOrNull
+                                val category = ScheduleToolArgs.normalizeCategory(rawCategory) ?: "user"
+                                if (category !in ScheduleToolArgs.CATEGORIES) {
+                                    return@Tool scheduleError("category 只能是 user 或 assistant（收到：$rawCategory）")
+                                }
+                                val warnings = mutableListOf<String>()
+                                val priority = parseLevel("priority", json["priority"]?.jsonPrimitive?.intOrNull, 1, warnings)
+                                val urgency = parseLevel("urgency", json["urgency"]?.jsonPrimitive?.intOrNull, 1, warnings)
+                                val difficulty = parseLevel("difficulty", json["difficulty"]?.jsonPrimitive?.intOrNull, 0, warnings)
 
-                                val endTimeStr = json["end_time"]?.jsonPrimitive?.contentOrNull
-                                val endTime = if (endTimeStr != null) {
-                                    parseScheduleEndTime(endTimeStr)
-                                        ?: return@Tool buildJsonObject {
-                                            put("success", false)
-                                            put("error", "end_time 格式无效。")
-                                        }
-                                } else null
+                                val (endTime, endTimeError) = parseEndTimeOrNull(json["end_time"]?.jsonPrimitive?.contentOrNull)
+                                if (endTimeError != null) return@Tool scheduleError(endTimeError)
+                                pastDeadlineWarning(endTime)?.let { warnings.add(it) }
 
                                 val scheduleId = scheduleRepository.addSchedule(
                                     ScheduleEntity(
@@ -1335,28 +1417,63 @@ class LocalTools(
                                     put("id", scheduleId)
                                     reminderTaskId?.let { put("reminder_task_id", it) }
                                     put("message", "待办已创建")
+                                    if (warnings.isNotEmpty()) {
+                                        put("warnings", JsonArray(warnings.map { JsonPrimitive(it) }))
+                                    }
                                 }
                             }
 
                             "list" -> {
-                                // 1. 获取并校验 category 参数
-                                val category = json["category"]?.jsonPrimitive?.contentOrNull
-                                if (category == null) {
+                                // 1. 获取并校验 category 参数（大小写不敏感）
+                                val category = ScheduleToolArgs.normalizeCategory(json["category"]?.jsonPrimitive?.contentOrNull)
+                                when {
+                                    category == null -> return@Tool scheduleError("list 操作必须提供 category 参数 (user 或 assistant)")
+                                    category !in ScheduleToolArgs.CATEGORIES -> return@Tool scheduleError("category 只能是 user 或 assistant")
+                                }
+
+                                // 2. status：pending（默认）= 未完成；completed = 已完成（按完成时间倒序，限量返回防上下文膨胀）
+                                val status = when (val rawStatus = json["status"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase()) {
+                                    null, "", "pending" -> "pending"
+                                    "completed", "done", "finished" -> "completed"
+                                    else -> return@Tool scheduleError("status 只能是 pending 或 completed（收到：$rawStatus）")
+                                }
+                                val df = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
+
+                                if (status == "completed") {
+                                    // 已完成列表：completed_time 取最后更新时间（完成时 toggle 会刷新，通常即完成时间），
+                                    // 只回最小字段集，总量超限时提示 agent 不再展开
+                                    val total = scheduleRepository.countCompleted(category)
+                                    val completed = scheduleRepository.getCompleted(category, completedListLimit)
                                     return@Tool buildJsonObject {
-                                        put("success", false)
-                                        put("error", "list 操作必须提供 category 参数 (user 或 assistant)")
+                                        put("status", "completed")
+                                        put("total_completed", total)
+                                        put("schedules", JsonArray(completed.map { s ->
+                                            buildJsonObject {
+                                                put("id", s.id)
+                                                put("title", s.title)
+                                                put("completed_time", df.format(java.util.Date(s.updatedAt)))
+                                                s.endTime?.let { put("end_time", df.format(java.util.Date(it))) }
+                                            }
+                                        }))
+                                        put(
+                                            "note",
+                                            if (total > completed.size) {
+                                                "已完成待办共 $total 条，已按完成时间倒序返回最近 ${completed.size} 条；更早的记录请建议用户在日程页查看"
+                                            } else {
+                                                "已完成待办共 $total 条，已全部返回"
+                                            }
+                                        )
                                     }
                                 }
 
-                                // 2. 从仓库获取数据，并过滤：匹配分类 且 未完成
+                                // 3. 从仓库获取数据，并过滤：匹配分类 且 未完成
                                 val schedules = scheduleRepository.getPendingAndTodayCompleted().first()
                                     .filter { it.category == category && !it.isCompleted }
 
-                                // 3. 已排程状态实时推导自 schedule_events（存在关联日程即已排程），
+                                // 4. 已排程状态实时推导自 schedule_events（存在关联日程即已排程），
                                 //    不在待办表冗余存储，保证与实际日程数据一致
                                 val scheduledIds = plannerFacade.scheduledTaskIds()
 
-                                val df = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
                                 buildJsonObject {
                                     put("schedules", JsonArray(schedules.map { s ->
                                         buildJsonObject {
@@ -1379,24 +1496,33 @@ class LocalTools(
                             }
 
                             "edit" -> {
-                                val id = json["id"]?.jsonPrimitive?.longOrNull ?: -1L
+                                val id = ScheduleToolArgs.parseLong(json["id"])
+                                    ?: return@Tool scheduleError("缺少有效的 id（edit 需要待办 ID，来自 add 的返回值或 list）")
                                 val schedule = scheduleRepository.getScheduleById(id)
                                 if (schedule != null) {
-                                    val newTitle = json["title"]?.jsonPrimitive?.contentOrNull ?: schedule.title
-                                    val newPriority = json["priority"]?.jsonPrimitive?.intOrNull ?: schedule.priority
-                                    val newUrgency = json["urgency"]?.jsonPrimitive?.intOrNull ?: schedule.urgency
-                                    val newDifficulty =
-                                        json["difficulty"]?.jsonPrimitive?.intOrNull ?: schedule.difficulty
-                                    val newCategory = json["category"]?.jsonPrimitive?.contentOrNull ?: schedule.category
+                                    // 标题传空白视为不修改，避免把待办改成空标题
+                                    val newTitle = json["title"]?.jsonPrimitive?.contentOrNull?.trim()
+                                        ?.takeIf { it.isNotEmpty() } ?: schedule.title
+                                    val rawCategory = json["category"]?.jsonPrimitive?.contentOrNull
+                                    val newCategory = ScheduleToolArgs.normalizeCategory(rawCategory) ?: schedule.category
+                                    if (!rawCategory.isNullOrBlank() && newCategory !in ScheduleToolArgs.CATEGORIES) {
+                                        return@Tool scheduleError("category 只能是 user 或 assistant（收到：$rawCategory）")
+                                    }
+                                    val warnings = mutableListOf<String>()
+                                    val newPriority = parseLevel("priority", json["priority"]?.jsonPrimitive?.intOrNull, schedule.priority, warnings)
+                                    val newUrgency = parseLevel("urgency", json["urgency"]?.jsonPrimitive?.intOrNull, schedule.urgency, warnings)
+                                    val newDifficulty = parseLevel("difficulty", json["difficulty"]?.jsonPrimitive?.intOrNull, schedule.difficulty, warnings)
 
-                                    val newEndTimeStr = json["end_time"]?.jsonPrimitive?.contentOrNull
-                                    val newEndTime = if (newEndTimeStr != null) {
-                                        parseScheduleEndTime(newEndTimeStr)
-                                            ?: return@Tool buildJsonObject {
-                                                put("success", false)
-                                                put("error", "end_time 格式无效。")
-                                            }
-                                    } else schedule.endTime
+                                    // 未传 end_time 保持原值；显式传空白（"" / null）表示清除截止时间
+                                    //（下方「无截止时间」分支会连带删除提醒任务）
+                                    val hasEndTime = json.containsKey("end_time")
+                                    val (newEndTime, endTimeError) = if (hasEndTime) {
+                                        parseEndTimeOrNull(json["end_time"]?.jsonPrimitive?.contentOrNull)
+                                    } else {
+                                        schedule.endTime to null
+                                    }
+                                    if (endTimeError != null) return@Tool scheduleError(endTimeError)
+                                    if (hasEndTime) pastDeadlineWarning(newEndTime)?.let { warnings.add(it) }
 
                                     // 同步处理关联的 agent_task
                                     val finalAgentTaskId = when {
@@ -1468,8 +1594,10 @@ class LocalTools(
                                         )
                                     )
 
-                                    // 自动同步到系统日历 (仅限 user 分类且有结束时间)
-                                    if (newCategory == "user" && newEndTime != null) {
+                                    // 自动同步到系统日历 (仅限 user 分类且有结束时间)。
+                                    // 只在标题或截止时间确实变化时弹出：仅改优先级等字段时系统日历里没有需要更新的内容
+                                    val calendarEntryChanged = newTitle != schedule.title || newEndTime != schedule.endTime
+                                    if (newCategory == "user" && newEndTime != null && calendarEntryChanged) {
                                         openSystemCalendar(
                                             title = newTitle,
                                             startTime = System.currentTimeMillis(),
@@ -1478,50 +1606,84 @@ class LocalTools(
                                         )
                                     }
 
-                                    buildJsonObject { put("success", true) }
+                                    buildJsonObject {
+                                        put("success", true)
+                                        put("action", "edit")
+                                        put("id", id)
+                                        put("title", newTitle)
+                                        if (warnings.isNotEmpty()) {
+                                            put("warnings", JsonArray(warnings.map { JsonPrimitive(it) }))
+                                        }
+                                    }
                                 } else {
-                                    buildJsonObject { put("error", "未找到日程") }
+                                    scheduleError("未找到待办（id=$id 可能已被删除，可用 list 重新获取）")
                                 }
                             }
 
                             "toggle" -> {
-                                val id = json["id"]?.jsonPrimitive?.longOrNull ?: -1L
-                                val schedules = scheduleRepository.getAllSchedules().first()
-                                val schedule = schedules.find { s -> s.id == id }
-                                if (schedule != null) {
-                                    val nowCompleted = !schedule.isCompleted
-                                    // 标记完成时删除关联 task 并清空 agentTaskId；取消完成时不重建
-                                    val finalAgentTaskId = if (nowCompleted) {
-                                        val existingTaskId = schedule.agentTaskId
-                                        if (existingTaskId != null) {
-                                            val existingTask = agentTaskRepository.getTaskById(existingTaskId)
-                                            if (existingTask != null) {
-                                                agentTaskRepository.deleteTask(existingTask)
-                                            }
-                                            agentTaskScheduler.cancelTask(existingTaskId)
+                                // 批量切换：ids 数组优先（也接受单个数字/逗号分隔），未传时回退到 id 参数
+                                val ids = ScheduleToolArgs.parseIdList(json["ids"]).ifEmpty {
+                                    listOfNotNull(ScheduleToolArgs.parseLong(json["id"]))
+                                }
+                                if (ids.isEmpty()) {
+                                    return@Tool scheduleError("缺少有效的 id（toggle 需要待办 ID，可用 ids 数组一次切换多条）")
+                                }
+                                val toggled = mutableListOf<JsonObject>()
+                                val failed = mutableListOf<JsonObject>()
+                                ids.forEach { id ->
+                                    val schedule = scheduleRepository.getScheduleById(id)
+                                    if (schedule == null) {
+                                        failed += buildJsonObject {
+                                            put("id", id)
+                                            put("error", "未找到待办（可能已被删除，可用 list 重新获取）")
                                         }
-                                        null
                                     } else {
-                                        schedule.agentTaskId
+                                        val updated = toggleOne(schedule)
+                                        toggled += buildJsonObject {
+                                            put("id", id)
+                                            put("title", updated.title)
+                                            put("is_completed", updated.isCompleted)
+                                        }
                                     }
-                                    scheduleRepository.updateSchedule(
-                                        schedule.copy(
-                                            isCompleted = nowCompleted,
-                                            agentTaskId = finalAgentTaskId,
-                                            updatedAt = System.currentTimeMillis()
-                                        )
+                                }
+                                buildJsonObject {
+                                    put("success", toggled.isNotEmpty())
+                                    put("action", "toggle")
+                                    put("toggled", JsonArray(toggled))
+                                    if (failed.isNotEmpty()) put("failed", JsonArray(failed))
+                                    // 单条切换时保留顶层字段，兼容旧返回结构（list 只含未完成待办，
+                                    // 模型未必知道切换前是哪种状态，is_completed 为切换后的值）
+                                    toggled.singleOrNull()?.let { item ->
+                                        put("id", item["id"] ?: JsonPrimitive(0))
+                                        put("title", item["title"] ?: JsonPrimitive(""))
+                                        put("is_completed", item["is_completed"] ?: JsonPrimitive(false))
+                                    }
+                                    put(
+                                        "note",
+                                        when {
+                                            toggled.isEmpty() ->
+                                                "没有待办被切换，请根据 failed 里的说明处理"
+                                            failed.isEmpty() && toggled.size > 1 ->
+                                                "已切换 ${toggled.size} 条待办状态，请把 toggled 逐条转述给用户"
+                                            failed.isEmpty() ->
+                                                "is_completed 为切换后的状态（true=已完成，false=未完成）"
+                                            else ->
+                                                "部分成功：${toggled.size} 条已切换、${failed.size} 条失败（见 failed），请分别转述"
+                                        }
                                     )
-                                    buildJsonObject { put("success", true) }
-                                } else {
-                                    buildJsonObject { put("error", "未找到日程") }
                                 }
                             }
 
                             "delete" -> {
-                                val id = json["id"]?.jsonPrimitive?.longOrNull ?: -1L
-                                // 删除关联的 agent_task
+                                val id = ScheduleToolArgs.parseLong(json["id"])
+                                    ?: return@Tool scheduleError("缺少有效的 id（delete 需要待办 ID）")
+                                // 不存在的 id 不能回报成功：模型可能拿错了 id，静默成功会让它向用户谎报「已删除」
                                 val schedule = scheduleRepository.getScheduleById(id)
-                                val existingTaskId = schedule?.agentTaskId
+                                    ?: return@Tool scheduleError("未找到待办（id=$id 可能已被删除）")
+                                // 待办删除时关联日程被外键 CASCADE 一并删除，先取条数用于回报
+                                val removedEvents = plannerFacade.countEventsForTask(id)
+                                // 删除关联的 agent_task
+                                val existingTaskId = schedule.agentTaskId
                                 if (existingTaskId != null) {
                                     val existingTask = agentTaskRepository.getTaskById(existingTaskId)
                                     if (existingTask != null) {
@@ -1530,55 +1692,28 @@ class LocalTools(
                                     agentTaskScheduler.cancelTask(existingTaskId)
                                 }
                                 scheduleRepository.deleteSchedule(id)
-                                buildJsonObject { put("success", true) }
+                                buildJsonObject {
+                                    put("success", true)
+                                    put("action", "delete")
+                                    put("id", id)
+                                    put("title", schedule.title)
+                                    put("removed_events", removedEvents)
+                                    put(
+                                        "message",
+                                        if (removedEvents > 0) "待办已删除，它的 $removedEvents 条日程安排已一并移除" else "待办已删除"
+                                    )
+                                }
                             }
 
-                            else -> buildJsonObject { put("error", "未知操作：$action") }
+                            else -> scheduleError("未知操作：$action（支持 add / list / edit / toggle / delete）")
                         }
                     } catch (e: Exception) {
-                        buildJsonObject { put("error", e.message ?: "日程操作失败") }
+                        scheduleError(e.message ?: "待办操作失败")
                     }
                 }
             ),
             getSchedulePlannerTool(plannerFacade)
         )
-    }
-
-    /**
-     * AI 日程排版工具：根据 AI 生成的结构化排版配置渲染计划表预览 / 导出 PDF。
-     * 配置由系统校验降级后使用内置素材渲染，不执行任何 AI 生成的绘图代码，
-     * 也不会修改真实日程与待办数据。
-     */
-
-    /**
-     * 解析日程的 end_time，用于日程截止时间及自动创建的到期提醒 agent_task。
-     * - 仅提供日期（"yyyy-MM-dd"）时，归一为当天中午 12:00:00，避免提醒时间落在深夜；
-     * - 提供完整时间（"yyyy-MM-dd'T'HH:mm:ss"）时按原值使用。
-     * 返回 null 表示格式无效。
-     */
-    private fun parseScheduleEndTime(raw: String): Long? {
-        val text = raw.trim()
-        val dateOnlyFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-        val dateTimeFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
-
-        // 仅日期：按纯日期解析后归一为当天中午
-        if (text.length == 10) {
-            val day = runCatching { dateOnlyFormat.parse(text) }.getOrNull() ?: return null
-            return toNoonOf(day)
-        }
-
-        return runCatching { dateTimeFormat.parse(text)?.time }.getOrNull()
-    }
-
-    /** 将给定时间点归一为所在天的中午 12:00:00。 */
-    private fun toNoonOf(date: java.util.Date): Long {
-        return Calendar.getInstance().apply {
-            time = date
-            set(Calendar.HOUR_OF_DAY, 12)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
     }
 
     private fun openSystemCalendar(title: String, startTime: Long, endTime: Long?, description: String?) {

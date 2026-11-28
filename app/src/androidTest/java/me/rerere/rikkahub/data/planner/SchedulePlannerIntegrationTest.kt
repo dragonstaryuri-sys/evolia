@@ -28,7 +28,8 @@ import java.time.LocalDate
  * 2. 排程草案校验（待办不存在 / 时间非法 / 冲突）与「草案不写库」
  * 3. 保存：二次校验、事务写入、draftId 一次性消费（防重复提交）
  * 4. 同一待办多次排程
- * 5. Markdown → PDF 三种纸张（A4 / 58mm / 80mm）渲染冒烟 + 分页
+ * 5. 删除日程（只删日程记录、待办保留；未命中 ID；删掉最后一条后回到未排程）
+ * 6. Markdown → PDF 三种纸张（A4 / 58mm / 80mm）渲染冒烟 + 分页
  */
 @RunWith(AndroidJUnit4::class)
 class SchedulePlannerIntegrationTest {
@@ -70,7 +71,7 @@ class SchedulePlannerIntegrationTest {
         db.close()
     }
 
-    private fun todo(title: String, difficulty: Int) = ScheduleEntity(
+    private fun todo(title: String, difficulty: Int = 1) = ScheduleEntity(
         title = title,
         content = "",
         priority = 1,
@@ -268,6 +269,93 @@ class SchedulePlannerIntegrationTest {
         assertEquals(0, scheduleEventDAO.getEventsForDate(today.toEpochDay()).size)
     }
 
+    // ---------------- 删除日程 ----------------
+
+    @Test
+    fun deleteEventsRemovesOnlyEventsAndKeepsTodos() = runBlocking {
+        val first = scheduleEventDAO.insertEvent(event(taskId = 1, date = today, start = 540, end = 600))
+        val second = scheduleEventDAO.insertEvent(event(taskId = 1, date = today.plusDays(1), start = 600, end = 660))
+        val other = scheduleEventDAO.insertEvent(event(taskId = 2, date = today, start = 540, end = 600))
+        assertEquals(2, facade.countEventsForTask(1))
+        assertTrue(facade.scheduledTaskIds().containsAll(listOf(1L, 2L)))
+
+        // 部分命中：存在的删除，不存在的进 notFound（重复 id 只报一次）
+        val result = facade.deleteEvents(listOf(first, 999L, 999L))
+        assertTrue(result.success)
+        assertEquals(1, result.deleted.size)
+        // 返回删除前的快照，供 AI 准确转述
+        val snapshot = result.deleted[0]
+        assertEquals(first, snapshot.eventId)
+        assertEquals(1L, snapshot.taskId)
+        assertEquals("学习 Kotlin", snapshot.taskTitle)
+        assertEquals(todayText, snapshot.date)
+        assertEquals(540, snapshot.startMinute)
+        assertEquals(600, snapshot.endMinute)
+        assertEquals(listOf(999L), result.notFound)
+        assertEquals(mapOf(1L to 1), result.remainingByTask) // 待办 1 在次日还有一条
+        // 只删日程记录：待办原样保留
+        assertEquals(3, scheduleDAO.getAllSchedules().first().size)
+        assertNotNull(scheduleDAO.getScheduleById(1))
+        assertTrue(facade.scheduledTaskIds().contains(1L))
+        assertEquals(listOf(other), scheduleEventDAO.getEventsForDate(today.toEpochDay()).map { it.id })
+        assertEquals(listOf(second), scheduleEventDAO.observeEventsForTask(1).first().map { it.id })
+
+        // 删掉待办 1 的最后一条日程：待办回到「未排程」
+        val last = facade.deleteEvents(listOf(second))
+        assertTrue(last.success)
+        assertEquals(mapOf(1L to 0), last.remainingByTask)
+        assertFalse(facade.scheduledTaskIds().contains(1L))
+        assertEquals(3, scheduleDAO.getAllSchedules().first().size)
+        assertTrue(scheduleEventDAO.observeEventsForTask(1).first().isEmpty())
+
+        // 重复删除：全部未命中即为失败，不抛异常
+        val again = facade.deleteEvents(listOf(second))
+        assertFalse(again.success)
+        assertTrue(again.deleted.isEmpty())
+        assertEquals(listOf(second), again.notFound)
+        assertEquals(0, facade.countEventsForTask(1))
+        assertEquals(1, facade.countEventsForTask(2)) // 待办 2 的日程未被波及
+
+        // 空入参：空结果
+        val none = facade.deleteEvents(emptyList())
+        assertFalse(none.success)
+        assertTrue(none.notFound.isEmpty())
+    }
+
+    @Test
+    fun deleteEventsBatchReturnsSnapshotSortedByDateAndTime() = runBlocking {
+        val morning = scheduleEventDAO.insertEvent(event(taskId = 1, date = today, start = 660, end = 720))
+        val late = scheduleEventDAO.insertEvent(event(taskId = 2, date = today, start = 780, end = 840))
+        val otherDay = scheduleEventDAO.insertEvent(event(taskId = 3, date = today.plusDays(2), start = 540, end = 600))
+
+        // 乱序传入，返回按日期、开始时间排序，便于 AI 逐条转述
+        val result = facade.deleteEvents(listOf(otherDay, late, morning))
+        assertTrue(result.success)
+        assertEquals(listOf(morning, late, otherDay), result.deleted.map { it.eventId })
+        assertEquals(listOf("学习 Kotlin", "写周报", "重构导出模块"), result.deleted.map { it.taskTitle })
+        assertEquals(mapOf(1L to 0, 2L to 0, 3L to 0), result.remainingByTask)
+        assertTrue(result.notFound.isEmpty())
+        assertTrue(facade.scheduledTaskIds().isEmpty())
+        assertEquals(3, scheduleDAO.getAllSchedules().first().size)
+    }
+
+    @Test
+    fun draftRejectsDuplicateModifyOfSameEvent() = runBlocking {
+        val eventId = scheduleEventDAO.insertEvent(event(taskId = 1, date = today, start = 540, end = 600))
+        val result = facade.createDraft(
+            listOf(
+                PlannerDraftValidator.ItemInput(eventId = eventId, date = todayText, startTime = "14:00", endTime = "15:00"),
+                PlannerDraftValidator.ItemInput(eventId = eventId, date = todayText, startTime = "16:00", endTime = "17:00"),
+            )
+        )
+        // 第一条被接受、第二条被拒绝：同一日程在草案中只能修改一次（否则保存时后者静默覆盖前者）
+        assertTrue(result.success)
+        assertEquals(1, result.validItems.size)
+        assertEquals(840, result.validItems[0].startMinute)
+        assertEquals(1, result.issues.size)
+        assertTrue(result.issues[0].contains("多次"))
+    }
+
     @Test
     fun ongoingEventMatchesCurrentTimeWindow() = runBlocking {
         val now = java.time.LocalDateTime.of(2026, 10, 25, 9, 30)
@@ -295,6 +383,40 @@ class SchedulePlannerIntegrationTest {
         val events = scheduleEventDAO.getEventsForDate(today.toEpochDay())
         scheduleEventDAO.deleteEvent(events[0].id)
         assertFalse(facade.scheduledTaskIds().contains(1L))
+    }
+
+    // ---------------- schedule_manager 数据支撑（已完成列表查询） ----------------
+
+    @Test
+    fun completedQueryFiltersCategoryOrdersNewestAndLimits() = runBlocking {
+        val ids = listOf(
+            scheduleDAO.insertSchedule(todo("已办A")),
+            scheduleDAO.insertSchedule(todo("已办B")),
+            scheduleDAO.insertSchedule(todo("已办C")),
+            scheduleDAO.insertSchedule(todo("助手事项").copy(category = "assistant")),
+        )
+        // 依次完成（updatedAt 单调递增），assistant 那条也完成用于验证过滤
+        val stamps = listOf(1000L, 2000L, 3000L, 4000L)
+        ids.forEachIndexed { index, id ->
+            scheduleDAO.updateSchedule(
+                scheduleDAO.getScheduleById(id)!!.copy(isCompleted = true, updatedAt = stamps[index])
+            )
+        }
+        assertEquals(3, scheduleDAO.countCompletedByCategory("user"))
+        assertEquals(1, scheduleDAO.countCompletedByCategory("assistant"))
+
+        // 全量：仅本分类，按完成时间倒序
+        val userCompleted = scheduleDAO.getCompletedByCategory("user", 50)
+        assertEquals(listOf("已办C", "已办B", "已办A"), userCompleted.map { it.title })
+        assertTrue(userCompleted.all { it.category == "user" })
+
+        // limit 生效：只取最近 2 条
+        val limited = scheduleDAO.getCompletedByCategory("user", 2)
+        assertEquals(listOf("已办C", "已办B"), limited.map { it.title })
+
+        // 未完成的不混入
+        scheduleDAO.insertSchedule(todo("还没做"))
+        assertEquals(3, scheduleDAO.countCompletedByCategory("user"))
     }
 
     // ---------------- Markdown → PDF 三种纸张 ----------------

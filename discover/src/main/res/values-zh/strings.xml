@@ -92,6 +92,7 @@
   <string name="schedule_event_delete_title">删除日程</string>
   <string name="schedule_event_delete_message">确定删除该日程安排吗？对应的待办将保留。</string>
   <string name="schedule_event_delete_confirm">删除</string>
+  <string name="schedule_event_add_below">在此时段添加</string>
   <string name="schedule_todo_delete_with_events_title">删除待办</string>
   <string name="schedule_todo_delete_with_events_message">该待办已有日程安排，删除待办后，关联日程也将被删除。是否继续？</string>
   <string name="schedule_todo_delete_confirm">删除</string>

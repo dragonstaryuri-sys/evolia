@@ -50,8 +50,9 @@ object TemporarySessionToolRules {
         "call_control",
         // AgentAutomation
         "agent_task_manager",
-        // ScheduleManagement
+        // ScheduleManagement（同选项下注册的待办与日程规划两个工具）
         "schedule_manager",
+        "schedule_planner",
         // UpdateProfile
         "update_profile",
         // MilestoneManagement

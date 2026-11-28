@@ -93,6 +93,7 @@
   <string name="schedule_event_delete_title">Delete Event</string>
   <string name="schedule_event_delete_message">Delete this scheduled block? The linked to-do will be kept.</string>
   <string name="schedule_event_delete_confirm">Delete</string>
+  <string name="schedule_event_add_below">Add at This Slot</string>
   <string name="schedule_todo_delete_with_events_title">Delete To-do</string>
   <string name="schedule_todo_delete_with_events_message">This to-do has scheduled events. Deleting the to-do will also delete its events. Continue?</string>
   <string name="schedule_todo_delete_confirm">Delete</string>
