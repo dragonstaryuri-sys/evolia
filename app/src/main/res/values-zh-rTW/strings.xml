@@ -896,4 +896,28 @@ Agent 保存的未發佈節目會出現在這裡</string>
   <!-- 歷史瀏覽視窗：傳送前返回最新訊息視窗失敗（不傳送、輸入保留）/ 訊息傳送失敗 -->
   <string name="chat_window_restore_failed">無法返回最新訊息，請重試</string>
   <string name="chat_send_failed">傳送失敗</string>
+  <!-- 沙箱文字檔案編輯（md/markdown/txt） -->
+  <string name="sandbox_file_edit_save_cd">儲存</string>
+  <string name="sandbox_file_edit_preview_cd">預覽</string>
+  <string name="sandbox_file_edit_editing_cd">編輯</string>
+  <string name="sandbox_file_edit_discard_title">放棄修改？</string>
+  <string name="sandbox_file_edit_discard_text">目前檔案有未儲存的修改，離開後將遺失。</string>
+  <string name="sandbox_file_edit_discard_confirm">放棄修改</string>
+  <string name="sandbox_file_edit_discard_dismiss">繼續編輯</string>
+  <string name="sandbox_file_edit_saved_toast">已儲存</string>
+  <string name="sandbox_file_edit_save_failed_toast">儲存失敗，請重試</string>
+  <string name="sandbox_file_edit_too_large_toast">檔案過大（超過 1MB），暫不支援編輯</string>
+  <string name="sandbox_file_edit_not_utf8_toast">檔案不是 UTF-8 編碼的文字，暫不支援編輯</string>
+  <string name="sandbox_file_edit_not_found_toast">檔案不存在或已被刪除</string>
+  <string name="sandbox_file_edit_read_failed_toast">檔案讀取失敗</string>
+  <!-- Markdown 快捷條（無障礙描述） -->
+  <string name="sandbox_file_edit_md_h1_cd">一級標題</string>
+  <string name="sandbox_file_edit_md_h2_cd">二級標題</string>
+  <string name="sandbox_file_edit_md_h3_cd">三級標題</string>
+  <string name="sandbox_file_edit_md_bullet_cd">清單</string>
+  <string name="sandbox_file_edit_md_quote_cd">引用</string>
+  <string name="sandbox_file_edit_md_bold_cd">粗體</string>
+  <string name="sandbox_file_edit_md_italic_cd">斜體</string>
+  <string name="sandbox_file_edit_md_code_cd">行內程式碼</string>
+  <string name="sandbox_file_edit_md_link_cd">連結</string>
 </resources>

@@ -108,6 +108,7 @@ import me.rerere.rikkahub.ui.pages.setting.SettingModelPage
 import me.rerere.rikkahub.ui.pages.setting.SettingPage
 import me.rerere.rikkahub.ui.pages.setting.SettingProviderDetailPage
 import me.rerere.rikkahub.ui.pages.setting.SettingProviderPage
+import me.rerere.rikkahub.ui.pages.setting.SandboxFileEditorPage
 import me.rerere.rikkahub.ui.pages.setting.SettingSandboxFilePage
 import me.rerere.rikkahub.ui.pages.setting.SettingSearchPage
 import me.rerere.rikkahub.ui.pages.setting.SettingTTSPage
@@ -554,7 +555,13 @@ class RouteActivity : AppCompatActivity() {
                     composable<Screen.SettingModels> { SettingModelPage() }
                     composable<Screen.SettingAbout> { SettingAboutPage() }
                     composable<Screen.SettingSearch> { SettingSearchPage() }
-                    composable<Screen.SettingSandboxFiles> { SettingSandboxFilePage() }
+                    composable<Screen.SettingSandboxFiles> { backStackEntry ->
+                        SettingSandboxFilePage(savedStateHandle = backStackEntry.savedStateHandle)
+                    }
+                    composable<Screen.SandboxFileEditor> { backStackEntry ->
+                        val route = backStackEntry.toRoute<Screen.SandboxFileEditor>()
+                        SandboxFileEditorPage(route.fileId)
+                    }
                     composable<Screen.SettingTTS> { SettingTTSPage() }
                     composable<Screen.SettingMcp> { SettingMcpPage() }
                     composable<Screen.SettingMcpToolDesc> { SettingMcpToolDescPage() }

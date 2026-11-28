@@ -757,4 +757,28 @@
   <!-- 履歴閲覧ウィンドウ：送信前に最新メッセージへ戻れなかった（送信しない・入力は保持）/ メッセージ送信失敗 -->
   <string name="chat_window_restore_failed">最新のメッセージに戻れませんでした。もう一度お試しください</string>
   <string name="chat_send_failed">メッセージを送信できませんでした</string>
+  <!-- サンドボックスのテキストファイル編集（md/markdown/txt） -->
+  <string name="sandbox_file_edit_save_cd">保存</string>
+  <string name="sandbox_file_edit_preview_cd">プレビュー</string>
+  <string name="sandbox_file_edit_editing_cd">編集</string>
+  <string name="sandbox_file_edit_discard_title">変更を破棄しますか？</string>
+  <string name="sandbox_file_edit_discard_text">未保存の変更があります。離れると失われます。</string>
+  <string name="sandbox_file_edit_discard_confirm">破棄する</string>
+  <string name="sandbox_file_edit_discard_dismiss">編集を続ける</string>
+  <string name="sandbox_file_edit_saved_toast">保存しました</string>
+  <string name="sandbox_file_edit_save_failed_toast">保存に失敗しました。もう一度お試しください</string>
+  <string name="sandbox_file_edit_too_large_toast">ファイルが大きすぎるため（1MB 超）、編集できません</string>
+  <string name="sandbox_file_edit_not_utf8_toast">UTF-8 テキストではないため編集できません</string>
+  <string name="sandbox_file_edit_not_found_toast">ファイルが見つかりません。削除された可能性があります</string>
+  <string name="sandbox_file_edit_read_failed_toast">ファイルを読み込めませんでした</string>
+  <!-- Markdown ツールバー（アクセシビリティ用） -->
+  <string name="sandbox_file_edit_md_h1_cd">見出し 1</string>
+  <string name="sandbox_file_edit_md_h2_cd">見出し 2</string>
+  <string name="sandbox_file_edit_md_h3_cd">見出し 3</string>
+  <string name="sandbox_file_edit_md_bullet_cd">リスト</string>
+  <string name="sandbox_file_edit_md_quote_cd">引用</string>
+  <string name="sandbox_file_edit_md_bold_cd">太字</string>
+  <string name="sandbox_file_edit_md_italic_cd">斜体</string>
+  <string name="sandbox_file_edit_md_code_cd">インラインコード</string>
+  <string name="sandbox_file_edit_md_link_cd">リンク</string>
 </resources>

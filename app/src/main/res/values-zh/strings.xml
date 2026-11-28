@@ -524,6 +524,30 @@
   <string name="sandbox_file_group_generated_images">Agent 生图</string>
   <string name="sandbox_file_group_root">沙箱根目录</string>
   <string name="sandbox_file_group_unknown_dir">目录 %1$s</string>
+  <!-- 沙箱文本文件编辑（md/markdown/txt） -->
+  <string name="sandbox_file_edit_save_cd">保存</string>
+  <string name="sandbox_file_edit_preview_cd">预览</string>
+  <string name="sandbox_file_edit_editing_cd">编辑</string>
+  <string name="sandbox_file_edit_discard_title">放弃修改？</string>
+  <string name="sandbox_file_edit_discard_text">当前文件有未保存的修改，离开后将丢失。</string>
+  <string name="sandbox_file_edit_discard_confirm">放弃修改</string>
+  <string name="sandbox_file_edit_discard_dismiss">继续编辑</string>
+  <string name="sandbox_file_edit_saved_toast">已保存</string>
+  <string name="sandbox_file_edit_save_failed_toast">保存失败，请重试</string>
+  <string name="sandbox_file_edit_too_large_toast">文件过大（超过 1MB），暂不支持编辑</string>
+  <string name="sandbox_file_edit_not_utf8_toast">文件不是 UTF-8 编码的文本，暂不支持编辑</string>
+  <string name="sandbox_file_edit_not_found_toast">文件不存在或已被删除</string>
+  <string name="sandbox_file_edit_read_failed_toast">文件读取失败</string>
+  <!-- Markdown 快捷条（无障碍描述） -->
+  <string name="sandbox_file_edit_md_h1_cd">一级标题</string>
+  <string name="sandbox_file_edit_md_h2_cd">二级标题</string>
+  <string name="sandbox_file_edit_md_h3_cd">三级标题</string>
+  <string name="sandbox_file_edit_md_bullet_cd">列表</string>
+  <string name="sandbox_file_edit_md_quote_cd">引用</string>
+  <string name="sandbox_file_edit_md_bold_cd">加粗</string>
+  <string name="sandbox_file_edit_md_italic_cd">斜体</string>
+  <string name="sandbox_file_edit_md_code_cd">行内代码</string>
+  <string name="sandbox_file_edit_md_link_cd">链接</string>
   <string name="setting_page_data_settings">数据设置</string>
   <string name="setting_page_default_model">默认模型</string>
   <string name="setting_page_default_model_desc">设置各个功能的默认模型</string>

@@ -9,6 +9,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import me.rerere.rikkahub.data.ai.tools.PythonSandbox
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
 
 /**
  * Agent 创建文件管理仓库。
@@ -58,6 +61,45 @@ class SandboxFileRepository(private val context: Context) {
 
         /** 删除执行失败（IO 异常等） */
         FAILED
+    }
+
+    /** 文本文件读取结果（编辑页逐类反馈） */
+    sealed interface TextReadResult {
+        /** 读取成功；file 为文件元数据（供页面展示与写回复用） */
+        data class Success(val file: SandboxFileInfo, val content: String) : TextReadResult
+
+        /** 文件不存在（可能已被外部删除/移动） */
+        data object NotFound : TextReadResult
+
+        /** fileId 非法或路径校验失败，拒绝读取（防御路径穿越） */
+        data object OutsideSandbox : TextReadResult
+
+        /** 扩展名不在可编辑白名单（仅 md/markdown/txt） */
+        data object NotSupported : TextReadResult
+
+        /** 文件超过可编辑大小上限 */
+        data object TooLarge : TextReadResult
+
+        /** 不是合法 UTF-8 文本（拒绝编辑，避免保存时损坏原文） */
+        data object NotUtf8 : TextReadResult
+
+        /** 读取执行失败（IO 异常等） */
+        data object Failed : TextReadResult
+    }
+
+    /** 文本文件写回结果（精确语义，UI 逐类反馈） */
+    sealed interface TextWriteResult {
+        /** 写回成功，携带写盘后的最新属性 */
+        data class Success(val lastModified: Long, val size: Long) : TextWriteResult
+
+        /** fileId 非法或路径校验失败，拒绝写回（防御路径穿越） */
+        data object OutsideSandbox : TextWriteResult
+
+        /** 扩展名不在可编辑白名单（仅 md/markdown/txt） */
+        data object NotSupported : TextWriteResult
+
+        /** 写回执行失败（IO 异常等） */
+        data object Failed : TextWriteResult
     }
 
     /**
@@ -231,6 +273,101 @@ class SandboxFileRepository(private val context: Context) {
             )
         }.getOrNull()
     }
+
+    /**
+     * 按稳定文件 ID 定位单个文件（编辑页进入时使用，不做整目录扫描）。
+     * fileId 由 [SandboxFileRules.buildStableFileId] 生成，本函数逆向解析并重建元数据。
+     * 返回 null 表示 fileId 非法、路径越界（防御路径穿越）或文件已不存在。
+     */
+    fun locateFileInfo(fileId: String): SandboxFileInfo? {
+        val (source, relativePath) = SandboxFileRules.parseStableFileId(fileId) ?: return null
+        val root = rootDirOf(source)
+        if (!root.isDirectory) return null
+        return runCatching {
+            val rootCanonical = root.canonicalPath
+            val target = File(root, relativePath)
+            if (!SandboxFileRules.isPathInsideSandbox(rootCanonical, target.canonicalPath)) {
+                return@runCatching null
+            }
+            buildFileInfoOrNull(source, rootCanonical, target)
+        }.getOrNull()
+    }
+
+    /**
+     * 读取可编辑文本文件内容（md/markdown/txt，UTF-8）。
+     *
+     * 安全与防御：
+     * - fileId 逆向解析 + canonical 路径校验，防路径穿越；
+     * - 仅允许白名单扩展名；
+     * - 超过 [SandboxFileRules.MAX_EDITABLE_TEXT_BYTES] 不整读，直接拒绝；
+     * - 严格 UTF-8 解码（非法字节序列直接失败），拒绝编辑非 UTF-8 文件，避免保存时损坏原文。
+     */
+    suspend fun readTextFile(fileId: String): TextReadResult = withContext(Dispatchers.IO) {
+        if (SandboxFileRules.parseStableFileId(fileId) == null) {
+            return@withContext TextReadResult.OutsideSandbox
+        }
+        val file = locateFileInfo(fileId) ?: return@withContext TextReadResult.NotFound
+        if (!SandboxFileRules.isEditableTextFile(file.extension)) {
+            return@withContext TextReadResult.NotSupported
+        }
+        val target = resolveFile(file) ?: return@withContext TextReadResult.OutsideSandbox
+        if (!target.isFile) return@withContext TextReadResult.NotFound
+        if (target.length() > SandboxFileRules.MAX_EDITABLE_TEXT_BYTES) {
+            return@withContext TextReadResult.TooLarge
+        }
+        runCatching {
+            val bytes = target.readBytes()
+            val decoder = Charsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+            val content = decoder.decode(ByteBuffer.wrap(bytes)).toString()
+            TextReadResult.Success(file, content)
+        }.getOrElse { error ->
+            when (error) {
+                is CharacterCodingException -> TextReadResult.NotUtf8
+                else -> {
+                    Log.w(TAG, "read text file failed: ${file.relativePath}", error)
+                    TextReadResult.Failed
+                }
+            }
+        }
+    }
+
+    /**
+     * 将编辑内容写回文本文件（覆盖保存，UTF-8）。
+     *
+     * 安全与防御：
+     * - 写回前重做 fileId 解析、路径校验与白名单检查；
+     * - 先写同目录临时文件（*.tmp，扫描会跳过）再 rename 覆盖，中途失败不损坏原文件。
+     */
+    suspend fun writeTextFile(fileId: String, content: String): TextWriteResult =
+        withContext(Dispatchers.IO) {
+            if (SandboxFileRules.parseStableFileId(fileId) == null) {
+                return@withContext TextWriteResult.OutsideSandbox
+            }
+            val file = locateFileInfo(fileId) ?: return@withContext TextWriteResult.OutsideSandbox
+            if (!SandboxFileRules.isEditableTextFile(file.extension)) {
+                return@withContext TextWriteResult.NotSupported
+            }
+            val target = resolveFile(file) ?: return@withContext TextWriteResult.OutsideSandbox
+            if (!target.isFile) return@withContext TextWriteResult.Failed
+            runCatching {
+                val tmp = File(target.parentFile, "${target.name}.tmp")
+                tmp.writeText(content, Charsets.UTF_8)
+                val renamed = tmp.renameTo(target) || run {
+                    // 部分文件系统不允许 rename 直接覆盖已存在目标：删除后重试
+                    target.delete() && tmp.renameTo(target)
+                }
+                if (!renamed) {
+                    tmp.delete()
+                    return@withContext TextWriteResult.Failed
+                }
+                TextWriteResult.Success(target.lastModified(), target.length())
+            }.getOrElse { error ->
+                Log.w(TAG, "write text file failed: ${file.relativePath}", error)
+                TextWriteResult.Failed
+            }
+        }
 
     /**
      * 删除单个文件。

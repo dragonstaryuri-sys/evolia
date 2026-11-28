@@ -12,6 +12,10 @@ object SandboxFileRules {
         "jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif"
     )
 
+    /** 稳定文件 ID 的来源前缀（buildStableFileId / parseStableFileId 共用） */
+    private const val ID_PREFIX_SANDBOX = "sandbox:"
+    private const val ID_PREFIX_IMAGE = "image:"
+
     /**
      * 扫描时应跳过的条目名：隐藏文件、Python 缓存与明显的临时/中间产物。
      */
@@ -42,10 +46,29 @@ object SandboxFileRules {
      */
     fun buildStableFileId(source: SandboxFileSource, relativePath: String): String {
         val prefix = when (source) {
-            SandboxFileSource.PYTHON_SANDBOX -> "sandbox"
-            SandboxFileSource.GENERATED_IMAGE -> "image"
+            SandboxFileSource.PYTHON_SANDBOX -> ID_PREFIX_SANDBOX
+            SandboxFileSource.GENERATED_IMAGE -> ID_PREFIX_IMAGE
         }
-        return "$prefix:${normalizeRelativePath(relativePath)}"
+        return "$prefix${normalizeRelativePath(relativePath)}"
+    }
+
+    /**
+     * 逆向解析 [buildStableFileId] 生成的稳定文件 ID。
+     * @return (来源, 相对路径)；格式非法（无前缀 / 前缀后为空）返回 null
+     */
+    fun parseStableFileId(fileId: String): Pair<SandboxFileSource, String>? {
+        val prefix = when {
+            fileId.startsWith(ID_PREFIX_SANDBOX) -> ID_PREFIX_SANDBOX
+            fileId.startsWith(ID_PREFIX_IMAGE) -> ID_PREFIX_IMAGE
+            else -> return null
+        }
+        val source = when (prefix) {
+            ID_PREFIX_SANDBOX -> SandboxFileSource.PYTHON_SANDBOX
+            else -> SandboxFileSource.GENERATED_IMAGE
+        }
+        val relativePath = fileId.removePrefix(prefix)
+        if (relativePath.isEmpty()) return null
+        return source to relativePath
     }
 
     /**
@@ -99,6 +122,22 @@ object SandboxFileRules {
     fun isImageExtension(extension: String?): Boolean {
         if (extension.isNullOrBlank()) return false
         return extension.trimStart('.').lowercase() in IMAGE_EXTENSIONS
+    }
+
+    // ------------------------------------------------------------------
+    // 文本编辑（md/markdown/txt）
+    // ------------------------------------------------------------------
+
+    /** 可在应用内编辑的文本扩展名白名单（小写比对） */
+    private val EDITABLE_TEXT_EXTENSIONS = setOf("md", "markdown", "txt")
+
+    /** 可编辑文本文件的大小上限（1 MB）：超限不整读，避免大文件拖垮编辑器 */
+    const val MAX_EDITABLE_TEXT_BYTES: Long = 1L shl 20
+
+    /** 扩展名是否属于可编辑的文本文件白名单（md/markdown/txt） */
+    fun isEditableTextFile(extension: String?): Boolean {
+        if (extension.isNullOrBlank()) return false
+        return extension.trimStart('.').lowercase() in EDITABLE_TEXT_EXTENSIONS
     }
 
     /**

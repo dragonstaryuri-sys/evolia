@@ -83,6 +83,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import coil3.compose.rememberAsyncImagePainter
@@ -117,13 +118,22 @@ import java.time.format.DateTimeFormatter
 private val sandboxFileDateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 
 /**
+ * 编辑页保存成功回传标记：编辑页把它写进本页的 SavedStateHandle 后返回，
+ * 本页刷新文件列表（大小/时间变化），消费后立即清空避免重复触发。
+ */
+const val SANDBOX_FILES_DIRTY_KEY = "sandbox_files_dirty"
+
+/**
  * 沙箱文件管理页面（设置 → 数据设置 → 沙箱文件）。
  *
  * 两个 Tab：图片（网格缩略图）/ 其他文件（列表）。
  * 支持单文件预览/打开、保存到本地（SAF）、删除（二次确认）、长按多选批量操作。
  */
 @Composable
-fun SettingSandboxFilePage(vm: SandboxFileVM = koinViewModel()) {
+fun SettingSandboxFilePage(
+    savedStateHandle: SavedStateHandle,
+    vm: SandboxFileVM = koinViewModel(),
+) {
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val navController = LocalNavController.current
@@ -178,7 +188,19 @@ fun SettingSandboxFilePage(vm: SandboxFileVM = koinViewModel()) {
         }
     }
 
-    // md/txt 走 Markdown 预览页，html 走 WebView 预览页，其余仍交给系统查看器
+    // 编辑页保存回传：编辑页写进本页 SavedStateHandle 后返回，这里刷新列表
+    // （大小/时间变化）。消费后立即清空，避免再次回到本页时重复触发。
+    val pendingDirty by savedStateHandle
+        .getStateFlow(SANDBOX_FILES_DIRTY_KEY, false)
+        .collectAsStateWithLifecycle()
+    LaunchedEffect(pendingDirty) {
+        if (pendingDirty) {
+            savedStateHandle[SANDBOX_FILES_DIRTY_KEY] = false
+            vm.refresh()
+        }
+    }
+
+    // md/txt 进编辑页（支持编辑与保存），html 走 WebView 预览页，其余仍交给系统查看器
     val openOtherFile: (SandboxFileInfo) -> Unit = { file ->
         val previewKind = sandboxTextPreviewKindOf(file)
         val previewUri = previewKind?.let { repository.contentUriFor(file) }
@@ -187,7 +209,7 @@ fun SettingSandboxFilePage(vm: SandboxFileVM = koinViewModel()) {
             previewKind == SandboxTextPreviewKind.HTML ->
                 navController.navigate(Screen.WebView(url = previewUri.toString(), title = file.name))
             else ->
-                navController.navigate(Screen.MarkdownViewer(title = file.name, uri = previewUri.toString()))
+                navController.navigate(Screen.SandboxFileEditor(fileId = file.id))
         }
     }
 
@@ -870,7 +892,7 @@ private fun SandboxPreviewActionButton(
 
 // ===== 展示辅助 =====
 
-/** 可在应用内直接预览的文本类文件（点击后不再调起系统查看器） */
+/** 点击后不再调起系统查看器、由应用内承接的文本类文件（MARKDOWN → 编辑页，HTML → WebView 预览） */
 private enum class SandboxTextPreviewKind { MARKDOWN, HTML }
 
 private fun sandboxTextPreviewKindOf(file: SandboxFileInfo): SandboxTextPreviewKind? {

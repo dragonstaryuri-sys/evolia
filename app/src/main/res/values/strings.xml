@@ -551,6 +551,30 @@
   <string name="sandbox_file_group_generated_images">Generated Images</string>
   <string name="sandbox_file_group_root">Sandbox Root</string>
   <string name="sandbox_file_group_unknown_dir">Folder %1$s</string>
+  <!-- 沙箱文本文件编辑（md/markdown/txt） -->
+  <string name="sandbox_file_edit_save_cd">Save</string>
+  <string name="sandbox_file_edit_preview_cd">Preview</string>
+  <string name="sandbox_file_edit_editing_cd">Edit</string>
+  <string name="sandbox_file_edit_discard_title">Discard changes?</string>
+  <string name="sandbox_file_edit_discard_text">This file has unsaved changes. They will be lost if you leave now.</string>
+  <string name="sandbox_file_edit_discard_confirm">Discard</string>
+  <string name="sandbox_file_edit_discard_dismiss">Keep editing</string>
+  <string name="sandbox_file_edit_saved_toast">Saved</string>
+  <string name="sandbox_file_edit_save_failed_toast">Failed to save. Please try again</string>
+  <string name="sandbox_file_edit_too_large_toast">File is too large (over 1 MB) and cannot be edited here</string>
+  <string name="sandbox_file_edit_not_utf8_toast">File is not valid UTF-8 text and cannot be edited here</string>
+  <string name="sandbox_file_edit_not_found_toast">File not found. It may have been deleted</string>
+  <string name="sandbox_file_edit_read_failed_toast">Failed to read the file</string>
+  <!-- Markdown 快捷条（无障碍描述） -->
+  <string name="sandbox_file_edit_md_h1_cd">Heading 1</string>
+  <string name="sandbox_file_edit_md_h2_cd">Heading 2</string>
+  <string name="sandbox_file_edit_md_h3_cd">Heading 3</string>
+  <string name="sandbox_file_edit_md_bullet_cd">List</string>
+  <string name="sandbox_file_edit_md_quote_cd">Quote</string>
+  <string name="sandbox_file_edit_md_bold_cd">Bold</string>
+  <string name="sandbox_file_edit_md_italic_cd">Italic</string>
+  <string name="sandbox_file_edit_md_code_cd">Inline code</string>
+  <string name="sandbox_file_edit_md_link_cd">Link</string>
   <string name="setting_page_data_settings">Data Settings</string>
   <string name="setting_page_default_model">Default Models</string>
   <string name="setting_page_default_model_desc">Set default models for features</string>

@@ -745,4 +745,28 @@
   <string name="chat_window_restore_failed">Не удалось вернуться к последним сообщениям. Повторите попытку</string>
   <string name="chat_send_failed">Не удалось отправить сообщение</string>
     <string name="default_assistant_name">Evolia</string>
+  <!-- Редактирование текстовых файлов песочницы (md/markdown/txt) -->
+  <string name="sandbox_file_edit_save_cd">Сохранить</string>
+  <string name="sandbox_file_edit_preview_cd">Предпросмотр</string>
+  <string name="sandbox_file_edit_editing_cd">Редактировать</string>
+  <string name="sandbox_file_edit_discard_title">Закрыть без сохранения?</string>
+  <string name="sandbox_file_edit_discard_text">В файле есть несохранённые изменения. При выходе они будут потеряны.</string>
+  <string name="sandbox_file_edit_discard_confirm">Не сохранять</string>
+  <string name="sandbox_file_edit_discard_dismiss">Продолжить редактирование</string>
+  <string name="sandbox_file_edit_saved_toast">Сохранено</string>
+  <string name="sandbox_file_edit_save_failed_toast">Не удалось сохранить. Попробуйте ещё раз</string>
+  <string name="sandbox_file_edit_too_large_toast">Файл слишком большой (более 1 МБ), редактирование недоступно</string>
+  <string name="sandbox_file_edit_not_utf8_toast">Файл не является текстом UTF-8, редактирование недоступно</string>
+  <string name="sandbox_file_edit_not_found_toast">Файл не найден. Возможно, он был удалён</string>
+  <string name="sandbox_file_edit_read_failed_toast">Не удалось прочитать файл</string>
+  <!-- Панель Markdown (описания для доступности) -->
+  <string name="sandbox_file_edit_md_h1_cd">Заголовок 1</string>
+  <string name="sandbox_file_edit_md_h2_cd">Заголовок 2</string>
+  <string name="sandbox_file_edit_md_h3_cd">Заголовок 3</string>
+  <string name="sandbox_file_edit_md_bullet_cd">Список</string>
+  <string name="sandbox_file_edit_md_quote_cd">Цитата</string>
+  <string name="sandbox_file_edit_md_bold_cd">Полужирный</string>
+  <string name="sandbox_file_edit_md_italic_cd">Курсив</string>
+  <string name="sandbox_file_edit_md_code_cd">Код в строке</string>
+  <string name="sandbox_file_edit_md_link_cd">Ссылка</string>
 </resources>

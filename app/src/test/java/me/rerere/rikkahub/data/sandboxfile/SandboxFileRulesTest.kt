@@ -292,4 +292,68 @@ class SandboxFileRulesTest {
         assertEquals(1, groups[2].files.size)
     }
 
+    // ------------------------------------------------------------------
+    // parseStableFileId：稳定 ID 逆向解析（编辑页入口）
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `parse stable id roundtrips build`() {
+        assertEquals(
+            SandboxFileSource.PYTHON_SANDBOX to "assistantA/notes.md",
+            SandboxFileRules.parseStableFileId(
+                SandboxFileRules.buildStableFileId(SandboxFileSource.PYTHON_SANDBOX, "assistantA/notes.md")
+            )
+        )
+        assertEquals(
+            SandboxFileSource.GENERATED_IMAGE to "img/out.txt",
+            SandboxFileRules.parseStableFileId(
+                SandboxFileRules.buildStableFileId(SandboxFileSource.GENERATED_IMAGE, "img/out.txt")
+            )
+        )
+    }
+
+    @Test
+    fun `parse stable id rejects malformed input`() {
+        assertNull(SandboxFileRules.parseStableFileId(""))
+        assertNull(SandboxFileRules.parseStableFileId("assistantA/notes.md"))
+        assertNull(SandboxFileRules.parseStableFileId("sandbox:"))
+        assertNull(SandboxFileRules.parseStableFileId("image:"))
+        // 未知前缀不得误解析为任一来源
+        assertNull(SandboxFileRules.parseStableFileId("other:a.txt"))
+        // 前缀必须从头匹配（"xsandbox:" 不是合法来源前缀）
+        assertNull(SandboxFileRules.parseStableFileId("xsandbox:a.txt"))
+    }
+
+    @Test
+    fun `parse stable id keeps nested path`() {
+        val parsed = SandboxFileRules.parseStableFileId("sandbox:a/b/c/notes.md")
+        assertEquals(SandboxFileSource.PYTHON_SANDBOX, parsed?.first)
+        assertEquals("a/b/c/notes.md", parsed?.second)
+    }
+
+    // ------------------------------------------------------------------
+    // isEditableTextFile：可编辑文本白名单（md/markdown/txt）
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `editable text whitelist accepts md markdown txt`() {
+        assertTrue(SandboxFileRules.isEditableTextFile("md"))
+        assertTrue(SandboxFileRules.isEditableTextFile("markdown"))
+        assertTrue(SandboxFileRules.isEditableTextFile("txt"))
+        // 大小写不敏感
+        assertTrue(SandboxFileRules.isEditableTextFile("MD"))
+        assertTrue(SandboxFileRules.isEditableTextFile("TXT"))
+    }
+
+    @Test
+    fun `editable text whitelist rejects other extensions`() {
+        assertFalse(SandboxFileRules.isEditableTextFile("html"))
+        assertFalse(SandboxFileRules.isEditableTextFile("htm"))
+        assertFalse(SandboxFileRules.isEditableTextFile("py"))
+        assertFalse(SandboxFileRules.isEditableTextFile("json"))
+        assertFalse(SandboxFileRules.isEditableTextFile(null))
+        assertFalse(SandboxFileRules.isEditableTextFile(""))
+        assertFalse(SandboxFileRules.isEditableTextFile("   "))
+    }
+
 }

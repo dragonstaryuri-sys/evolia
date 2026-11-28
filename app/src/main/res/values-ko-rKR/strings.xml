@@ -994,4 +994,28 @@
 
 
 
+  <!-- 샌드박스 텍스트 파일 편집(md/markdown/txt) -->
+  <string name="sandbox_file_edit_save_cd">저장</string>
+  <string name="sandbox_file_edit_preview_cd">미리보기</string>
+  <string name="sandbox_file_edit_editing_cd">편집</string>
+  <string name="sandbox_file_edit_discard_title">변경 사항을 버릴까요?</string>
+  <string name="sandbox_file_edit_discard_text">저장하지 않은 변경 사항이 있습니다. 나가면 사라집니다.</string>
+  <string name="sandbox_file_edit_discard_confirm">버리기</string>
+  <string name="sandbox_file_edit_discard_dismiss">계속 편집</string>
+  <string name="sandbox_file_edit_saved_toast">저장되었습니다</string>
+  <string name="sandbox_file_edit_save_failed_toast">저장에 실패했습니다. 다시 시도해 주세요</string>
+  <string name="sandbox_file_edit_too_large_toast">파일이 너무 커서(1MB 초과) 편집할 수 없습니다</string>
+  <string name="sandbox_file_edit_not_utf8_toast">UTF-8 텍스트가 아니어서 편집할 수 없습니다</string>
+  <string name="sandbox_file_edit_not_found_toast">파일을 찾을 수 없습니다. 삭제되었을 수 있습니다</string>
+  <string name="sandbox_file_edit_read_failed_toast">파일을 읽지 못했습니다</string>
+  <!-- Markdown 도구 모음(접근성 설명) -->
+  <string name="sandbox_file_edit_md_h1_cd">제목 1</string>
+  <string name="sandbox_file_edit_md_h2_cd">제목 2</string>
+  <string name="sandbox_file_edit_md_h3_cd">제목 3</string>
+  <string name="sandbox_file_edit_md_bullet_cd">목록</string>
+  <string name="sandbox_file_edit_md_quote_cd">인용</string>
+  <string name="sandbox_file_edit_md_bold_cd">굵게</string>
+  <string name="sandbox_file_edit_md_italic_cd">기울임</string>
+  <string name="sandbox_file_edit_md_code_cd">인라인 코드</string>
+  <string name="sandbox_file_edit_md_link_cd">링크</string>
 </resources>

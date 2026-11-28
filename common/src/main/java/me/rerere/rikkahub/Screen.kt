@@ -106,6 +106,10 @@ sealed interface Screen {
     @Serializable
     data object SettingSandboxFiles : Screen
 
+    /** 沙箱文本文件编辑（md/markdown/txt）。fileId 为 buildStableFileId 生成的稳定 ID。 */
+    @Serializable
+    data class SandboxFileEditor(val fileId: String) : Screen
+
     @Serializable
     data object SettingTTS : Screen
 

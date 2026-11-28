@@ -302,10 +302,9 @@ internal fun buildLastUserMessageParts(
             text = buildString {
                 //尝试给system消息放后面看影不影响回复
                 append(builtText)
-                appendLine("System:")
-                append("[")
+                appendLine("【SYSTEM:")
                 append(dynamicContext)
-                append("]")
+                append("】")
 
             }
         )
