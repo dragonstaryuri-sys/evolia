@@ -272,3 +272,34 @@ Progress Update 不能替代 Harness 真实事件；Thought Summary 与 Reasonin
   浏览被裁剪的历史窗口时 AI 仍在后台生成，但不在历史回合上显示生成态 / 实时活动，不插入幻影加载回合，也不改变浏览位置（`syncConversationNodes` 在 `hasNewer=true` 时只做原地按 id 替换）。
 - 返回键：搜索命中的历史窗口先 `ChatVM.returnToLatestWindow()`（回到最新窗口，停留在本页），再次返回才回主页；引用卡片跳转保持原有返回行为。标题「搜索结果」只用于搜索来源的历史窗口。
 - 新增用户可见文案走 `strings.xml` 并同步 6 个语言目录（`chat_window_restore_failed` / `chat_send_failed`）。
+
+---
+
+## 5. Python 沙箱文件导入与 WebP 兼容转换（2026-11-29）
+
+> 核心文件：`app/.../data/ai/tools/PythonSandbox.kt`（导入 + 转换实现）、
+> `app/.../data/ai/tools/WebpConvertRules.kt`（纯判定函数，单测
+> `WebpConvertRulesTest`）、instrumented `WebpImportInstrumentedTest`。
+
+### 5.1 唯一导入入口
+
+- 外部文件进入沙箱只走 `PythonSandbox.importFile`，现有两个调用点：
+  1. `LocalTools.getPythonTools` 附件预加载（`attachment_N.png` 固定命名）；
+  2. `import_attachment` 工具。
+- 新增导入入口时必须复用该方法，不得绕过（否则 WebP 兼容转换失效）。
+- 沙箱内其余写入（executor.py、Agent 生成的文件）不经过导入链路，不做格式转换。
+
+### 5.2 WebP → PNG 兼容转换约定
+
+- 触发条件：扩展名为 `.webp` 或文件头为 `RIFF....WEBP` 任一命中
+  （内容判定覆盖预加载「.png 命名装 WebP 内容」的场景）；判定逻辑在
+  `WebpConvertRules`（纯 JVM 单测）。
+- 行为：原始文件原样保留；`BitmapFactory` 全量解码（不缩采样、不改分辨率）→
+  PNG 副本写入同目录，命名 `{stem}_webp_converted.png`，与已有文件冲突时追加
+  序号（不覆盖任何已有文件）；PNG 先写 `.tmp` 再 rename，中途失败不露半成品。
+- 失败处理：解码/压缩/写盘失败（含 OOM 兜底）只记日志并返回 null，不阻断导入、
+  不删除原始文件；调用方拿到 `ImportResult.convertedRelativePath == null` 时回退原始路径。
+- 调用方约定：`import_attachment` 结果 JSON 透出 `converted_path` / `converted_uri`，
+  引导 Pillow 使用 PNG 副本；预加载清单指向转换副本（失败回退原始）。
+- 转换出的 PNG 不会再次触发转换（PNG 扩展名 + PNG 文件头均不命中）。
+- 仅 WebP 做导入转换；PNG/JPEG/GIF/SVG/HEIC 等保持原样，不做动画/矢量转换。

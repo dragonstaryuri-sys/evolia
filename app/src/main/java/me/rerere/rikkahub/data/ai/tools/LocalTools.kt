@@ -391,8 +391,10 @@ class LocalTools(
         userImageUrls.forEachIndexed { index, url ->
             runCatching {
                 val filename = "attachment_$index.png"
-                pythonSandbox.importFile(assistantId, android.net.Uri.parse(url), filename)
-                preloadedFiles.add(filename)
+                val importResult = pythonSandbox.importFile(assistantId, android.net.Uri.parse(url), filename)
+                // WebP 源附件在沙盒内自动生成 PNG 副本（Pillow 可读）；
+                // 预加载清单指向模型实际可读的那份，转换失败时回退原始路径
+                preloadedFiles.add(importResult.convertedRelativePath ?: importResult.relativePath)
             }.onFailure { e ->
                 android.util.Log.w("LocalTools", "Failed to auto-import attachment $index: ${e.message}")
             }
@@ -615,7 +617,7 @@ class LocalTools(
             ),
             Tool(
                 name = "import_attachment",
-                description = "将用户在消息中上传的附件文件导入到此助手的 Python 沙盒中以便后续处理（跨会话共享）。返回文件在沙盒中的相对路径。",
+                description = "将用户在消息中上传的附件文件导入到此助手的 Python 沙盒中以便后续处理（跨会话共享）。返回文件在沙盒中的相对路径。WebP 图片会自动生成 PNG 副本（converted_path），Pillow 等图像库请优先使用该副本。",
                 parameters = {
                     InputSchema.Obj(
                         properties = buildJsonObject {
@@ -636,7 +638,8 @@ class LocalTools(
                     val filename = it.jsonObject["filename"]?.jsonPrimitive?.contentOrNull ?: ""
                     try {
                         val uriArg = android.net.Uri.parse(url)
-                        val relativePath = pythonSandbox.importFile(assistantId, uriArg, filename)
+                        val importResult = pythonSandbox.importFile(assistantId, uriArg, filename)
+                        val relativePath = importResult.relativePath
                         val fileUri = pythonSandbox.getFileUri(assistantId, relativePath)
                         buildJsonObject {
                             put("success", true)
@@ -644,6 +647,17 @@ class LocalTools(
                             put("filename", filename)
                             put("uri", fileUri.toString())
                             put("markdown_link", "[$filename]($fileUri)")
+                            // WebP 源文件：额外透出 PNG 副本，引导 Pillow 使用可解码的那份
+                            importResult.convertedRelativePath?.let { converted ->
+                                val convertedUri = pythonSandbox.getFileUri(assistantId, converted)
+                                put("converted_path", converted)
+                                put("converted_uri", convertedUri.toString())
+                                put("converted_markdown_link", "![$converted]($convertedUri)")
+                                put(
+                                    "note",
+                                    "源文件为 WebP，已自动生成 PNG 副本。Pillow 等图像库处理时请使用 converted_path 对应的文件。"
+                                )
+                            }
                         }
                     } catch (e: Exception) {
                         buildJsonObject {
