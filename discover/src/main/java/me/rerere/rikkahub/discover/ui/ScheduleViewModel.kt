@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import me.rerere.rikkahub.core.data.db.entity.ScheduleEntity
 import me.rerere.rikkahub.core.data.db.entity.ScheduleEventEntity
+import me.rerere.rikkahub.core.data.model.Assistant
 import me.rerere.rikkahub.discover.repo.ScheduleEventRepository
 import me.rerere.rikkahub.discover.repo.ScheduleRepository
 
@@ -23,12 +24,18 @@ data class ScheduleDeleteUndo(
 
 class ScheduleViewModel(
     private val repository: ScheduleRepository,
-    private val eventRepository: ScheduleEventRepository
+    private val eventRepository: ScheduleEventRepository,
+    assistantsFlow: StateFlow<List<Assistant>>
 ) : ViewModel() {
 
     // 当前选择的分类: user 或 assistant
     private val _selectedCategory = MutableStateFlow("user")
     val selectedCategory: StateFlow<String> = _selectedCategory.asStateFlow()
+
+    // 主智能体名称：待办视角切换展示真实名称，取不到时由 UI 层回退到通用文案
+    val mainAssistantName: StateFlow<String?> = assistantsFlow
+        .map { list -> list.find { it.isMain }?.name?.takeIf { it.isNotBlank() } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     // 待办视图的排程状态筛选（仅 user 视角有效），默认只看已排程
     private val _scheduleFilter = MutableStateFlow(ScheduleStatusFilter.SCHEDULED)

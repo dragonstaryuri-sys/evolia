@@ -76,6 +76,10 @@
   <!-- Schedule Planner -->
   <string name="schedule_planner_view_timeline">Timeline</string>
   <string name="schedule_planner_view_todo">To-do View</string>
+  <string name="schedule_todo_title">To-do</string>
+  <string name="schedule_add">Add</string>
+  <string name="schedule_persona_user">Me</string>
+  <string name="schedule_persona_assistant">Assistant</string>
   <string name="schedule_filter_unscheduled">Unscheduled</string>
   <string name="schedule_filter_scheduled">Scheduled</string>
   <string name="schedule_filter_all">All</string>

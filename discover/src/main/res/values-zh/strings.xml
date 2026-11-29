@@ -75,6 +75,10 @@
   <!-- 日程规划 -->
   <string name="schedule_planner_view_timeline">时间轴</string>
   <string name="schedule_planner_view_todo">待办视图</string>
+  <string name="schedule_todo_title">待办</string>
+  <string name="schedule_add">新增</string>
+  <string name="schedule_persona_user">我</string>
+  <string name="schedule_persona_assistant">小机</string>
   <string name="schedule_filter_unscheduled">未排程</string>
   <string name="schedule_filter_scheduled">已排程</string>
   <string name="schedule_filter_all">全部</string>

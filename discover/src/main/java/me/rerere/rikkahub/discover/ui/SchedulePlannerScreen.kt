@@ -16,15 +16,18 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.rounded.ViewTimeline
 import androidx.compose.material3.*
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.*
@@ -45,11 +48,12 @@ import androidx.compose.ui.unit.dp
 import me.rerere.rikkahub.core.data.db.entity.ScheduleEntity
 import me.rerere.rikkahub.discover.R
 import me.rerere.rikkahub.discover.repo.ScheduleEventWithTask
-import me.rerere.rikkahub.common.ui.components.AppFab
 import me.rerere.rikkahub.common.ui.components.ConfirmDialog
 import me.rerere.rikkahub.common.ui.components.EvoliaDatePickerDialog
 import me.rerere.rikkahub.common.ui.components.EvoliaTimePickerDialog
 import me.rerere.rikkahub.ui.components.nav.BackButton
+import me.rerere.rikkahub.ui.components.ui.CapsuleTab
+import me.rerere.rikkahub.ui.components.ui.FloatingCapsuleTabBar
 import org.koin.androidx.compose.koinViewModel
 import java.time.Instant
 import java.time.LocalDate
@@ -77,6 +81,10 @@ fun SchedulePlannerScreen(
     val selectedDate by viewModel.selectedDate.collectAsState()
     val dayEvents by viewModel.eventsForDate.collectAsState()
     val selectedCategory by todoViewModel.selectedCategory.collectAsState()
+    val mainAssistantName by todoViewModel.mainAssistantName.collectAsState()
+    // 主智能体真实名称；尚未加载或名称缺失时回退到通用文案
+    val assistantPersonaLabel = mainAssistantName
+        ?: stringResource(R.string.schedule_persona_assistant)
 
     // 按日期缓存各天已加载的日程快照：翻页动画期间，退场页保留其当日数据
     val eventsCache = remember { mutableStateMapOf<LocalDate, List<ScheduleEventWithTask>>() }
@@ -87,13 +95,19 @@ fun SchedulePlannerScreen(
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var showDatePicker by remember { mutableStateOf(false) }
     var formRequest by remember { mutableStateOf<EventFormRequest?>(null) }
+    // 顶栏「+」触发待办新增的请求计数：待办编辑弹窗仍由内容层持有，
+    // 通过计数变化通知其打开，避免把弹窗状态整体上移到宿主页面
+    var todoAddRequest by remember { mutableIntStateOf(0) }
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            Column {
-                LargeTopAppBar(
-                    title = {
+            LargeTopAppBar(
+                title = {
+                    // 待办是全局列表，与日期无关；日期只在时间轴视图展示并作为选日入口
+                    if (viewMode == PlannerView.TODO) {
+                        Text(stringResource(R.string.schedule_todo_title))
+                    } else {
                         val dateLabel = remember(selectedDate) { formatDateLabel(selectedDate) }
                         Text(
                             text = dateLabel,
@@ -101,63 +115,54 @@ fun SchedulePlannerScreen(
                                 showDatePicker = true
                             }
                         )
-                    },
-                    navigationIcon = {
-                        BackButton(onClick = onBack)
-                    },
-                    actions = {
-                        // 分类切换仅在待办视图有意义（时间轴视图的日程均为 user 类）
-                        if (viewMode == PlannerView.TODO) {
-                            IconButton(onClick = {
-                                val next = if (selectedCategory == "user") "assistant" else "user"
-                                todoViewModel.setCategory(next)
-                            }) {
-                                Icon(
-                                    imageVector = if (selectedCategory == "user") Icons.Rounded.Person else Icons.Rounded.SmartToy,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        }
-                    },
-                    scrollBehavior = scrollBehavior
-                )
-                // 待办视图 / 日程视图切换
-                SingleChoiceSegmentedButtonRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                ) {
-                    val timelineLabel = stringResource(R.string.schedule_planner_view_timeline)
-                    val todoLabel = stringResource(R.string.schedule_planner_view_todo)
-                    SegmentedButton(
-                        selected = viewMode == PlannerView.TIMELINE,
-                        onClick = {
-                            viewModel.setViewMode(PlannerView.TIMELINE)
-                        },
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                        label = { Text(timelineLabel) }
-                    )
-                    SegmentedButton(
-                        selected = viewMode == PlannerView.TODO,
-                        onClick = {
-                            viewModel.setViewMode(PlannerView.TODO)
-                        },
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                        label = { Text(todoLabel) }
-                    )
-                }
-            }
-        },
-        floatingActionButton = {
-            if (viewMode == PlannerView.TIMELINE) {
-                AppFab(
-                    onClick = {
-                        formRequest = EventFormRequest.newAt(selectedDate, defaultStartMinute())
                     }
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null)
-                }
+                },
+                navigationIcon = {
+                    BackButton(onClick = onBack)
+                },
+                actions = {
+                    // 身份切换仅在待办视图有意义（时间轴视图的日程均为 user 类）
+                    if (viewMode == PlannerView.TODO) {
+                        TodoPersonaSwitch(
+                            selectedCategory = selectedCategory,
+                            assistantName = assistantPersonaLabel,
+                            onToggle = { todoViewModel.setCategory(it) }
+                        )
+                    }
+                    // 新增入口：时间轴新增日程，待办新增待办
+                    IconButton(onClick = {
+                        when (viewMode) {
+                            PlannerView.TIMELINE ->
+                                formRequest = EventFormRequest.newAt(selectedDate, defaultStartMinute())
+
+                            PlannerView.TODO -> todoAddRequest++
+                        }
+                    }) {
+                        Icon(
+                            Icons.Rounded.Add,
+                            contentDescription = stringResource(R.string.schedule_add)
+                        )
+                    }
+                },
+                scrollBehavior = scrollBehavior
+            )
+        },
+        bottomBar = {
+            // 视图切换沉到底部，与日记页等场景保持一致；bottomBar 会为内容预留高度，
+            // 待办列表最后一张卡片不会被胶囊遮挡
+            FloatingCapsuleTabBar {
+                CapsuleTab(
+                    selected = viewMode == PlannerView.TIMELINE,
+                    onClick = { viewModel.setViewMode(PlannerView.TIMELINE) },
+                    icon = Icons.Rounded.ViewTimeline,
+                    contentDescription = stringResource(R.string.schedule_planner_view_timeline)
+                )
+                CapsuleTab(
+                    selected = viewMode == PlannerView.TODO,
+                    onClick = { viewModel.setViewMode(PlannerView.TODO) },
+                    icon = Icons.Rounded.Checklist,
+                    contentDescription = stringResource(R.string.schedule_planner_view_todo)
+                )
             }
         }
     ) { padding ->
@@ -200,6 +205,7 @@ fun SchedulePlannerScreen(
             PlannerView.TODO -> {
                 ScheduleTodoContent(
                     viewModel = todoViewModel,
+                    addRequest = todoAddRequest,
                     onArrangeTime = { task ->
                         formRequest = EventFormRequest.forTask(task, selectedDate, defaultStartMinute())
                     },
@@ -230,6 +236,45 @@ fun SchedulePlannerScreen(
             },
             onDismiss = { formRequest = null }
         )
+    }
+}
+
+/**
+ * 待办视图的视角切换：我自己 / 主智能体（只有 user 与主智能体有待办）。
+ * 用「图标 + 当前身份」的小胶囊取代原来的单图标切换；智能体一侧展示其真实名称。
+ */
+@Composable
+private fun TodoPersonaSwitch(
+    selectedCategory: String,
+    assistantName: String,
+    onToggle: (String) -> Unit
+) {
+    val isUser = selectedCategory == "user"
+    Surface(
+        onClick = { onToggle(if (isUser) "assistant" else "user") },
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = if (isUser) Icons.Rounded.Person else Icons.Rounded.SmartToy,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = if (isUser) stringResource(R.string.schedule_persona_user) else assistantName,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                // 智能体名称可能较长，限制宽度避免挤压标题
+                modifier = Modifier.widthIn(max = 96.dp)
+            )
+        }
     }
 }
 

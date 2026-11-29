@@ -33,7 +33,7 @@ import me.rerere.rikkahub.ui.theme.AppShapes
  * 底部浮动胶囊 tab bar（Phase 3 抽取，收敛 5 套逐行复制的实现）。
  *
  * 使用规则（2026-11-21 拍板「分层保留」）：底部胶囊只用于**场景/视图切换**
- * （日记视图、电台栏目、模式/世界书、提供商三区）；设置分区请用 [SettingsTabRow]。
+ * （日记视图、电台栏目、模式/世界书、提供商三区、日程时间轴/待办）；设置分区请用 [SettingsTabRow]。
  *
  * @param fab 需要与胶囊同层显示的操作按钮（如新增），用 `Modifier.align(Alignment.CenterEnd)`
  */

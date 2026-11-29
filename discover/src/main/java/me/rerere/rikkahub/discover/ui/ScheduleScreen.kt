@@ -9,7 +9,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -31,7 +30,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import me.rerere.rikkahub.discover.R
 import me.rerere.rikkahub.core.data.db.entity.ScheduleEntity
-import me.rerere.rikkahub.common.ui.components.AppFab
 import me.rerere.rikkahub.common.ui.components.ConfirmDialog
 import me.rerere.rikkahub.common.ui.components.EmptyPlaceholder
 import me.rerere.rikkahub.common.ui.components.EvoliaDatePickerDialog
@@ -39,6 +37,7 @@ import me.rerere.rikkahub.common.ui.components.EvoliaTimePickerDialog
 import me.rerere.rikkahub.common.ui.components.ExpandableCard
 import me.rerere.rikkahub.common.ui.theme.LocalDarkTheme
 import me.rerere.rikkahub.common.PowerUtils
+import me.rerere.rikkahub.ui.components.ui.CapsuleSegmentedRow
 import me.rerere.rikkahub.ui.components.ui.ToastAction
 import me.rerere.rikkahub.ui.context.LocalToaster
 import org.koin.androidx.compose.koinViewModel
@@ -64,6 +63,7 @@ private val CompleteSwipeContentDark = Color(126, 225, 139)
 @Composable
 fun ScheduleTodoContent(
     viewModel: ScheduleViewModel,
+    addRequest: Int = 0,
     onArrangeTime: (ScheduleEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -77,6 +77,18 @@ fun ScheduleTodoContent(
 
     var editingSchedule by remember { mutableStateOf<ScheduleEntity?>(null) }
     var showEditDialog by remember { mutableStateOf(false) }
+
+    // 顶栏「+」新增待办：由宿主页面递增 addRequest 触发，弹窗仍留在本层。
+    // 以首次组合时的请求值为基线；切到时间轴再回来会重新组合，基线随之刷新，
+    // 避免把上一次的旧请求当成新请求重开弹窗。
+    var handledAddRequest by remember { mutableIntStateOf(addRequest) }
+    LaunchedEffect(addRequest) {
+        if (addRequest > handledAddRequest) {
+            handledAddRequest = addRequest
+            editingSchedule = null
+            showEditDialog = true
+        }
+    }
 
     // 难度分组展开状态：提升到页面级由 rememberSaveable 持有。
     // 分组位于 LazyColumn item 中，滚出视口会被回收，分组内部的 remember 状态会随 item
@@ -170,22 +182,15 @@ fun ScheduleTodoContent(
                 item(key = "schedule_filter") {
                     Column {
                         if (selectedCategory == "user") {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                val filterOptions = listOf(
+                            CapsuleSegmentedRow(
+                                options = listOf(
                                     ScheduleStatusFilter.SCHEDULED to stringResource(R.string.schedule_filter_scheduled),
                                     ScheduleStatusFilter.UNSCHEDULED to stringResource(R.string.schedule_filter_unscheduled),
                                     ScheduleStatusFilter.ALL to stringResource(R.string.schedule_filter_all)
-                                )
-                                filterOptions.forEach { (option, label) ->
-                                    FilterChip(
-                                        selected = scheduleFilter == option,
-                                        onClick = {
-                                            viewModel.setScheduleFilter(option)
-                                        },
-                                        label = { Text(label) }
-                                    )
-                                }
-                            }
+                                ),
+                                selected = scheduleFilter,
+                                onSelect = { viewModel.setScheduleFilter(it) }
+                            )
                         }
                         // 滑动操作提示：让用户知道卡片支持左滑/右滑
                         Text(
@@ -262,18 +267,6 @@ fun ScheduleTodoContent(
                     )
                 }
             }
-        }
-
-        AppFab(
-            onClick = {
-                editingSchedule = null
-                showEditDialog = true
-            },
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(16.dp)
-        ) {
-            Icon(Icons.Rounded.Add, contentDescription = null)
         }
     }
 
