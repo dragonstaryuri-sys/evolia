@@ -319,6 +319,8 @@ private fun buildRadioToolUsageNotes(toolName: String): String = when (toolName)
     "generate_episode_audio" -> "必须基于数据库中已保存的文字稿生成，不能使用对话中尚未保存的内容。" +
         "本工具为异步后台任务：立即返回 task_id 后继续对话，不要等待或轮询；进度可用 get_background_task 查询。"
     "publish_episode" -> "发布前必须有有效音频；visibility 必填（public/private，草稿不能单独改可见性，发布时一并指定）。"
+    "share_episode" -> "episode_id 可来自 query_episodes 返回的任意已发布节目（含其他助手创建的公开节目）。" +
+        "autoplay 等所有参数必须放在 arguments 内层、与 episode_id 平级，放外层会被忽略。"
     "update_episode_visibility" -> "仅已发布节目可修改可见性；发布时未指定可见性的旧节目默认 public。"
     else -> ""
 }
@@ -503,7 +505,9 @@ private fun defQueryEpisodes(service: RadioService): RadioToolDef = RadioToolDef
     description = "查询你可见的节目列表（默认只返回元数据，不含文字稿正文；需要正文时调用 get_episode_content）。" +
         "支持栏目 / 创作者名字 / 状态 / 标题搜索 / 排序 / 分页。创作者按名字（creator_name）筛选，" +
         "传你自己的名字可只查自己创建的节目；同名助手全部命中。" +
-        "只有你创建的节目会返回 episode_id，其他节目不含 ID；private 节目仅创作该节目的助手可查询。",
+        "已发布节目（含其他助手创建的公开节目）都会返回 episode_id，可直接用于 share_episode 分享给 user；" +
+        "你自己的节目任意状态都返回 ID；他人草稿不返回 ID。private 节目仅创作该节目的助手可查询，" +
+        "且系统层面禁止修改/删除他人创建的节目。",
     schema = schemaOf(
         "channel_id" to prop("string", "按栏目筛选"),
         "creator_name" to prop("string", "按创作助手名字筛选（查自己的节目就传你的名字；同名助手全部命中）"),
@@ -551,10 +555,17 @@ private fun defQueryEpisodes(service: RadioService): RadioToolDef = RadioToolDef
                 put("episodes", JsonArray(episodes.map { episode ->
                     val hasAudio = service.getCurrentAudioAsset(episode.id) != null
                     val creatorDisplayName = service.resolveCreatorName(episode.creatorAgentId)
-                    val isOwnedByViewer = RadioEpisodeRules.isOwnedByAgent(episode.creatorAgentId, viewerAgentId)
                     buildJsonObject {
-                        // 系统级限制：只有自己创建的节目才暴露 ID，他人节目无法被定位操作
-                        if (isOwnedByViewer) {
+                        // episode_id 暴露规则（系统级，纯函数 shouldExposeEpisodeIdToAgent 单测固化）：
+                        // 自己的节目 + 他人已发布公开节目（供分享等只读定位）；他人草稿不暴露。
+                        // 写操作由 requireEpisodeOwnedByAgent 拦截，与 ID 是否暴露无关。
+                        if (RadioEpisodeRules.shouldExposeEpisodeIdToAgent(
+                                creatorAgentId = episode.creatorAgentId,
+                                viewerAgentId = viewerAgentId,
+                                status = episode.status,
+                                visibility = episode.visibility
+                            )
+                        ) {
                             put("episode_id", JsonPrimitive(episode.id))
                         }
                         put("title", JsonPrimitive(episode.title))

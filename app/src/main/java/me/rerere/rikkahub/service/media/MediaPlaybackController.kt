@@ -583,6 +583,15 @@ class MediaPlaybackController(
     }
 
     private fun ensureController(): MediaController? {
+        // MediaSessionService 被系统回收（闲置/通知划掉）后 MediaSession 释放，
+        // 进程内常驻的 controller 断连但字段仍非空：继续对它发指令会被静默丢弃，
+        // 表现为 autoplay「有时不生效」——必须释放旧连接并重建。
+        controller?.takeIf { !it.isConnected }?.let { stale ->
+            Log.d(TAG, "MediaController disconnected, release & reconnect")
+            runCatching { stale.release() }
+            controller = null
+            connecting = false
+        }
         if (controller == null) connect()
         return controller
     }
@@ -590,13 +599,13 @@ class MediaPlaybackController(
     /**
      * 等待 MediaController 完成异步连接（首次点击时连接可能尚未建立，
      * ensureController 返回 null 会让操作静默失败——表现为「点了没反应」）。
-     * 超时返回 null。
+     * 只认 isConnected == true 的健康连接；断连/重连期间循环等待。超时返回 null。
      */
     private suspend fun awaitController(timeoutMs: Long = 3_000L): MediaController? {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             ensureController()
-            controller?.let { return it }
+            controller?.takeIf { it.isConnected }?.let { return it }
             delay(100)
         }
         Log.w(TAG, "awaitController timeout, playback request dropped")

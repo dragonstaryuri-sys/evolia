@@ -8,8 +8,10 @@ import me.rerere.rikkahub.data.ai.tools.buildRadioCatalogPrompt
 import me.rerere.rikkahub.data.ai.tools.extractRadioShareEpisodeId
 import me.rerere.rikkahub.data.ai.tools.parseRadioCallArguments
 import me.rerere.rikkahub.data.ai.tools.validateAgainstSchema
+import me.rerere.rikkahub.data.radio.RadioEpisodeRules
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -109,6 +111,59 @@ class RadioToolTest {
             put("extra_field", "whatever")
         }
         assertTrue(validateAgainstSchema(args, schema).isEmpty())
+    }
+
+    // ==================== query_episodes episode_id 暴露规则 ====================
+
+    @Test
+    fun `own episodes always expose episode id regardless of status or visibility`() {
+        assertTrue(
+            RadioEpisodeRules.shouldExposeEpisodeIdToAgent(
+                creatorAgentId = "agent-a", viewerAgentId = "agent-a",
+                status = "DRAFT", visibility = "PUBLIC"
+            )
+        )
+        assertTrue(
+            RadioEpisodeRules.shouldExposeEpisodeIdToAgent(
+                creatorAgentId = "agent-a", viewerAgentId = "agent-a",
+                status = "PUBLISHED", visibility = "PRIVATE"
+            )
+        )
+    }
+
+    @Test
+    fun `published public episodes of others expose episode id for sharing`() {
+        assertTrue(
+            RadioEpisodeRules.shouldExposeEpisodeIdToAgent(
+                creatorAgentId = "agent-b", viewerAgentId = "agent-a",
+                status = "PUBLISHED", visibility = "PUBLIC"
+            )
+        )
+        // 可见性大小写兼容
+        assertTrue(
+            RadioEpisodeRules.shouldExposeEpisodeIdToAgent(
+                creatorAgentId = "agent-b", viewerAgentId = "agent-a",
+                status = "PUBLISHED", visibility = "public"
+            )
+        )
+    }
+
+    @Test
+    fun `drafts and private episodes of others never expose episode id`() {
+        // 他人草稿：实体默认 PUBLIC 可见性但未发布，不暴露
+        assertFalse(
+            RadioEpisodeRules.shouldExposeEpisodeIdToAgent(
+                creatorAgentId = "agent-b", viewerAgentId = "agent-a",
+                status = "DRAFT", visibility = "PUBLIC"
+            )
+        )
+        // 他人 private 已发布节目：查询入口已过滤，双保险不暴露
+        assertFalse(
+            RadioEpisodeRules.shouldExposeEpisodeIdToAgent(
+                creatorAgentId = "agent-b", viewerAgentId = "agent-a",
+                status = "PUBLISHED", visibility = "PRIVATE"
+            )
+        )
     }
 
     // ==================== share_episode 分享卡片 episode_id 提取 ====================

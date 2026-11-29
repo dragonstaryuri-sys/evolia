@@ -60,6 +60,26 @@ object RadioEpisodeRules {
     fun isOwnedByAgent(creatorAgentId: String, agentId: String): Boolean = creatorAgentId == agentId
 
     /**
+     * query_episodes 的 episode_id 暴露规则（纯函数，单测固化）：
+     * - 自己创建的节目：任意状态/可见性都返回 ID；
+     * - 他人创建的节目：仅「已发布且 PUBLIC」返回 ID——Agent 需要把别人的公开节目
+     *   share_episode 分享给 user / get_episode_content 读取正文，都是只读定位；
+     * - 他人草稿（实体默认 PUBLIC 可见性但未发布）与他人 PRIVATE 节目不暴露 ID。
+     * 写操作（改标题/改稿/音频/发布/可见性/删除）由 requireEpisodeOwnedByAgent
+     * 系统级拦截，与 ID 是否暴露无关。
+     */
+    fun shouldExposeEpisodeIdToAgent(
+        creatorAgentId: String,
+        viewerAgentId: String,
+        status: String,
+        visibility: String
+    ): Boolean {
+        if (isOwnedByAgent(creatorAgentId, viewerAgentId)) return true
+        return status == RadioEpisodeStatus.PUBLISHED &&
+            visibility.equals(RadioEpisodeVisibility.PUBLIC, ignoreCase = true)
+    }
+
+    /**
      * 按创作助手名解析 creator ID 集合（Agent 不知道自身/他人 ID，节目查询按名字过滤；
      * 纯函数供单测）：trim + 忽略大小写的精确匹配，同名助手全部命中（不区分具体是哪一个）。
      * [creators] 为 (助手 ID, 助手名) 快照；名字为空或无匹配返回空列表。
