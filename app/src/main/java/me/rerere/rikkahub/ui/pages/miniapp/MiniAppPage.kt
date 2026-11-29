@@ -24,11 +24,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import me.rerere.rikkahub.R
 import me.rerere.rikkahub.common.ui.components.EmptyPlaceholder
 import me.rerere.rikkahub.data.extensions.ExtensionRegistry
 import me.rerere.rikkahub.data.extensions.MiniAppBridgeSession
@@ -57,6 +60,7 @@ fun MiniAppPage(
     val storage = koinInject<MiniAppStorageService>()
     val application = koinInject<Application>()
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     val installed by registry.installedExtensions.collectAsState()
     val extension = installed.firstOrNull { it.appId == appId }
@@ -107,7 +111,7 @@ fun MiniAppPage(
     Scaffold(
         topBar = {
             OneUITopAppBar(
-                title = extension?.name ?: "小应用",
+                title = extension?.name ?: stringResource(R.string.mini_app_fallback_title),
                 largeTitle = false,
                 scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(),
                 navigationIcon = { BackButton() },
@@ -118,7 +122,7 @@ fun MiniAppPage(
             if (extension == null) {
                 // 扩展已卸载 / manifest 缺失
 EmptyPlaceholder(
-                    text = "小应用不存在或已被卸载",
+                    text = stringResource(R.string.mini_app_not_found),
                     modifier = Modifier.fillMaxSize().padding(32.dp)
                 )
             } else {
@@ -135,16 +139,22 @@ EmptyPlaceholder(
 
     // 权限授权确认弹窗（Manifest 申请状态与授权状态分离）
     pendingPermission?.let { permission ->
-        val permissionName = permissionDisplayName(permission)
+        val permissionName = permissionDisplayName(context, permission)
         AlertDialog(
             onDismissRequest = { pendingPermission = null },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             titleContentColor = MaterialTheme.colorScheme.onSurface,
             textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             shape = AppShapes.Dialog,
-            title = { Text("权限请求") },
+            title = { Text(stringResource(R.string.mini_app_permission_dialog_title)) },
             text = {
-                Text("「${extension?.name ?: "该小应用"}」请求使用「$permissionName」权限，是否授权？")
+                Text(
+                    stringResource(
+                        R.string.mini_app_permission_request_text,
+                        extension?.name ?: stringResource(R.string.mini_app_fallback_title),
+                        permissionName,
+                    )
+                )
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -152,11 +162,11 @@ EmptyPlaceholder(
                         registry.grantPermission(appId, permission, true)
                     }
                     pendingPermission = null
-                }) { Text("授权") }
+                }) { Text(stringResource(R.string.mini_app_permission_grant)) }
             },
             dismissButton = {
                 TextButton(onClick = { pendingPermission = null }) {
-                    Text("拒绝")
+                    Text(stringResource(R.string.mini_app_permission_deny))
                 }
             },
         )

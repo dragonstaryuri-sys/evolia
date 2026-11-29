@@ -22,10 +22,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import me.rerere.rikkahub.R
 import me.rerere.rikkahub.common.ui.components.EmptyPlaceholder
 import me.rerere.rikkahub.data.extensions.ExtensionCreator
 import me.rerere.rikkahub.data.extensions.InMemoryMiniAppStorage
@@ -124,7 +126,10 @@ fun MiniAppPreviewPage(
     Scaffold(
         topBar = {
             OneUITopAppBar(
-                title = "预览 · ${draft?.name ?: "草稿"}",
+                title = stringResource(
+                    R.string.mini_app_preview_title,
+                    draft?.name ?: stringResource(R.string.mini_app_draft),
+                ),
                 largeTitle = false,
                 scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(),
                 navigationIcon = { BackButton() },
@@ -134,7 +139,7 @@ fun MiniAppPreviewPage(
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
             if (manifest == null || session == null) {
 EmptyPlaceholder(
-                    text = "草稿不存在或 Manifest 解析失败，无法预览",
+                    text = stringResource(R.string.mini_app_preview_failed),
                     modifier = Modifier.fillMaxSize().padding(32.dp)
                 )
             } else {
@@ -145,7 +150,7 @@ EmptyPlaceholder(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
-                            "预览环境：数据仅临时保存，权限按 Manifest 声明判定；安装后以实际授权为准",
+                            stringResource(R.string.mini_app_preview_banner),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),

@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import kotlinx.coroutines.launch
@@ -101,7 +102,10 @@ fun SettingMiniAppsPage(
                 simplifyPreviewText = simplified
             }.onFailure { e ->
                 simplifyingToolId = null
-                toaster.show("简化失败：${e.message}", type = ToastType.Error)
+                toaster.show(
+                    context.getString(R.string.extension_toast_simplify_failed, e.message ?: ""),
+                    type = ToastType.Error,
+                )
             }
         }
     }
@@ -109,7 +113,7 @@ fun SettingMiniAppsPage(
     Scaffold(
         topBar = {
             OneUITopAppBar(
-                title = "小应用",
+                title = stringResource(R.string.setting_mini_apps_title),
                 scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(),
                 navigationIcon = { BackButton() },
             )
@@ -117,9 +121,13 @@ fun SettingMiniAppsPage(
     ) { padding ->
         if (extensions.isEmpty()) {
             EmptyPlaceholder(
-                text = "暂无已安装扩展",
+                text = stringResource(R.string.extension_empty_installed),
                 modifier = Modifier.fillMaxSize().padding(padding),
-                subText = "前往 发现 → 拓展中心 创建或导入扩展"
+                subText = stringResource(
+                    R.string.extension_empty_installed_hint,
+                    stringResource(R.string.discover_page_title),
+                    stringResource(R.string.extension_center_title),
+                )
             )
         } else {
             LazyColumn(
@@ -228,7 +236,7 @@ fun SettingMiniAppsPage(
                 }
                 if (extension.tools.isEmpty()) {
                     Text(
-                        "该扩展没有提供工具",
+                        stringResource(R.string.extension_no_tools),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -287,13 +295,25 @@ fun SettingMiniAppsPage(
                                         editingTool = tool
                                         editingDescription = config?.customDescription ?: tool.description
                                     }) {
-                                        Text(if (config?.customDescription != null) "编辑描述" else "自定义描述")
+                                        Text(
+                                            if (config?.customDescription != null) {
+                                                stringResource(R.string.extension_edit_desc)
+                                            } else {
+                                                stringResource(R.string.extension_custom_desc)
+                                            }
+                                        )
                                     }
                                     TextButton(
                                         enabled = simplifyingToolId == null,
                                         onClick = { simplifyTool(extension, tool) },
                                     ) {
-                                        Text(if (simplifyingToolId == tool.toolId) "简化中…" else "AI 简化")
+                                        Text(
+                                            if (simplifyingToolId == tool.toolId) {
+                                                stringResource(R.string.extension_simplifying)
+                                            } else {
+                                                stringResource(R.string.extension_ai_simplify)
+                                            }
+                                        )
                                     }
                                     if (config?.customDescription != null) {
                                         TextButton(onClick = {
@@ -301,7 +321,7 @@ fun SettingMiniAppsPage(
                                                 registry.setToolCustomDescription(extension.appId, tool.toolId, null)
                                             }
                                         }) {
-                                            Text("恢复默认")
+                                            Text(stringResource(R.string.extension_reset_desc))
                                         }
                                     }
                                 }
@@ -329,11 +349,11 @@ fun SettingMiniAppsPage(
                 }
                 editingTool = null
             },
-            title = "自定义描述：${tool.name}",
+            title = stringResource(R.string.extension_input_custom_desc, tool.name),
             value = editingDescription,
             onValueChange = { editingDescription = it },
-            confirmText = "保存",
-            dismissText = "取消",
+            confirmText = stringResource(R.string.save),
+            dismissText = stringResource(R.string.cancel),
         )
     }
 
@@ -349,18 +369,22 @@ fun SettingMiniAppsPage(
                 }
                 simplifyPreview = null
             },
-            title = "简化描述：${tool.name}",
+            title = stringResource(R.string.extension_input_simplify_desc, tool.name),
             value = simplifyPreviewText,
             onValueChange = { simplifyPreviewText = it },
-            confirmText = "应用",
-            dismissText = "取消",
+            confirmText = stringResource(R.string.extension_action_apply),
+            dismissText = stringResource(R.string.cancel),
         )
     }
 }
 
 @Composable
 internal fun TypeTag(type: String) {
-    val label = if (type == ExtensionType.MINI_APP) "Mini App" else "Tool"
+    val label = if (type == ExtensionType.MINI_APP) {
+        stringResource(R.string.extension_type_mini_app)
+    } else {
+        stringResource(R.string.extension_type_tool)
+    }
     Tag(type = TagType.INFO) {
         Text(label)
     }

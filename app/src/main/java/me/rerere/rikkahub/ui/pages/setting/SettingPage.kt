@@ -23,6 +23,7 @@ import me.rerere.rikkahub.data.datastore.isNotConfigured
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.hooks.rememberColorMode
 import me.rerere.rikkahub.ui.theme.ColorMode
+import me.rerere.rikkahub.ui.components.ui.BetaBadge
 import me.rerere.rikkahub.ui.components.ui.Select
 import me.rerere.rikkahub.utils.countChatFiles
 import me.rerere.rikkahub.ui.pages.setting.components.SettingsGroup
@@ -354,9 +355,10 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
 
                     // Mini Apps（Evolia Extensions，详设 13.4：统一扩展管理入口）
                     SettingGroupItem(
-                        title = "小应用",
-                        subtitle = "扩展工具与小应用管理（创建 / 导入 / 权限）",
+                        title = stringResource(R.string.setting_mini_apps_title),
+                        subtitle = stringResource(R.string.setting_mini_apps_desc),
                         icon = { Icon(Icons.Rounded.Widgets, null, modifier = Modifier.size(20.dp)) },
+                        titleBadge = { BetaBadge() },
                         onClick = { navController.navigate(Screen.SettingMiniApps) }
                     )
 

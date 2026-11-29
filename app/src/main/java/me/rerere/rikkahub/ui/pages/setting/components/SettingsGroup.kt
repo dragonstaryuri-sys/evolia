@@ -41,19 +41,28 @@ import me.rerere.rikkahub.ui.theme.groupContainerColor
 @Composable
 fun SettingsGroup(
     title: String,
+    badge: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Column(
         modifier = Modifier.padding(bottom = 16.dp), // 模块间的间距
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = 24.dp, bottom = 0.dp, top = 0.dp)
-        )
+        Row(
+            modifier = Modifier.padding(start = 24.dp, bottom = 0.dp, top = 0.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            if (badge != null) {
+                badge()
+            }
+        }
         Column(
             modifier = Modifier
                 .padding(horizontal = 16.dp)
@@ -70,6 +79,7 @@ fun SettingGroupItem(
     subtitle: String? = null,
     icon: (@Composable () -> Unit)? = null,
     trailing: @Composable (() -> Unit)? = null,
+    titleBadge: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)? = null
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -117,11 +127,19 @@ fun SettingGroupItem(
                 modifier = Modifier.weight(1f).padding(end = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (titleBadge != null) {
+                        titleBadge()
+                    }
+                }
                 if (subtitle != null) {
                     Text(
                         text = subtitle,

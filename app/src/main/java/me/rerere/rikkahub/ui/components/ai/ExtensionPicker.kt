@@ -27,9 +27,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import me.rerere.rikkahub.R
 import me.rerere.rikkahub.core.data.model.Assistant
 import me.rerere.rikkahub.data.extensions.ExtensionRegistry
 import me.rerere.rikkahub.data.extensions.ExtensionType
@@ -55,16 +57,18 @@ fun pickerCandidates(installed: List<InstalledExtension>, kind: String): List<In
     }
 }
 
+@Composable
 private fun pickerTitle(kind: String): String = if (kind == ExtensionType.MINI_APP) {
-    "Mini Apps"
+    stringResource(R.string.extension_kind_mini_apps)
 } else {
-    "Tools"
+    stringResource(R.string.extension_kind_tools)
 }
 
+@Composable
 private fun pickerEmptyText(kind: String): String = if (kind == ExtensionType.MINI_APP) {
-    "暂无包含工具的 Mini App"
+    stringResource(R.string.extension_picker_empty_mini_apps)
 } else {
-    "暂未安装工具扩展"
+    stringResource(R.string.extension_picker_empty_tools)
 }
 
 /**

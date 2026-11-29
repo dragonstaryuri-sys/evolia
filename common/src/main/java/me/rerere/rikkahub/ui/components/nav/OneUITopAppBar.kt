@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.sp
  * @param largeTitle false = 紧凑模式：不渲染 30% 高度的大标题占位区，
  *   仅保留状态栏 + 导航行（标题常驻），适用于内容较短、大标题区域
  *   永远不会收起的页面（2026-11-19 应用中心 / Mini App 页反馈）
+ * @param titleBadge 标题旁的附加徽章（如 Beta），大标题与收起态标题两处均跟随标题透明度渲染
  */
 @Composable
 fun OneUITopAppBar(
@@ -59,6 +60,7 @@ fun OneUITopAppBar(
     actions: @Composable RowScope.() -> Unit = {},
     titleMaxLines: Int = 2,
     largeTitle: Boolean = true,
+    titleBadge: (@Composable () -> Unit)? = null,
 ) {
     val configuration = LocalConfiguration.current
     val density = LocalDensity.current
@@ -134,15 +136,26 @@ fun OneUITopAppBar(
             // Collapsed title (appears when scrolled)
             Box(modifier = Modifier.weight(1f).padding(horizontal = 8.dp)) {
                 if (collapsedTitleAlpha > 0f) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontWeight = FontWeight.Bold
-                        ),
-                        maxLines = titleMaxLines,
-                        overflow = TextOverflow.Ellipsis,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = collapsedTitleAlpha)
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontWeight = FontWeight.Bold
+                            ),
+                            maxLines = titleMaxLines,
+                            overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = collapsedTitleAlpha),
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (titleBadge != null) {
+                            Box(modifier = Modifier.graphicsLayer { alpha = collapsedTitleAlpha }) {
+                                titleBadge()
+                            }
+                        }
+                    }
                 }
             }
 
@@ -164,21 +177,31 @@ fun OneUITopAppBar(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.displaySmall.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 32.sp,
-                        lineHeight = 38.sp
-                    ),
-                    maxLines = titleMaxLines,
-                    overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier
-                        .fillMaxWidth()
                         .padding(horizontal = 24.dp)
-                )
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.displaySmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 32.sp,
+                            lineHeight = 38.sp
+                        ),
+                        maxLines = titleMaxLines,
+                        overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (titleBadge != null) {
+                        Box(modifier = Modifier.graphicsLayer { alpha = expandedTitleAlpha }) {
+                            titleBadge()
+                        }
+                    }
+                }
             }
         }
     }

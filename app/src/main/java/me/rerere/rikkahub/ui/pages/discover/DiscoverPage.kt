@@ -27,6 +27,7 @@ import me.rerere.rikkahub.ui.pages.assistant.AssistantVM
 import me.rerere.rikkahub.ui.theme.AppShapes
 import org.koin.androidx.compose.koinViewModel
 import me.rerere.rikkahub.data.datastore.findModelById
+import me.rerere.rikkahub.ui.components.ui.BetaBadge
 import me.rerere.rikkahub.ui.components.ui.ChatModelWarningBanner
 import me.rerere.rikkahub.ui.components.ui.ProviderConfigWarningCard
 
@@ -168,9 +169,10 @@ fun DiscoverPage() {
             // 2026-11-19 由「应用中心」改名）
             item {
                 DiscoverItem(
-                    title = "拓展中心",
-                    description = "创建、导入与管理扩展工具和小应用",
+                    title = stringResource(R.string.extension_center_title),
+                    description = stringResource(R.string.extension_center_discover_desc),
                     icon = { Icon(Icons.Rounded.Apps, null, tint = MaterialTheme.colorScheme.primary) },
+                    badge = { BetaBadge() },
                     onClick = {
                         navController.navigate(Screen.ExtensionWorkshop)
                     }
@@ -185,6 +187,7 @@ private fun DiscoverItem(
     title: String,
     description: String,
     icon: @Composable () -> Unit,
+    badge: (@Composable () -> Unit)? = null,
     onClick: () -> Unit
 ) {
     Surface(
@@ -205,10 +208,18 @@ private fun DiscoverItem(
             }
             Spacer(Modifier.width(16.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                    )
+                    if (badge != null) {
+                        badge()
+                    }
+                }
                 Text(
                     text = description,
                     style = MaterialTheme.typography.bodySmall,

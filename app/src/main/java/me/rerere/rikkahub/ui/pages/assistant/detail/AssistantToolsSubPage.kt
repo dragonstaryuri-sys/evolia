@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import me.rerere.rikkahub.ui.components.ui.BetaBadge
 import me.rerere.rikkahub.ui.components.ui.HapticSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -549,11 +550,11 @@ fun AssistantToolsSubPage(
         if (pickerCandidates(installedExtensions, ExtensionType.MINI_APP).isNotEmpty() ||
             pickerCandidates(installedExtensions, ExtensionType.TOOL).isNotEmpty()
         ) {
-            SettingsGroup(title = "拓展工具") {
+            SettingsGroup(title = stringResource(R.string.assistant_tools_extension_title), badge = { BetaBadge() }) {
                 if (pickerCandidates(installedExtensions, ExtensionType.MINI_APP).isNotEmpty()) {
                     SettingGroupItem(
-                        title = "Mini Apps",
-                        subtitle = "授权助手调用小应用内的工具",
+                        title = stringResource(R.string.extension_kind_mini_apps),
+                        subtitle = stringResource(R.string.assistant_tools_mini_apps_desc),
                         trailing = {
                             ExtensionPickerButton(
                                 assistant = assistant,
@@ -566,8 +567,8 @@ fun AssistantToolsSubPage(
                 }
                 if (pickerCandidates(installedExtensions, ExtensionType.TOOL).isNotEmpty()) {
                     SettingGroupItem(
-                        title = "Tools",
-                        subtitle = "授权助手调用扩展工具",
+                        title = stringResource(R.string.extension_kind_tools),
+                        subtitle = stringResource(R.string.assistant_tools_tools_desc),
                         trailing = {
                             ExtensionPickerButton(
                                 assistant = assistant,

@@ -56,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import kotlinx.coroutines.Dispatchers
@@ -76,6 +77,7 @@ import me.rerere.rikkahub.data.extensions.InstalledExtension
 import me.rerere.rikkahub.ui.components.extension.ExtensionPermissionDialog
 import me.rerere.rikkahub.ui.components.extension.PendingExtensionPermissionRequest
 import me.rerere.rikkahub.ui.components.extension.permissionDisplayName
+import me.rerere.rikkahub.ui.components.ui.BetaBadge
 import me.rerere.rikkahub.ui.components.ui.ToastType
 
 
@@ -119,7 +121,11 @@ fun ExtensionWorkshopPage(
     }
 
     val pagerState = rememberPagerState { 3 }
-    val tabTitles = listOf("市场", "我的拓展", "草稿箱")
+    val tabTitles = listOf(
+        stringResource(R.string.extension_tab_market),
+        stringResource(R.string.extension_tab_installed),
+        stringResource(R.string.extension_tab_drafts),
+    )
 
     var showCreateDialog by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
@@ -153,11 +159,16 @@ fun ExtensionWorkshopPage(
             )
         }.onSuccess { ext ->
             toaster.show(
-                message = "已${if (isUpdate) "更新" else "安装"} ${ext.name} v${ext.version}",
+                message = context.getString(
+                    if (isUpdate) R.string.extension_toast_update_success
+                    else R.string.extension_toast_install_success,
+                    ext.name, ext.version,
+                ),
                 type = ToastType.Success,
             )
         }.onFailure { e ->
-            if (isUpdate) updateError = e.message ?: "更新失败" else importError = e.message ?: "导入失败"
+            if (isUpdate) updateError = e.message ?: context.getString(R.string.extension_update_failed)
+            else importError = e.message ?: context.getString(R.string.extension_import_failed)
         }
         if (isUpdate) updating = false else importing = false
         tempFile.delete()
@@ -167,7 +178,8 @@ fun ExtensionWorkshopPage(
     suspend fun handlePackageUri(uri: android.net.Uri, isUpdate: Boolean) {
         val tempFile = runCatching { ExtensionImportExport.copyToTempFile(context, uri) }
             .onFailure { e ->
-                if (isUpdate) updateError = e.message ?: "更新失败" else importError = e.message ?: "导入失败"
+                if (isUpdate) updateError = e.message ?: context.getString(R.string.extension_update_failed)
+                else importError = e.message ?: context.getString(R.string.extension_import_failed)
             }
             .getOrNull() ?: return
         val manifest = ExtensionImportExport.readManifestFromZip(tempFile)
@@ -217,9 +229,15 @@ fun ExtensionWorkshopPage(
                     }
                     tempFile.delete()
                 }.onSuccess {
-                    toaster.show(message = "已导出扩展包", type = ToastType.Success)
+                    toaster.show(
+                        message = context.getString(R.string.extension_toast_export_success),
+                        type = ToastType.Success,
+                    )
                 }.onFailure { e ->
-                    toaster.show(message = "导出失败：${e.message}", type = ToastType.Error)
+                    toaster.show(
+                        message = context.getString(R.string.extension_toast_export_failed, e.message ?: ""),
+                        type = ToastType.Error,
+                    )
                 }
             }
         }
@@ -238,7 +256,8 @@ fun ExtensionWorkshopPage(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             OneUITopAppBar(
-                title = "拓展中心",
+                title = stringResource(R.string.extension_center_title),
+                titleBadge = { BetaBadge() },
                 scrollBehavior = scrollBehavior,
                 navigationIcon = { BackButton() },
                 actions = {
@@ -248,11 +267,11 @@ fun ExtensionWorkshopPage(
                         },
                         enabled = !importing,
                     ) {
-                        Icon(Icons.Rounded.Input, contentDescription = "导入扩展包")
+                        Icon(Icons.Rounded.Input, contentDescription = stringResource(R.string.extension_cd_import_package))
                     }
                     // 新建拓展入口（2026-11-22：由草稿箱 FAB 移到右上角）
                     IconButton(onClick = { showCreateDialog = true }) {
-                        Icon(Icons.Rounded.Add, contentDescription = "新建拓展")
+                        Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.extension_cd_create))
                     }
                 },
             )
@@ -330,25 +349,33 @@ fun ExtensionWorkshopPage(
                         Text(extension.name, style = MaterialTheme.typography.titleLarge)
                         Spacer(Modifier.height(8.dp))
                         InfoRow("app_id", extension.appId)
-                        InfoRow("版本", "v${extension.version}")
+                        InfoRow(stringResource(R.string.extension_info_version), "v${extension.version}")
                         InfoRow(
-                            "类型",
-                            if (extension.extensionType == ExtensionType.MINI_APP) "Mini App" else "Tool Extension"
+                            stringResource(R.string.extension_info_type),
+                            if (extension.extensionType == ExtensionType.MINI_APP) {
+                                stringResource(R.string.extension_type_mini_app)
+                            } else {
+                                stringResource(R.string.extension_type_tool_extension)
+                            }
                         )
-                        InfoRow("来源", sourceLabel(extension.sourceType))
+                        InfoRow(stringResource(R.string.extension_info_source), sourceLabel(extension.sourceType))
                         // 2026-11-20：二次开发权限随包展示（能力层判定见 ExtensionCreator.requireEditable）
                         InfoRow(
-                            "二次开发",
-                            if (extension.manifest.isModificationAllowed) "允许" else "不允许"
+                            stringResource(R.string.extension_info_modification),
+                            if (extension.manifest.isModificationAllowed) {
+                                stringResource(R.string.extension_modification_allowed)
+                            } else {
+                                stringResource(R.string.extension_modification_denied)
+                            }
                         )
                         // 2026-11-19：权限改为基本信息内只读展示（授权状态见设置-小应用）
                         InfoRow(
-                            "权限",
-                            sheetPermissions.ifEmpty { listOf("无") }
-                                .joinToString("、") { permissionDisplayName(it) }
+                            stringResource(R.string.extension_info_permissions),
+                            sheetPermissions.ifEmpty { listOf(context.getString(R.string.extension_none)) }
+                                .joinToString(", ") { permissionDisplayName(context, it) }
                         )
                         InfoRow(
-                            "安装时间",
+                            stringResource(R.string.extension_info_installed_at),
                             SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
                                 .format(Date(extension.installedAt))
                         )
@@ -362,7 +389,7 @@ fun ExtensionWorkshopPage(
                         ) {
                             Icon(Icons.Rounded.PlayArrow, contentDescription = null)
                             Spacer(Modifier.width(4.dp))
-                            Text("打开小应用")
+                            Text(stringResource(R.string.extension_open_mini_app))
                         }
                     }
                 }
@@ -381,7 +408,8 @@ fun ExtensionWorkshopPage(
                                         navController.navigate(Screen.ExtensionCreator(meta.draftId))
                                     }.onFailure { e ->
                                         toaster.show(
-                                            message = e.message ?: "创建开发版本失败",
+                                            message = e.message
+                                                ?: context.getString(R.string.extension_toast_create_dev_failed),
                                             type = ToastType.Error,
                                         )
                                     }
@@ -392,9 +420,9 @@ fun ExtensionWorkshopPage(
                             Spacer(Modifier.width(4.dp))
                             Text(
                                 if (sheetDraft != null) {
-                                    "继续开发（草稿 v${sheetDraft.version}）"
+                                    stringResource(R.string.extension_continue_develop, sheetDraft.version)
                                 } else {
-                                    "开发新版本（v→自动递增）"
+                                    stringResource(R.string.extension_develop_new_version)
                                 }
                             )
                         }
@@ -405,7 +433,7 @@ fun ExtensionWorkshopPage(
                     item {
                         Column {
                             Text(
-                                "工具配置（全局启用；描述编辑在 设置 → 小应用）",
+                                stringResource(R.string.extension_tool_config_hint),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -450,7 +478,7 @@ fun ExtensionWorkshopPage(
                     ) {
                         Icon(Icons.Rounded.Refresh, contentDescription = null)
                         Spacer(Modifier.width(4.dp))
-                        Text("更新（导入 .evolia 扩展包）")
+                        Text(stringResource(R.string.extension_btn_update))
                     }
                     TextButton(
                         onClick = {
@@ -461,12 +489,12 @@ fun ExtensionWorkshopPage(
                     ) {
                         Icon(Icons.Rounded.FileUpload, contentDescription = null)
                         Spacer(Modifier.width(4.dp))
-                        Text("导出扩展包")
+                        Text(stringResource(R.string.extension_export_package))
                     }
                     TextButton(onClick = { showUninstallDialog = true }) {
                         Icon(Icons.Rounded.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
                         Spacer(Modifier.width(4.dp))
-                        Text("卸载", color = MaterialTheme.colorScheme.error)
+                        Text(stringResource(R.string.extension_uninstall), color = MaterialTheme.colorScheme.error)
                     }
                 }
             }
@@ -481,11 +509,11 @@ fun ExtensionWorkshopPage(
             titleContentColor = MaterialTheme.colorScheme.onSurface,
             textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             shape = AppShapes.Dialog,
-            title = { Text("导出扩展包") },
+            title = { Text(stringResource(R.string.extension_export_package)) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     Text(
-                        "是否允许导入者二次开发（修改源码 / 创建新版本）？该选择写入扩展包 Manifest，重新导入不丢失。",
+                        stringResource(R.string.extension_export_dialog_body),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -496,9 +524,9 @@ fun ExtensionWorkshopPage(
                     ) {
                         RadioButton(selected = exportAllowModification, onClick = { exportAllowModification = true })
                         Column {
-                            Text("允许二次开发", style = MaterialTheme.typography.bodyMedium)
+                            Text(stringResource(R.string.extension_export_allow), style = MaterialTheme.typography.bodyMedium)
                             Text(
-                                "导入者可修改源码、创建新版本",
+                                stringResource(R.string.extension_export_allow_desc),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -510,9 +538,9 @@ fun ExtensionWorkshopPage(
                     ) {
                         RadioButton(selected = !exportAllowModification, onClick = { exportAllowModification = false })
                         Column {
-                            Text("不允许二次开发", style = MaterialTheme.typography.bodyMedium)
+                            Text(stringResource(R.string.extension_export_deny), style = MaterialTheme.typography.bodyMedium)
                             Text(
-                                "导入者仅可安装、使用与修改运行配置（应用内限制）",
+                                stringResource(R.string.extension_export_deny_desc),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -528,13 +556,13 @@ fun ExtensionWorkshopPage(
                         sheetExtension = null
                         exportLauncher.launch("${target.appId}_${target.version}.evolia")
                     }
-                }) { Text("导出") }
+                }) { Text(stringResource(R.string.extension_action_export)) }
             },
             dismissButton = {
                 TextButton(onClick = {
                     showExportDialog = false
                     exportTarget = null
-                }) { Text("取消") }
+                }) { Text(stringResource(R.string.cancel)) }
             },
         )
     }
@@ -550,10 +578,10 @@ fun ExtensionWorkshopPage(
                     refreshKey++
                 }
             },
-            title = "删除草稿",
-            text = "确定删除草稿「${target.name}」（v${target.version}）吗？未安装的开发内容将丢失。",
-            confirmText = "删除",
-            dismissText = "取消",
+            title = stringResource(R.string.extension_delete_draft_title),
+            text = stringResource(R.string.extension_delete_draft_text, target.name, target.version),
+            confirmText = stringResource(R.string.delete),
+            dismissText = stringResource(R.string.cancel),
             dangerous = true,
         )
     }
@@ -571,7 +599,10 @@ fun ExtensionWorkshopPage(
                         refreshKey++
                         navController.navigate(Screen.ExtensionCreator(meta.draftId))
                     }.onFailure { e ->
-                        toaster.show(message = e.message ?: "创建失败", type = ToastType.Error)
+                        toaster.show(
+                            message = e.message ?: context.getString(R.string.extension_toast_create_failed),
+                            type = ToastType.Error,
+                        )
                     }
                 }
             },
@@ -598,20 +629,23 @@ fun ExtensionWorkshopPage(
                 scope.launch {
                     runCatching { installer.uninstall(appId, deleteMiniAppData = deleteData) }
                         .onSuccess {
-                            toaster.show(message = "已卸载", type = ToastType.Success)
+                            toaster.show(
+                                message = context.getString(R.string.extension_toast_uninstalled),
+                                type = ToastType.Success,
+                            )
                         }
                         .onFailure { e ->
                             toaster.show(
-                                message = "卸载失败：${e.message}",
+                                message = context.getString(R.string.extension_toast_uninstall_failed, e.message ?: ""),
                                 type = ToastType.Error,
                             )
                         }
                 }
             },
-            title = "卸载扩展",
-            text = "是否卸载「${target?.name.orEmpty()}」？",
-            confirmText = "卸载",
-            dismissText = "取消",
+            title = stringResource(R.string.extension_uninstall_title),
+            text = stringResource(R.string.extension_uninstall_text, target?.name.orEmpty()),
+            confirmText = stringResource(R.string.extension_uninstall),
+            dismissText = stringResource(R.string.cancel),
             dangerous = true,
             content = {
                 Spacer(Modifier.height(8.dp))
@@ -622,7 +656,7 @@ fun ExtensionWorkshopPage(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        "同时删除应用数据（默认保留）",
+                        stringResource(R.string.extension_uninstall_delete_data),
                         style = MaterialTheme.typography.bodySmall,
                         color = if (uninstallDeleteData) MaterialTheme.colorScheme.error
                         else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -643,13 +677,13 @@ fun ExtensionWorkshopPage(
             titleContentColor = MaterialTheme.colorScheme.onSurface,
             textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             shape = AppShapes.Dialog,
-            title = { Text("导入失败") },
+            title = { Text(stringResource(R.string.extension_import_failed)) },
             text = { Text(error) },
             confirmButton = {
                 TextButton(onClick = {
                     importError = null
                     updateError = null
-                }) { Text("知道了") }
+                }) { Text(stringResource(R.string.extension_btn_got_it)) }
             },
         )
     }
@@ -668,8 +702,12 @@ fun ExtensionWorkshopPage(
             onDismiss = { dismissed ->
                 dismissed.tempZipFile?.delete()
                 pendingPermissionRequest = null
+                val action = context.getString(
+                    if (dismissed.isUpdate) R.string.extension_action_update
+                    else R.string.extension_action_install
+                )
                 toaster.show(
-                    message = "需要授予权限才能${if (dismissed.isUpdate) "更新" else "安装"}，已取消",
+                    message = context.getString(R.string.extension_permission_denied_toast, action),
                     type = ToastType.Warning,
                 )
             },
@@ -683,7 +721,7 @@ fun ExtensionWorkshopPage(
 private fun MarketTab() {
     Box(modifier = Modifier.fillMaxSize()) {
         EmptyPlaceholder(
-            text = "拓展市场开发中\n后续版本将提供扩展浏览、下载与安装",
+            text = stringResource(R.string.extension_market_placeholder),
             icon = Icons.Rounded.Storefront,
             modifier = Modifier.fillMaxSize().padding(32.dp),
         )
@@ -703,7 +741,7 @@ private fun InstalledExtensionsTab(
     if (extensions.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize()) {
             EmptyPlaceholder(
-                text = "还没有安装任何扩展\n可导入 .evolia 扩展包，或在草稿箱开发后安装",
+                text = stringResource(R.string.extension_installed_empty),
                 icon = Icons.Rounded.Input,
                 modifier = Modifier.fillMaxSize().padding(32.dp),
             )
@@ -738,7 +776,7 @@ private fun InstalledExtensionsTab(
                             if (activeDraft != null) {
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    "有新版本开发中 v${activeDraft.version}",
+                                    stringResource(R.string.extension_badge_dev_in_progress, activeDraft.version),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.tertiary,
                                 )
@@ -766,7 +804,7 @@ private fun InstalledExtensionsTab(
                         onClick = { onUninstall(extension) },
                     ) {
                         Text(
-                            "卸载",
+                            stringResource(R.string.extension_uninstall),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.error,
                         )
@@ -793,7 +831,7 @@ private fun DraftsTab(
             ) {
                 Spacer(Modifier.weight(1f))
                 EmptyPlaceholder(
-                    text = "草稿箱是空的\n点击右上角 + 新建拓展",
+                    text = stringResource(R.string.extension_drafts_empty),
                     icon = Icons.Rounded.Add,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -823,11 +861,15 @@ private fun DraftsTab(
                             Spacer(Modifier.width(8.dp))
                             TypeTag(draft.extensionType)
                         }
+                        val base = draft.baseVersion
+                        val basedOn = if (base != null) {
+                            stringResource(R.string.extension_based_on, base)
+                        } else null
                         Text(
                             buildString {
                                 append("v${draft.version}")
-                                if (draft.baseVersion != null) {
-                                    append(" · 基于 v${draft.baseVersion} 开发")
+                                if (basedOn != null) {
+                                    append(" · $basedOn")
                                 }
                                 append(" · ${draft.appId}")
                             },
@@ -837,8 +879,11 @@ private fun DraftsTab(
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                "修改于 " + SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
-                                    .format(Date(draft.updatedAt)),
+                                stringResource(
+                                    R.string.extension_modified_at,
+                                    SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+                                        .format(Date(draft.updatedAt)),
+                                ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -853,7 +898,7 @@ private fun DraftsTab(
                     IconButton(onClick = { onDeleteDraft(draft) }) {
                         Icon(
                             Icons.Rounded.Delete,
-                            contentDescription = "删除草稿",
+                            contentDescription = stringResource(R.string.extension_delete_draft_title),
                             tint = MaterialTheme.colorScheme.error,
                         )
                     }
@@ -864,11 +909,12 @@ private fun DraftsTab(
 }
 
 /** 草稿校验状态文案（需求一.3「简单的开发状态」） */
+@Composable
 private fun draftValidationLabel(level: String?): String = when (level) {
-    ExtensionDraftValidator.Level.PASS.name -> "校验通过"
-    ExtensionDraftValidator.Level.WARN.name -> "有警告"
-    ExtensionDraftValidator.Level.FAIL.name -> "校验失败"
-    else -> "未校验"
+    ExtensionDraftValidator.Level.PASS.name -> stringResource(R.string.extension_validation_pass)
+    ExtensionDraftValidator.Level.WARN.name -> stringResource(R.string.extension_validation_warn)
+    ExtensionDraftValidator.Level.FAIL.name -> stringResource(R.string.extension_validation_fail)
+    else -> stringResource(R.string.extension_validation_not_run)
 }
 
 @Composable
@@ -892,10 +938,11 @@ private fun InfoRow(label: String, value: String) {
     }
 }
 
+@Composable
 private fun sourceLabel(sourceType: String): String = when (sourceType) {
-    "LOCAL_CREATED" -> "本地创建"
-    "LOCAL_IMPORT" -> "本地导入"
+    "LOCAL_CREATED" -> stringResource(R.string.extension_source_local_created)
+    "LOCAL_IMPORT" -> stringResource(R.string.extension_source_local_import)
     "GITHUB" -> "GitHub"
-    "BUILTIN" -> "内置"
+    "BUILTIN" -> stringResource(R.string.extension_source_builtin)
     else -> sourceType
 }

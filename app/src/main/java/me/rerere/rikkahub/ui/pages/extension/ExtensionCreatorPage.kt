@@ -43,6 +43,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -56,6 +57,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.rerere.rikkahub.AppScope
+import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.common.ui.components.InputDialog
 import me.rerere.rikkahub.data.extensions.ExtensionCreator
@@ -125,7 +127,7 @@ internal fun CreateDraftDialog(
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         shape = AppShapes.Dialog,
-        title = { Text("新建扩展草稿") },
+        title = { Text(stringResource(R.string.extension_create_draft_title)) },
         text = {
             // 内容可滚动：窗口 RESIZE 后高度不足时仍可完整看到输入框
             Column(
@@ -134,12 +136,12 @@ internal fun CreateDraftDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("扩展名称") },
+                    label = { Text(stringResource(R.string.extension_draft_name_label)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(12.dp))
-                Text("选择模板", style = MaterialTheme.typography.labelMedium)
+                Text(stringResource(R.string.extension_choose_template), style = MaterialTheme.typography.labelMedium)
                 ExtensionTemplates.TEMPLATES.forEach { template ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -158,10 +160,10 @@ internal fun CreateDraftDialog(
                     onConfirm(name.trim(), template?.type ?: ExtensionType.TOOL, selectedTemplate)
                 },
                 enabled = name.isNotBlank(),
-            ) { Text("创建") }
+            ) { Text(stringResource(R.string.create)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         },
     )
 }
@@ -198,6 +200,7 @@ private fun DraftEditorScreen(
 
     val registry = koinInject<ExtensionRegistry>()
     val toaster = LocalToaster.current
+    val context = LocalContext.current
     // 安装权限确认（2026-11-19）：安装前预扫描 manifest，
     // 需要新授权的权限先弹窗，被拒则放弃本次安装
     var pendingPermissionRequest by remember { mutableStateOf<PendingExtensionPermissionRequest?>(null) }
@@ -288,7 +291,10 @@ private fun DraftEditorScreen(
             installer.installFromDirectory(sourceDir, grantNewPermissions = grantNewPermissions)
         }
             .onSuccess { ext ->
-                toaster.show(message = "已安装 ${ext.name} v${ext.version}", type = ToastType.Success)
+                toaster.show(
+                    message = context.getString(R.string.extension_toast_install_success, ext.name, ext.version),
+                    type = ToastType.Success,
+                )
                 // 安装成功：工作区删除（草稿移入我的拓展），跳转拓展中心
                 withContext(Dispatchers.IO + NonCancellable) { creator.deleteDraft(draftId) }
                 navController.navigate(Screen.ExtensionWorkshop) {
@@ -297,7 +303,7 @@ private fun DraftEditorScreen(
             }
             .onFailure { e ->
                 installing = false
-                installError = e.message ?: "安装失败"
+                installError = e.message ?: context.getString(R.string.extension_install_failed)
             }
         installing = false
     }
@@ -338,7 +344,7 @@ private fun DraftEditorScreen(
             refreshMeta()
             when {
                 result == null -> {
-                    installError = "草稿不存在"
+                    installError = context.getString(R.string.extension_draft_missing)
                 }
 
                 result.errors.isNotEmpty() -> {
@@ -364,7 +370,7 @@ private fun DraftEditorScreen(
     Scaffold(
         topBar = {
             OneUITopAppBar(
-                title = draftMeta?.name ?: "编辑草稿",
+                title = draftMeta?.name ?: stringResource(R.string.extension_editor_fallback_title),
                 largeTitle = false,
                 scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(),
                 navigationIcon = { BackButton { navController.popBackStack() } },
@@ -379,19 +385,25 @@ private fun DraftEditorScreen(
                                 }
                             },
                         ) {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = "预览")
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = stringResource(R.string.extension_cd_preview))
                         }
                     }
                     IconButton(
                         onClick = {
                             scope.launch {
                                 val saved = saveCurrentFile()
-                                if (saved != null) toaster.show("已保存 $selectedFile", type = ToastType.Success, duration = TOAST_DURATION_MEDIUM)
+                                if (saved != null) {
+                                    toaster.show(
+                                        context.getString(R.string.extension_toast_saved, saved),
+                                        type = ToastType.Success,
+                                        duration = TOAST_DURATION_MEDIUM,
+                                    )
+                                }
                             }
                         },
                         enabled = dirty && selectedFile != null,
                     ) {
-                        Icon(Icons.Rounded.Save, contentDescription = "保存")
+                        Icon(Icons.Rounded.Save, contentDescription = stringResource(R.string.extension_cd_save))
                     }
                 },
             )
@@ -403,13 +415,18 @@ private fun DraftEditorScreen(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                val base = draftMeta?.baseVersion
+                val basedOn = if (base != null) {
+                    stringResource(R.string.extension_based_on, base)
+                } else null
                 Text(
                     buildString {
                         append("v${draftMeta?.version ?: "?"}")
-                        if (draftMeta?.baseVersion != null) {
-                            append(" · 基于 v${draftMeta?.baseVersion} 开发")
+                        if (basedOn != null) {
+                            append(" · $basedOn")
                         }
-                        append(" · 版本号由系统管理")
+                        append(" · ")
+                        append(stringResource(R.string.extension_version_system_managed))
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -435,7 +452,7 @@ private fun DraftEditorScreen(
                     )
                 }
                 IconButton(onClick = { showNewFileDialog = true }) {
-                    Icon(Icons.Rounded.Add, contentDescription = "新建文件")
+                    Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.extension_cd_new_file))
                 }
             }
 
@@ -448,7 +465,7 @@ private fun DraftEditorScreen(
                 },
                 modifier = Modifier.fillMaxSize().weight(1f).padding(horizontal = 16.dp),
                 textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                label = { Text(selectedFile ?: "未选择文件") },
+                label = { Text(selectedFile ?: stringResource(R.string.extension_no_file_selected)) },
             )
 
             // 操作行：校验 / 安装（安装前自动重新校验）
@@ -466,14 +483,17 @@ private fun DraftEditorScreen(
                         }
                     }
                 }) {
-                    Text("校验")
+                    Text(stringResource(R.string.extension_btn_validate))
                 }
                 Spacer(Modifier.width(12.dp))
                 TextButton(
                     onClick = { startInstall() },
                     enabled = !installing,
                 ) {
-                    Text(if (installing) "安装中…" else "校验并安装")
+                    Text(
+                        if (installing) stringResource(R.string.extension_install_running)
+                        else stringResource(R.string.extension_btn_validate_install)
+                    )
                 }
             }
         }
@@ -490,9 +510,9 @@ private fun DraftEditorScreen(
             title = {
                 Text(
                     when {
-                        ui.errors.isNotEmpty() -> "校验未通过"
-                        ui.warnings.isNotEmpty() -> "校验通过（有警告）"
-                        else -> "校验通过"
+                        ui.errors.isNotEmpty() -> stringResource(R.string.extension_validation_dialog_failed)
+                        ui.warnings.isNotEmpty() -> stringResource(R.string.extension_validation_dialog_warn)
+                        else -> stringResource(R.string.extension_validation_pass)
                     }
                 )
             },
@@ -504,7 +524,7 @@ private fun DraftEditorScreen(
                     if (ui.errors.isEmpty() && ui.warnings.isEmpty()) {
                         item {
                             Text(
-                                "扩展包校验通过，可以安装。",
+                                stringResource(R.string.extension_validation_ok_text),
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
@@ -512,7 +532,7 @@ private fun DraftEditorScreen(
                     if (ui.errors.isNotEmpty()) {
                         item {
                             Text(
-                                "错误（阻断安装）",
+                                stringResource(R.string.extension_errors_header),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.error,
                             )
@@ -528,7 +548,7 @@ private fun DraftEditorScreen(
                     if (ui.warnings.isNotEmpty()) {
                         item {
                             Text(
-                                "警告（不阻断，安装后可实测）",
+                                stringResource(R.string.extension_warnings_header),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.tertiary,
                             )
@@ -549,9 +569,9 @@ private fun DraftEditorScreen(
                     TextButton(onClick = {
                         validationUi = null
                         scope.launch { installAfterChecks() }
-                    }) { Text("仍要安装") }
+                    }) { Text(stringResource(R.string.extension_install_anyway)) }
                 } else {
-                    TextButton(onClick = { validationUi = null }) { Text("知道了") }
+                    TextButton(onClick = { validationUi = null }) { Text(stringResource(R.string.extension_btn_got_it)) }
                 }
             },
         )
@@ -565,10 +585,10 @@ private fun DraftEditorScreen(
             titleContentColor = MaterialTheme.colorScheme.onSurface,
             textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             shape = AppShapes.Dialog,
-            title = { Text("无法安装") },
+            title = { Text(stringResource(R.string.extension_install_error_title)) },
             text = { Text(error) },
             confirmButton = {
-                TextButton(onClick = { installError = null }) { Text("知道了") }
+                TextButton(onClick = { installError = null }) { Text(stringResource(R.string.extension_btn_got_it)) }
             },
         )
     }
@@ -587,7 +607,12 @@ private fun DraftEditorScreen(
             onDismiss = { dismissed ->
                 pendingPermissionRequest = null
                 scope.launch {
-                    toaster.show("需要授予权限才能安装，已取消")
+                    toaster.show(
+                        context.getString(
+                            R.string.extension_permission_denied_toast,
+                            context.getString(R.string.extension_action_install),
+                        )
+                    )
                 }
             },
         )
@@ -610,14 +635,14 @@ private fun DraftEditorScreen(
                 showNewFileDialog = false
                 newFilePath = ""
             },
-            title = "新建文件",
+            title = stringResource(R.string.extension_new_file_title),
             value = newFilePath,
             onValueChange = { newFilePath = it },
-            confirmText = "创建",
+            confirmText = stringResource(R.string.create),
             confirmEnabled = newFilePath.isNotBlank(),
-            label = "相对路径（如 web/app.js）",
+            label = stringResource(R.string.extension_new_file_label),
             singleLine = true,
-            dismissText = "取消",
+            dismissText = stringResource(R.string.cancel),
         )
     }
 }
