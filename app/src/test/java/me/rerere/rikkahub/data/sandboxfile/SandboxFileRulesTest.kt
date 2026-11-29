@@ -263,6 +263,11 @@ class SandboxFileRulesTest {
             "img",
             SandboxFileRules.groupKeyOf(fileOf("a", "x.webp", SandboxFileSource.GENERATED_IMAGE))
         )
+        // Agent 生图按助手归档的子目录 → genimg 组
+        assertEquals(
+            "genimg:assistantA",
+            SandboxFileRules.groupKeyOf(fileOf("a2", "assistantA/img.webp", SandboxFileSource.GENERATED_IMAGE))
+        )
         assertEquals(
             "sandbox:assistantA",
             SandboxFileRules.groupKeyOf(fileOf("b", "assistantA/out.png", SandboxFileSource.PYTHON_SANDBOX))

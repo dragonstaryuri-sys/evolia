@@ -485,34 +485,72 @@ class LocalTools(
             ),
             Tool(
                 name = "list_sandbox_files",
-                description = "列出此助手的 Python 沙盒中的所有文件（沙盒以助手为边界，跨会话共享）。返回文件名、大小、是否为图像以及可以直接包含在回复中的 markdown 链接。",
+                description = "列出此助手的 Python 沙盒中的所有文件（沙盒以助手为边界，跨会话共享），或列出本助手生成的图片。type=file（默认）时返回文件名、大小、是否为图像以及可以直接包含在回复中的 markdown 链接；type=image 时列出全局生图目录中的图片（含本助手生成的图片与历史/图库图片），返回文件名、相对路径、大小、生成提示词与 markdown 链接。",
                 parameters = {
                     InputSchema.Obj(
-                        properties = buildJsonObject { },
+                        properties = buildJsonObject {
+                            put("type", buildJsonObject {
+                                put("type", "string")
+                                put("description", "要列出的内容类型：file = 沙盒文件（默认），image = 生图产物")
+                                put("enum", JsonArray(listOf(JsonPrimitive("file"), JsonPrimitive("image"))))
+                            })
+                        },
                         required = emptyList()
                     )
                 },
                 execute = {
+                    val listType = it.jsonObject["type"]?.jsonPrimitive?.contentOrNull ?: "file"
                     try {
-                        val files = pythonSandbox.listFiles(assistantId)
-                        buildJsonObject {
-                            put(
-                                "files", kotlinx.serialization.json.JsonArray(
-                                    files.map { file ->
-                                        buildJsonObject {
-                                            val uri = pythonSandbox.getFileUri(assistantId, file.name)
-                                            put("name", file.name)
-                                            put("size", file.size)
-                                            put("is_image", file.isImage)
-                                            put("mime", file.mimeType)
-                                            put("uri", uri.toString())
-                                            put(
-                                                "markdown_link",
-                                                if (file.isImage) "![${file.name}]($uri)" else "[${file.name}]($uri)"
-                                            )
+                        if (listType == "image") {
+                            // 生图目录：本助手子目录 + 历史平铺图片（旧布局与生图页产物），按修改时间倒序限量
+                            val imagesRoot = context.getImagesDir()
+                            val imageFiles = imagesRoot.walkTopDown()
+                                .filter { it.isFile && it.extension.lowercase() in listOf("png", "jpg", "jpeg", "webp") }
+                                .sortedByDescending { it.lastModified() }
+                                .take(50)
+                                .toList()
+                            val promptByPath = genMediaRepository.getAllMediaList().associate { it.path to it.prompt }
+                            buildJsonObject {
+                                put(
+                                    "images", kotlinx.serialization.json.JsonArray(
+                                        imageFiles.map { file ->
+                                            buildJsonObject {
+                                                val uri = android.net.Uri.fromFile(file)
+                                                val relPath = file.relativeTo(imagesRoot).path
+                                                put("name", file.name)
+                                                put("relative_path", relPath)
+                                                put("size", file.length())
+                                                // genmedia 库记录的 path = "images/<相对路径>"，匹配上则透出提示词供模型识别图片
+                                                promptByPath["images/$relPath"]?.takeIf { it.isNotBlank() }?.let { put("prompt", it) }
+                                                put("uri", uri.toString())
+                                                put("markdown_link", "![${file.name}]($uri)")
+                                            }
                                         }
-                                    }
-                                ))
+                                    )
+                                )
+                            }
+                        } else {
+                            val files = pythonSandbox.listFiles(assistantId)
+                            buildJsonObject {
+                                put(
+                                    "files", kotlinx.serialization.json.JsonArray(
+                                        files.map { file ->
+                                            buildJsonObject {
+                                                val uri = pythonSandbox.getFileUri(assistantId, file.name)
+                                                put("name", file.name)
+                                                put("size", file.size)
+                                                put("is_image", file.isImage)
+                                                put("mime", file.mimeType)
+                                                put("uri", uri.toString())
+                                                put(
+                                                    "markdown_link",
+                                                    if (file.isImage) "![${file.name}]($uri)" else "[${file.name}]($uri)"
+                                                )
+                                            }
+                                        }
+                                    )
+                                )
+                            }
                         }
                     } catch (e: Exception) {
                         buildJsonObject { put("error", e.message ?: "列出文件失败") }
@@ -2823,7 +2861,7 @@ class LocalTools(
         )
     }
 
-    fun getImageGenerationTools(): List<Tool> {
+    fun getImageGenerationTools(assistantId: Uuid): List<Tool> {
         // 检查全局配置的生图模型是否支持图片输入
         val settings = settingsStore.settingsFlow.value
         val imageGenModel = settings.findModelById(settings.imageGenerationModelId)
@@ -2967,7 +3005,8 @@ class LocalTools(
                             }
 
                             val generatedFiles = mutableListOf<JsonObject>()
-                            val imagesDir = context.getImagesDir()
+                            // Agent 生图按助手分目录存放（与沙箱助手边界一致），生图页产物仍在全局根
+                            val imagesDir = File(context.getImagesDir(), assistantId.toString())
 
                             items.forEachIndexed { index, item ->
                                 val timestamp = System.currentTimeMillis()
@@ -2976,7 +3015,7 @@ class LocalTools(
 
                                 context.createCompressedImageFromBase64(item.data, imageFile.absolutePath, 80)
 
-                                val relativePath = "images/${imageFile.name}"
+                                val relativePath = "images/${assistantId}/${imageFile.name}"
                                 val entity = GenMediaEntity(
                                     path = relativePath,
                                     modelId = model.displayName,
@@ -3218,7 +3257,7 @@ class LocalTools(
         // fetch_url_content 由 ChatService 的 searchEnabled 统一管控（搜索开启即自动注册，
         // 无独立开关）；此处不再按 WebPageReader 选项重复注册，否则请求体 tools 会出现同名项，
         // DeepSeek 会以 "Tool names must be unique" 拒绝请求。
-        if (options.contains(LocalToolOption.ImageGeneration)) tools.addAll(getImageGenerationTools())
+        if (options.contains(LocalToolOption.ImageGeneration)) tools.addAll(getImageGenerationTools(assistantId))
         if (options.contains(LocalToolOption.CallControl)) {
             tools.addAll(getCallControlTools(assistantId, conversationId))
         }

@@ -216,7 +216,7 @@ object SandboxFileRules {
     // 分组展示（按来源 + 第一级子目录聚簇）
     // ------------------------------------------------------------------
 
-    /** 生图来源的分组键（平铺无子目录，整源一组） */
+    /** 生图来源的分组键（平铺无子目录：历史图片与生图页产物，整源一组） */
     const val GROUP_KEY_GENERATED_IMAGES = "img"
 
     /** python_sandbox 根目录直属文件的分组键（罕见，兜底组） */
@@ -224,13 +224,17 @@ object SandboxFileRules {
 
     /**
      * 分组键：来源 + 第一级子目录。
-     * - 生图来源 → [GROUP_KEY_GENERATED_IMAGES]
+     * - 生图来源（平铺）→ [GROUP_KEY_GENERATED_IMAGES]
+     * - 生图来源（子目录，Agent 生图按助手归档）→ "genimg:<dirName>"（dirName=助手 id）
      * - 沙箱根目录直属文件 → [GROUP_KEY_SANDBOX_ROOT]
      * - 沙箱子目录文件 → "sandbox:<dirName>"（新布局 dirName=助手 id，旧布局=会话 id）
      */
     fun groupKeyOf(file: SandboxFileInfo): String {
         return when (file.source) {
-            SandboxFileSource.GENERATED_IMAGE -> GROUP_KEY_GENERATED_IMAGES
+            SandboxFileSource.GENERATED_IMAGE -> {
+                val dir = file.topLevelDir
+                if (dir.isNullOrBlank()) GROUP_KEY_GENERATED_IMAGES else "genimg:$dir"
+            }
             SandboxFileSource.PYTHON_SANDBOX -> {
                 val dir = file.topLevelDir
                 if (dir.isNullOrBlank()) GROUP_KEY_SANDBOX_ROOT else "sandbox:$dir"

@@ -42,6 +42,8 @@ data class SandboxFileUiState(
     val operating: Boolean = false,
     /** 当前预览的图片文件（null = 关闭预览） */
     val previewFile: SandboxFileInfo? = null,
+    /** 已折叠的分组键集合（默认全部展开，两 Tab 共享同一折叠状态） */
+    val collapsedGroups: Set<String> = emptySet(),
 )
 
 /**
@@ -102,7 +104,7 @@ class SandboxFileVM(
 
     /**
      * 解析分组展示标签。
-     * 优先级：生图固定组 > 助手名（新沙箱布局）> 会话标题（旧布局，轻量查询）> 回退短名。
+     * 优先级：生图固定组 > 助手生图组（genimg:）> 助手名（新沙箱布局）> 会话标题（旧布局，轻量查询）> 回退短名。
      */
     private suspend fun resolveGroupLabels(files: List<SandboxFileInfo>): Map<String, String> =
         withContext(Dispatchers.IO) {
@@ -111,10 +113,17 @@ class SandboxFileVM(
                 .associate { it.id.toString() to it.name }
             val titleCache = mutableMapOf<String, String?>()
             keys.associate { key ->
-                val label = when (key) {
-                    SandboxFileRules.GROUP_KEY_GENERATED_IMAGES ->
+                val label = when {
+                    key == SandboxFileRules.GROUP_KEY_GENERATED_IMAGES ->
                         context.getString(R.string.sandbox_file_group_generated_images)
-                    SandboxFileRules.GROUP_KEY_SANDBOX_ROOT ->
+                    key.startsWith("genimg:") -> {
+                        val dirName = key.removePrefix("genimg:")
+                        // 助手已删除时回退通用生图组标签，避免再暴露裸 id
+                        assistantNames[dirName]
+                            ?.let { context.getString(R.string.sandbox_file_group_generated_images_assistant, it) }
+                            ?: context.getString(R.string.sandbox_file_group_generated_images)
+                    }
+                    key == SandboxFileRules.GROUP_KEY_SANDBOX_ROOT ->
                         context.getString(R.string.sandbox_file_group_root)
                     else -> {
                         val dirName = key.removePrefix("sandbox:")
@@ -145,6 +154,20 @@ class SandboxFileVM(
 
     private fun isUuidLike(value: String): Boolean {
         return runCatching { Uuid.parse(value) }.isSuccess
+    }
+
+    // ===== 分组折叠 =====
+
+    /** 切换分组折叠状态（点击分组头触发；默认展开） */
+    fun toggleGroupCollapsed(groupKey: String) {
+        _state.update { current ->
+            val collapsed = if (groupKey in current.collapsedGroups) {
+                current.collapsedGroups - groupKey
+            } else {
+                current.collapsedGroups + groupKey
+            }
+            current.copy(collapsedGroups = collapsed)
+        }
     }
 
     // ===== 多选 =====

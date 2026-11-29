@@ -4,9 +4,11 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,6 +44,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.InsertDriveFile
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PictureAsPdf
@@ -74,6 +77,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -294,6 +298,8 @@ fun SettingSandboxFilePage(
                         resolveFile = { file -> repository.resolveFile(file) },
                         selectionMode = state.selectionMode,
                         selectedIds = state.selectedIds,
+                        collapsedKeys = state.collapsedGroups,
+                        onToggleGroup = { vm.toggleGroupCollapsed(it) },
                         onItemClick = { file ->
                             if (state.selectionMode) vm.toggleSelected(file) else vm.openPreview(file)
                         },
@@ -306,6 +312,8 @@ fun SettingSandboxFilePage(
                         groups = otherGroups,
                         selectionMode = state.selectionMode,
                         selectedIds = state.selectedIds,
+                        collapsedKeys = state.collapsedGroups,
+                        onToggleGroup = { vm.toggleGroupCollapsed(it) },
                         onItemClick = { file ->
                             if (state.selectionMode) vm.toggleSelected(file) else openOtherFile(file)
                         },
@@ -439,6 +447,8 @@ private fun SandboxImageGrid(
     resolveFile: (SandboxFileInfo) -> File?,
     selectionMode: Boolean,
     selectedIds: Set<String>,
+    collapsedKeys: Set<String>,
+    onToggleGroup: (String) -> Unit,
     onItemClick: (SandboxFileInfo) -> Unit,
     onItemLongClick: (SandboxFileInfo) -> Unit
 ) {
@@ -461,22 +471,29 @@ private fun SandboxImageGrid(
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         groups.forEach { group ->
-            // 分组头：占满整行（助手名/会话标题/生图）
+            val collapsed = group.key in collapsedKeys
+            // 分组头：占满整行（助手名/会话标题/生图），点击折叠/展开
             item(key = "header_${group.key}", span = { GridItemSpan(maxLineSpan) }) {
-                SandboxGroupHeader(group = group)
-            }
-            items(
-                items = group.files,
-                key = { it.id }
-            ) { file ->
-                SandboxImageGridItem(
-                    file = file,
-                    resolveFile = resolveFile,
-                    selectionMode = selectionMode,
-                    isSelected = file.id in selectedIds,
-                    onClick = { onItemClick(file) },
-                    onLongClick = { onItemLongClick(file) }
+                SandboxGroupHeader(
+                    group = group,
+                    collapsed = collapsed,
+                    onToggle = { onToggleGroup(group.key) }
                 )
+            }
+            if (!collapsed) {
+                items(
+                    items = group.files,
+                    key = { it.id }
+                ) { file ->
+                    SandboxImageGridItem(
+                        file = file,
+                        resolveFile = resolveFile,
+                        selectionMode = selectionMode,
+                        isSelected = file.id in selectedIds,
+                        onClick = { onItemClick(file) },
+                        onLongClick = { onItemLongClick(file) }
+                    )
+                }
             }
         }
     }
@@ -573,6 +590,8 @@ private fun SandboxOtherFileList(
     groups: List<SandboxFileGroup>,
     selectionMode: Boolean,
     selectedIds: Set<String>,
+    collapsedKeys: Set<String>,
+    onToggleGroup: (String) -> Unit,
     onItemClick: (SandboxFileInfo) -> Unit,
     onItemLongClick: (SandboxFileInfo) -> Unit,
     onMenuCopyPath: (SandboxFileInfo) -> Unit,
@@ -596,23 +615,30 @@ private fun SandboxOtherFileList(
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         groups.forEach { group ->
+            val collapsed = group.key in collapsedKeys
             item(key = "header_${group.key}") {
-                SandboxGroupHeader(group = group)
-            }
-            items(
-                items = group.files,
-                key = { it.id }
-            ) { file ->
-                SandboxOtherFileItem(
-                    file = file,
-                    selectionMode = selectionMode,
-                    isSelected = file.id in selectedIds,
-                    onClick = { onItemClick(file) },
-                    onLongClick = { onItemLongClick(file) },
-                    onMenuCopyPath = { onMenuCopyPath(file) },
-                    onMenuSave = { onMenuSave(file) },
-                    onMenuDelete = { onMenuDelete(file) }
+                SandboxGroupHeader(
+                    group = group,
+                    collapsed = collapsed,
+                    onToggle = { onToggleGroup(group.key) }
                 )
+            }
+            if (!collapsed) {
+                items(
+                    items = group.files,
+                    key = { it.id }
+                ) { file ->
+                    SandboxOtherFileItem(
+                        file = file,
+                        selectionMode = selectionMode,
+                        isSelected = file.id in selectedIds,
+                        onClick = { onItemClick(file) },
+                        onLongClick = { onItemLongClick(file) },
+                        onMenuCopyPath = { onMenuCopyPath(file) },
+                        onMenuSave = { onMenuSave(file) },
+                        onMenuDelete = { onMenuDelete(file) }
+                    )
+                }
             }
         }
     }
@@ -934,14 +960,24 @@ private fun formatSandboxFileTime(lastModified: Long): String {
 }
 
 /**
- * 分组头：文件夹图标 + 展示名 + 组内文件数。
+ * 分组头：文件夹图标 + 展示名 + 组内文件数 + 折叠箭头。点击整行切换折叠（默认展开）。
  */
 @Composable
-private fun SandboxGroupHeader(group: SandboxFileGroup) {
+private fun SandboxGroupHeader(
+    group: SandboxFileGroup,
+    collapsed: Boolean,
+    onToggle: () -> Unit
+) {
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (collapsed) 0f else 180f,
+        label = "groupChevron"
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
+            .clip(AppShapes.ListItemSmall)
+            .clickable(onClick = onToggle)
+            .padding(vertical = 4.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
@@ -956,13 +992,23 @@ private fun SandboxGroupHeader(group: SandboxFileGroup) {
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
         )
         Spacer(modifier = Modifier.width(6.dp))
         Text(
             text = group.files.size.toString(),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Icon(
+            Icons.Rounded.KeyboardArrowDown,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .size(18.dp)
+                .rotate(chevronRotation)
         )
     }
 }

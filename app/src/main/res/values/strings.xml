@@ -512,10 +512,10 @@
   <string name="setting_page_data_backup">Data Management</string>
   <string name="setting_page_data_backup_desc">Backup and restore app data</string>
   <!-- Agent 文件管理（Python 沙箱产物 + Agent 生图） -->
-  <string name="setting_page_sandbox_files">Agent Files</string>
+  <string name="setting_page_sandbox_files">File Management</string>
   <string name="setting_page_sandbox_files_desc">View, save and manage files created by the Agent · %1$d files</string>
   <string name="setting_page_sandbox_files_desc_plain">View, save and manage files created by the Agent</string>
-  <string name="sandbox_file_page_title">Agent Files</string>
+  <string name="sandbox_file_page_title">File Management</string>
   <string name="sandbox_file_tab_images">Images (%1$d)</string>
   <string name="sandbox_file_tab_others">Other Files (%1$d)</string>
   <string name="sandbox_file_images_empty">No generated images yet</string>
@@ -550,6 +550,7 @@
   <string name="sandbox_file_menu_save">Save to device</string>
   <string name="sandbox_file_menu_delete">Delete</string>
   <string name="sandbox_file_group_generated_images">Generated Images</string>
+  <string name="sandbox_file_group_generated_images_assistant">Generated Images · %1$s</string>
   <string name="sandbox_file_group_root">Sandbox Root</string>
   <string name="sandbox_file_group_unknown_dir">Folder %1$s</string>
   <!-- 沙箱文本文件编辑（md/markdown/txt） -->
@@ -1868,9 +1869,9 @@
   <string name="setting_provider_minimax_realtime_voice_hint">Example: ash, dedicated timbre for real-time interface</string>
   <!-- Clear Cache -->
   <string name="setting_page_clear_cache">Clear Cache</string>
-  <string name="setting_page_clear_cache_desc">Delete chat attachments and transient call recordings to free up space. Agent-created files are managed in Agent Files.</string>
+  <string name="setting_page_clear_cache_desc">Delete chat attachments and transient call recordings to free up space. Agent-created files are managed in File Management.</string>
   <string name="setting_page_clear_cache_confirm_title">Confirm Clear Cache?</string>
-  <string name="setting_page_clear_cache_confirm_message">This will permanently delete files uploaded in chats and transient call recordings. Agent-created files are NOT affected and are managed in Agent Files. These will also be removed from future backups. This action cannot be undone.</string>
+  <string name="setting_page_clear_cache_confirm_message">This will permanently delete files uploaded in chats and transient call recordings. Agent-created files are NOT affected and are managed in File Management. These will also be removed from future backups. This action cannot be undone.</string>
   <string name="setting_page_clear_cache_success">Cache cleared successfully</string>
   <string name="backup_permission_wifi">Modify the Wi-Fi connection status</string>
   <string name="permission_check_wifi">Wi-Fi permission</string>
