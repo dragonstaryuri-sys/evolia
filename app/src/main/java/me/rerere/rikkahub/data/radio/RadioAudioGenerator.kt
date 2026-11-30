@@ -18,7 +18,8 @@ import java.io.File
  *
  * 生成策略（AGENTS.md 12.3）：
  * - TextChunker 按句读切分（160 字上限），逐句调用 TTSManager 合成 16-bit LE mono PCM；
- * - 每句独立落盘（chunk 断点续传），句间插入 200ms 静音（自然停顿）后流式拼接为完整音轨；
+ * - 每句独立落盘（chunk 断点续传），句间插入 200ms 静音（自然停顿）后流式拼接为完整音轨，
+ *   结尾追加 3s 静音（连播时区分两期节目的间隔停顿）；
  * - 编码 AAC（32kbps mono，采样率随 Provider）为流式编码；编码器初始化失败时降级 WAV 封装（流式）；
  * - 任一分句合成失败即中止并保留已完成 chunk 供续跑，由调用方保证不落任何资产记录。
  * - **禁止整段 PCM 驻留内存的合成路径**（历史 generate() 已删除：长稿多重复制后峰值可耗尽 Java 堆）。
@@ -49,7 +50,7 @@ class RadioAudioGenerator(
      * - 正确性不依赖任务行的 progress_json（仅作进度展示），恢复决策见 [ChunkResumeRules]；
      * - 恢复时从首个未完成句继续，不重复合成已完成内容；
      * - 单句失败立即重试 1 次，仍失败返回 Failure（**保留已完成 chunk** 供任务级重试续跑）；
-     * - 全部完成后按序合并（句间 200ms 静音）→ 流式编码 m4a → 清理工作目录；
+     * - 全部完成后按序合并（句间 200ms 静音 + 结尾 3s 静音）→ 流式编码 m4a → 清理工作目录；
      * - AAC 编码失败降级 WAV（流式写头 + 拷贝，不整段载入内存）。
      *
      * @param workDir 本任务专属工作目录（radio_audio/tmp/{taskId}/），chunk 与合并中间文件都在此
@@ -129,7 +130,7 @@ class RadioAudioGenerator(
                 onSentenceCompleted(completedCount, chunks.size, sampleRate)
             }
 
-            // 合并：按序拼接 chunk + 句间 200ms 静音，流式写盘（50 分钟 ≈ 144MB，不载入内存）
+            // 合并：按序拼接 chunk + 句间 200ms 静音 + 结尾 3s 静音，流式写盘（50 分钟 ≈ 144MB，不载入内存）
             onPhaseChange(me.rerere.rikkahub.data.backgroundtask.RadioAudioTaskProgress.PHASE_MERGING)
             val mergedFile = File(workDir, "merged.pcm")
             val totalPcmBytes = try {
@@ -236,9 +237,10 @@ class RadioAudioGenerator(
         }
     }
 
-    /** 按序合并全部 chunk（句间 200ms 静音），返回总 PCM 字节数。 */
+    /** 按序合并全部 chunk（句间 200ms 静音，结尾追加期间隔静音），返回总 PCM 字节数。 */
     private fun mergeChunksToFile(workDir: File, total: Int, sampleRate: Int, outFile: File): Long {
         val silence = ByteArray((sampleRate.toLong() * 2L * GAP_BETWEEN_CHUNKS_MS / 1000L).toInt())
+        val tailSilence = ByteArray((sampleRate.toLong() * 2L * EPISODE_TAIL_SILENCE_MS / 1000L).toInt())
         var totalBytes = 0L
         java.io.BufferedOutputStream(java.io.FileOutputStream(outFile)).use { out ->
             for (i in 1..total) {
@@ -251,6 +253,10 @@ class RadioAudioGenerator(
                     out.write(silence)
                     totalBytes += silence.size
                 }
+            }
+            if (tailSilence.isNotEmpty()) {
+                out.write(tailSilence)
+                totalBytes += tailSilence.size
             }
         }
         return totalBytes
@@ -339,6 +345,9 @@ class RadioAudioGenerator(
     companion object {
         private const val TAG = "RadioAudioGenerator"
         const val GAP_BETWEEN_CHUNKS_MS = 200
+
+        /** 节目结尾追加的静音时长：连播时区分两期节目的间隔停顿。 */
+        const val EPISODE_TAIL_SILENCE_MS = 3000
         const val RELATIVE_DIR = "radio_audio"
 
         /** 音频文件所在私有目录。 */
