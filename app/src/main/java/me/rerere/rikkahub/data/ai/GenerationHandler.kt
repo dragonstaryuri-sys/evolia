@@ -2100,7 +2100,7 @@ class GenerationHandler(
             val dayOfWeek = now.dayOfWeek
             val dayName = dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)
             val dayType = holiday
-                ?: if (dayOfWeek == DayOfWeek.SATURDAY || dayOfWeek == DayOfWeek.SUNDAY) "法定双休日" else "工作工作日"
+                ?: if (dayOfWeek == DayOfWeek.SATURDAY || dayOfWeek == DayOfWeek.SUNDAY) "法定双休日" else "工作日"
             val formattedTime = now.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
             val timeStr = "$dayName.($dayType), $formattedTime"
 
@@ -2128,11 +2128,10 @@ class GenerationHandler(
                         absSeconds < 86400 -> "${sign}${absSeconds / 3600}h"
                         else -> "${sign}${absSeconds / 86400}d"
                     }
-                    ", 距离上条消息的时间间隔: $formatted"
+                    ", 时间间隔:$formatted"
                 }.getOrNull()
             } ?: ""
-            appendLine("- 当前时间: $timeStr$intervalInfo")
-            appendLine("编造时间将会受到系统处罚。")
+            appendLine("当前时间: $timeStr$intervalInfo")
             appendLine()
         }
         // 正在进行的日程：仅当存在符合条件（今天 && 开始<=当前<结束）的日程时注入
