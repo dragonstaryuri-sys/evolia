@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import me.rerere.rikkahub.discover.R
 import me.rerere.rikkahub.core.data.db.entity.ScheduleEntity
@@ -65,6 +66,7 @@ fun ScheduleTodoContent(
     viewModel: ScheduleViewModel,
     addRequest: Int = 0,
     onArrangeTime: (ScheduleEntity) -> Unit,
+    bottomContentPadding: Dp = 16.dp,
     modifier: Modifier = Modifier
 ) {
     val pendingSchedules by viewModel.filteredPendingSchedules.collectAsState()
@@ -163,7 +165,14 @@ fun ScheduleTodoContent(
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
+            // 底部预留悬浮胶囊的高度：胶囊与列表叠放同一层（宿主页面布局），
+            // 最后一张卡片要能滚动到胶囊上方
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 16.dp,
+                bottom = bottomContentPadding
+            ),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // 优化建议卡片

@@ -54,6 +54,7 @@ import me.rerere.rikkahub.common.ui.components.EvoliaTimePickerDialog
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.CapsuleTab
 import me.rerere.rikkahub.ui.components.ui.FloatingCapsuleTabBar
+import me.rerere.rikkahub.ui.components.ui.FloatingCapsuleTabBarHeight
 import org.koin.androidx.compose.koinViewModel
 import java.time.Instant
 import java.time.LocalDate
@@ -91,6 +92,13 @@ fun SchedulePlannerScreen(
     LaunchedEffect(dayEvents) {
         eventsCache[dayEvents.date] = dayEvents.events
     }
+
+    // 底部胶囊悬浮于内容之上（与日记页同一方案）：不用 Scaffold bottomBar，
+    // 否则 Scaffold 会为底部预留一条空白区域，把时间轴下半段挡住（只露出上半截）。
+    // capsuleBarSpace = 胶囊栏自身高度 + 导航栏 inset，供时间轴尾部与待办列表底部预留，
+    // 保证 24:00 / 最后一张待办卡片能滚动到胶囊上方。
+    val capsuleBarSpace = FloatingCapsuleTabBarHeight +
+        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var showDatePicker by remember { mutableStateOf(false) }
@@ -147,10 +155,62 @@ fun SchedulePlannerScreen(
                 scrollBehavior = scrollBehavior
             )
         },
-        bottomBar = {
-            // 视图切换沉到底部，与日记页等场景保持一致；bottomBar 会为内容预留高度，
-            // 待办列表最后一张卡片不会被胶囊遮挡
-            FloatingCapsuleTabBar {
+    ) { padding ->
+        // 内容与胶囊叠放同一层：内容只应用顶部 padding，底部贯通到屏幕边缘，
+        // 在胶囊下方滚动；待办列表与时间轴各自预留尾部空间避开胶囊
+        Box(modifier = Modifier.fillMaxSize()) {
+            when (viewMode) {
+                PlannerView.TIMELINE -> {
+                    // 翻页动画：按日程数据实际到达的日期触发，方向与切日方向一致
+                    // （共享轴模式：新页从滑动方向滑入，旧页向反方向位移 1/3 并淡出）
+                    AnimatedContent(
+                        targetState = dayEvents.date,
+                        transitionSpec = {
+                            val forward = targetState.isAfter(initialState)
+                            val moveSpec = tween<IntOffset>(280, easing = FastOutSlowInEasing)
+                            val fadeSpec = tween<Float>(280, easing = FastOutSlowInEasing)
+                            if (forward) {
+                                (slideInHorizontally(moveSpec) { it } + fadeIn(fadeSpec)) togetherWith
+                                    (slideOutHorizontally(moveSpec) { -it / 3 } + fadeOut(fadeSpec))
+                            } else {
+                                (slideInHorizontally(moveSpec) { -it } + fadeIn(fadeSpec)) togetherWith
+                                    (slideOutHorizontally(moveSpec) { it / 3 } + fadeOut(fadeSpec))
+                            }
+                        },
+                        label = "dayPage"
+                    ) { animatedDate ->
+                        TimelineContent(
+                            events = eventsCache[animatedDate].orEmpty(),
+                            selectedDate = animatedDate,
+                            onEventClick = { formRequest = EventFormRequest.edit(it) },
+                            onEmptyAreaClick = { minute ->
+                                formRequest = EventFormRequest.newAt(animatedDate, minute)
+                            },
+                            onSwipeDay = { deltaDays ->
+                                // 以 VM 当前日期为基准，连续滑动不丢日
+                                viewModel.setSelectedDate(viewModel.selectedDate.value.plusDays(deltaDays))
+                            },
+                            bottomSpacing = capsuleBarSpace,
+                            modifier = Modifier.padding(top = padding.calculateTopPadding())
+                        )
+                    }
+                }
+
+                PlannerView.TODO -> {
+                    ScheduleTodoContent(
+                        viewModel = todoViewModel,
+                        addRequest = todoAddRequest,
+                        onArrangeTime = { task ->
+                            formRequest = EventFormRequest.forTask(task, selectedDate, defaultStartMinute())
+                        },
+                        bottomContentPadding = 16.dp + capsuleBarSpace,
+                        modifier = Modifier.padding(top = padding.calculateTopPadding())
+                    )
+                }
+            }
+
+            // 底部浮动胶囊：悬浮在内容上，不再占用独立空白条
+            FloatingCapsuleTabBar(modifier = Modifier.align(Alignment.BottomCenter)) {
                 CapsuleTab(
                     selected = viewMode == PlannerView.TIMELINE,
                     onClick = { viewModel.setViewMode(PlannerView.TIMELINE) },
@@ -162,54 +222,6 @@ fun SchedulePlannerScreen(
                     onClick = { viewModel.setViewMode(PlannerView.TODO) },
                     icon = Icons.Rounded.Checklist,
                     contentDescription = stringResource(R.string.schedule_planner_view_todo)
-                )
-            }
-        }
-    ) { padding ->
-        when (viewMode) {
-            PlannerView.TIMELINE -> {
-                // 翻页动画：按日程数据实际到达的日期触发，方向与切日方向一致
-                // （共享轴模式：新页从滑动方向滑入，旧页向反方向位移 1/3 并淡出）
-                AnimatedContent(
-                    targetState = dayEvents.date,
-                    transitionSpec = {
-                        val forward = targetState.isAfter(initialState)
-                        val moveSpec = tween<IntOffset>(280, easing = FastOutSlowInEasing)
-                        val fadeSpec = tween<Float>(280, easing = FastOutSlowInEasing)
-                        if (forward) {
-                            (slideInHorizontally(moveSpec) { it } + fadeIn(fadeSpec)) togetherWith
-                                (slideOutHorizontally(moveSpec) { -it / 3 } + fadeOut(fadeSpec))
-                        } else {
-                            (slideInHorizontally(moveSpec) { -it } + fadeIn(fadeSpec)) togetherWith
-                                (slideOutHorizontally(moveSpec) { it / 3 } + fadeOut(fadeSpec))
-                        }
-                    },
-                    label = "dayPage"
-                ) { animatedDate ->
-                    TimelineContent(
-                        events = eventsCache[animatedDate].orEmpty(),
-                        selectedDate = animatedDate,
-                        onEventClick = { formRequest = EventFormRequest.edit(it) },
-                        onEmptyAreaClick = { minute ->
-                            formRequest = EventFormRequest.newAt(animatedDate, minute)
-                        },
-                        onSwipeDay = { deltaDays ->
-                            // 以 VM 当前日期为基准，连续滑动不丢日
-                            viewModel.setSelectedDate(viewModel.selectedDate.value.plusDays(deltaDays))
-                        },
-                        modifier = Modifier.padding(padding)
-                    )
-                }
-            }
-
-            PlannerView.TODO -> {
-                ScheduleTodoContent(
-                    viewModel = todoViewModel,
-                    addRequest = todoAddRequest,
-                    onArrangeTime = { task ->
-                        formRequest = EventFormRequest.forTask(task, selectedDate, defaultStartMinute())
-                    },
-                    modifier = Modifier.padding(padding)
                 )
             }
         }
@@ -385,6 +397,7 @@ private fun TimelineContent(
     onEventClick: (ScheduleEventWithTask) -> Unit,
     onEmptyAreaClick: (startMinute: Int) -> Unit,
     onSwipeDay: (deltaDays: Long) -> Unit,
+    bottomSpacing: Dp = 0.dp,
     modifier: Modifier = Modifier
 ) {
     val scrollState = rememberScrollState()
@@ -418,6 +431,9 @@ private fun TimelineContent(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(scrollState)
+            // 尾部预留底部胶囊悬浮高度（滚动内容内的 padding 会加长滚动区间），
+            // 让 24:00 刻度能滚动到胶囊上方
+            .padding(bottom = bottomSpacing)
             .pointerInput(Unit) {
                 detectHorizontalDragGestures(
                     onDragStart = { swipeAccumulated = 0f },

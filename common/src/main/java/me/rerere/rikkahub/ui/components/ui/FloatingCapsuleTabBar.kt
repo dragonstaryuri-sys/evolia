@@ -30,6 +30,15 @@ import androidx.compose.ui.unit.dp
 import me.rerere.rikkahub.ui.theme.AppShapes
 
 /**
+ * 胶囊栏自身总高度（胶囊 56dp + 上下 padding 16dp×2）。
+ *
+ * 悬浮布局（胶囊与内容叠放同一层，如日记页 / 日程规划页）用它加上导航栏 inset，
+ * 为可滚动内容的尾部预留空间，保证最后一条内容能滚动到胶囊上方。
+ * 须与 [FloatingCapsuleTabBar] 内部的 padding 保持同步。
+ */
+val FloatingCapsuleTabBarHeight = 88.dp
+
+/**
  * 底部浮动胶囊 tab bar（Phase 3 抽取，收敛 5 套逐行复制的实现）。
  *
  * 使用规则（2026-11-21 拍板「分层保留」）：底部胶囊只用于**场景/视图切换**

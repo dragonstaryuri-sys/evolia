@@ -65,3 +65,5 @@ captures/
 /.trae-html-share-packages
 /site
 /.test_shots
+/.manual_shots
+/.manual_content
