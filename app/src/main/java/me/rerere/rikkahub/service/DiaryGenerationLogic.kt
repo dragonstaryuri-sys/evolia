@@ -6,6 +6,10 @@ import kotlinx.datetime.toInstant
 import me.rerere.ai.ui.UIMessage
 import me.rerere.rikkahub.core.data.db.entity.AgentDiaryEntity
 import me.rerere.rikkahub.core.data.db.entity.DiaryGenerationStatus
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 /**
  * 日记生成失败恢复的纯决策逻辑（无 Android API，可 JVM 单测）。
@@ -163,3 +167,42 @@ fun buildDiaryMessageGroups(messages: List<UIMessage>, chunkSize: Int): List<Lis
  */
 fun chunkCursorMillis(group: List<UIMessage>): Long? =
     group.lastOrNull()?.createdAtMillis()
+
+/** 聊天记录行时间格式（HH:mm），与 DiaryWorker 原有格式化保持一致。 */
+private val diaryChatTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+
+/**
+ * 构建 AI 日记生成的聊天记录文本，并在日期变化处插入日期标记。
+ *
+ * 解决跨午夜聊天时 AI 无法识别消息所属日期的问题：
+ * - 每个 chunk 必须独立调用本函数（[lastDate] 状态在函数内初始化），
+ *   因此每个 chunk 的第一条消息总是携带日期标记，不依赖上一个 chunk 的末尾日期；
+ * - 同一天内的后续消息不重复携带日期，避免每条消息传递完整年月日的 Token 开销；
+ * - 日期按 [zone]（生产调用传系统默认时区，与原 `formatTimestamp` 行为一致）确定；
+ * - 消息顺序与输入保持一致（调用方已按 createdAtMillis 排序），本函数不重排。
+ *
+ * 输出示例：
+ * ```
+ * [日期：2026-11-29]
+ * [23:50] USER: ...
+ * [00:10] USER: ...
+ * ```
+ */
+fun buildDiaryChatContent(
+    messages: List<UIMessage>,
+    zone: ZoneId = ZoneId.systemDefault()
+): String {
+    var lastDate: LocalDate? = null
+    return messages.joinToString("\n") { message ->
+        val dateTime = Instant.ofEpochMilli(message.createdAtMillis()).atZone(zone)
+        val currentDate = dateTime.toLocalDate()
+        val time = dateTime.format(diaryChatTimeFormatter)
+        val datePrefix = if (currentDate != lastDate) {
+            lastDate = currentDate
+            "[日期：$currentDate]\n"
+        } else {
+            ""
+        }
+        "$datePrefix[$time] ${message.role}: ${message.toContentText()}"
+    }
+}

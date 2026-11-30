@@ -222,6 +222,7 @@ const val DEFAULT_DIARY_PROMPT = """
     4. Diaries should be honest and straightforward, expressing any thoughts in your heart.
     5. Write your diary based on the conversation history. Do not fabricate events that have not occurred and be honest.
     6. No extra explanation, only diary output.
+    7. 对话记录中的 [日期：yyyy-MM-dd] 表示后续消息所属的日期，直到出现新的日期标记为止。请严格依据消息日期和时间组织日记，不要将不同日期的事件混淆。
 
 
 """

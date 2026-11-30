@@ -300,11 +300,14 @@ internal fun buildLastUserMessageParts(
     val newTextPart = if (dynamicContext.isNotBlank()) {
         UIMessagePart.Text(
             text = buildString {
-                //尝试给system消息放后面看影不影响回复
-                append(builtText)
-                appendLine("【SYSTEM:")
+                append("系统补充信息:")
+                append("[")
                 append(dynamicContext)
-                append("】")
+                appendLine("]")
+                append("# 用户本轮回复:")
+                append("[")
+                append(builtText)
+                append("]")
 
             }
         )
@@ -1774,14 +1777,14 @@ class GenerationHandler(
         val wechatMode = settings.getEffectiveDisplaySetting(assistant).wechatMode
         when {
             isCallMode -> {
-                summaryPromptBuilder.appendLine("\n## 回复规范（最高优先级 · 实时语音通话）")
+                summaryPromptBuilder.appendLine("\n### 回复规范（最高优先级 · 实时语音通话）")
                 summaryPromptBuilder.appendLine("- 你和用户正在打电话，回复要口语化、简洁直接，像面对面说话。")
                 summaryPromptBuilder.appendLine("- 回答要干脆，少用书面语、少写解释性铺垫；如果需要确认信息就直接问。")
                 summaryPromptBuilder.appendLine("- 除了调用工具之外，不要输出 Markdown、代码块、列表、标签或 JSON，说人话。")
             }
             wechatMode -> {
                 val voiceEnabled = settings.getEffectiveDisplaySetting(assistant).aiVoiceMessageEnabled
-                summaryPromptBuilder.appendLine("\n## 回复规范 (最高优先级 - 必须执行)")
+                summaryPromptBuilder.appendLine("\n### 回复规范 (最高优先级 - 必须执行)")
                 summaryPromptBuilder.appendLine("- 说话口语化、有活人感，回复简短直接，不超过5句话，禁止冷漠无情")
                 summaryPromptBuilder.appendLine("- 请不要使用任何动作或神态描写（如 *微笑*、(叹气) 等），而是像在直接与用户对话或发消息，直接说出你的回答或想法")
                 if (voiceEnabled) {
@@ -2054,13 +2057,13 @@ class GenerationHandler(
         }
         // Memories (RAG retrieved facts)
         if (selectedMemories.isNotEmpty()) {
-            appendLine("## 相关记忆片段")
+            appendLine("### 相关记忆片段")
             appendLine(buildMemoryPrompt(selectedMemories))
             appendLine()
         }
         // Reference Variables
         if (assistant.referenceVariables.isNotBlank()) {
-            appendLine("## 其他信息")
+            appendLine("### 其他信息")
             appendLine(
                 assistant.referenceVariables.applyPlaceholders(
                     "char" to assistant.name,

@@ -47,7 +47,6 @@ import me.rerere.rikkahub.data.datastore.findModelById
 import me.rerere.rikkahub.data.datastore.getMainAssistant
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
-import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -302,18 +301,11 @@ class DiaryWorker(
 
                 messageGroups.forEachIndexed { index, group ->
                     val isFirst = index == 0 && !isResumingDraft
-                    val chatContent = group.joinToString("\n") { message ->
-                        val time = formatTimestamp(message.createdAtMillis())
-                        "[$time] ${message.role}: ${message.toContentText()}"
-                    }
-
-                    val firstMsgTime = formatTimestamp(group.first().createdAtMillis())
-                    val lastMsgTime = formatTimestamp(group.last().createdAtMillis())
+                    // 跨天日期标记：每个 chunk 独立构建，首条消息必带日期，日期变化处重新标记
+                    val chatContent = buildDiaryChatContent(group)
 
                     val timeRef = "\n\n" + DIARY_TIME_REFERENCE_PROMPT.applyPlaceholders(
                         "today_date" to LocalDate.now().toString() + " (" + LocalDate.now().dayOfWeek.name + ")",
-                        "start_time" to firstMsgTime,
-                        "end_time" to lastMsgTime,
                         "trigger_time" to triggerTime
                     )
 
@@ -329,6 +321,8 @@ class DiaryWorker(
 
                         现在，请结合接下来的这一段新对话记录，对上面的日记草稿进行完善、补充或继续编写。
                         请保持人称一致，风格连贯，并在最后输出一份包含之前内容和新内容的完整日记。
+                        对话记录中的 [日期：yyyy-MM-dd] 表示后续消息所属的日期，直到出现新的日期标记为止。
+                        请严格依据消息日期和时间组织日记，不要将不同日期的事件混淆。
 
                         新的对话记录如下：
                         {{content}}
@@ -531,9 +525,6 @@ class DiaryWorker(
 
         result
     }
-
-    private fun formatTimestamp(ts: Long): String =
-        LocalDateTime.ofInstant(Instant.ofEpochMilli(ts), ZoneId.systemDefault()).format(timeFormatter)
 
     private fun showSimpleNotification(text: String, assistantId: String? = null) {
         val notificationManager = NotificationManagerCompat.from(applicationContext)

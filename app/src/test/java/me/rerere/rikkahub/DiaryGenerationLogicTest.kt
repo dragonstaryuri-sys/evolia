@@ -9,6 +9,7 @@ import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.core.data.db.entity.AgentDiaryEntity
 import me.rerere.rikkahub.core.data.db.entity.DiaryGenerationStatus
 import me.rerere.rikkahub.service.DiaryEntryAction
+import me.rerere.rikkahub.service.buildDiaryChatContent
 import me.rerere.rikkahub.service.buildDiaryMessageGroups
 import me.rerere.rikkahub.service.chunkCursorMillis
 import me.rerere.rikkahub.service.computeStartTimeThreshold
@@ -20,6 +21,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.ZoneId
+import kotlinx.datetime.toLocalDateTime
 
 /**
  * 日记生成失败恢复的纯决策逻辑验证。
@@ -35,6 +38,7 @@ import org.junit.Test
  * - 场景 15：历史日记缺 lastMessageAt 兼容
  * - 场景 16：空失败日记可重试
  * - 场景 17：手动生成仍以今天为目标（DiaryWorker targetDate 兜底逻辑，此处验证入口判定不依赖日期）
+ * - 日期标记：buildDiaryChatContent 跨天标记（同天不重复 / 跨天重标 / chunk 独立起点 / 时区 / 空列表）
  */
 class DiaryGenerationLogicTest {
 
@@ -72,6 +76,148 @@ class DiaryGenerationLogicTest {
     private fun imageDiary() = listOf(
         me.rerere.rikkahub.core.data.db.entity.DiaryImage(imagePath = "/fake/path.webp")
     )
+
+    // ---------- buildDiaryChatContent（跨天日期标记） ----------
+    // createdAtMillis() 以系统默认时区换算 epoch ms，测试统一传 ZoneId.systemDefault() 解析，
+    // 「LDT → epoch → LDT」同区往返精确还原，结果与运行机器的系统时区无关
+
+    /** 与 [msg] 相同；配合 ZoneId.systemDefault() 传参使用，保证日期标记测试确定性。 */
+    private fun msgAt(
+        text: String,
+        dateTime: String,
+        role: MessageRole = MessageRole.USER
+    ): UIMessage = UIMessage(
+        role = role,
+        parts = listOf(UIMessagePart.Text(text)),
+        createdAt = LocalDateTime.parse(dateTime)
+    )
+
+    @Test
+    fun `日期标记-同一天多条消息-只在第一条消息前标记日期`() {
+        val content = buildDiaryChatContent(
+            listOf(
+                msgAt("早上好", "2026-11-30T08:00:00"),
+                msgAt("中午吃啥", "2026-11-30T12:00:00", MessageRole.ASSISTANT),
+                msgAt("吃火锅", "2026-11-30T12:05:00")
+            ),
+            ZoneId.systemDefault()
+        )
+        assertEquals(
+            "[日期：2026-11-30]\n" +
+                "[08:00] USER: 早上好\n" +
+                "[12:00] ASSISTANT: 中午吃啥\n" +
+                "[12:05] USER: 吃火锅",
+            content
+        )
+    }
+
+    @Test
+    fun `日期标记-跨午夜聊天-日期变化时插入新标记`() {
+        val content = buildDiaryChatContent(
+            listOf(
+                msgAt("今天工作真的好累", "2026-11-29T23:50:00"),
+                msgAt("辛苦了，早点休息", "2026-11-29T23:55:00", MessageRole.ASSISTANT),
+                msgAt("我突然想到一个新的解决方案", "2026-11-30T00:10:00"),
+                msgAt("可以和我说说你的想法", "2026-11-30T00:15:00", MessageRole.ASSISTANT)
+            ),
+            ZoneId.systemDefault()
+        )
+        assertEquals(
+            "[日期：2026-11-29]\n" +
+                "[23:50] USER: 今天工作真的好累\n" +
+                "[23:55] ASSISTANT: 辛苦了，早点休息\n" +
+                "[日期：2026-11-30]\n" +
+                "[00:10] USER: 我突然想到一个新的解决方案\n" +
+                "[00:15] ASSISTANT: 可以和我说说你的想法",
+            content
+        )
+        // 同一天内不重复标记
+        assertEquals(2, content.split("[日期：").size - 1)
+    }
+
+    @Test
+    fun `日期标记-连续跨越三天-出现三个日期标记`() {
+        val content = buildDiaryChatContent(
+            listOf(
+                msgAt("d1", "2026-11-28T22:00:00"),
+                msgAt("d2", "2026-11-29T09:00:00"),
+                msgAt("d3", "2026-11-30T10:00:00")
+            ),
+            ZoneId.systemDefault()
+        )
+        assertTrue(content.contains("[日期：2026-11-28]"))
+        assertTrue(content.contains("[日期：2026-11-29]"))
+        assertTrue(content.contains("[日期：2026-11-30]"))
+        assertEquals(3, content.split("[日期：").size - 1)
+    }
+
+    @Test
+    fun `日期标记-chunk从第二天凌晨开始-首条消息仍带日期`() {
+        // 每个 chunk 独立调用：即使仅一条消息（如凌晨起始的新 chunk）也必须带日期起点
+        val content = buildDiaryChatContent(
+            listOf(msgAt("早安", "2026-11-30T00:10:00")),
+            ZoneId.systemDefault()
+        )
+        assertEquals("[日期：2026-11-30]\n[00:10] USER: 早安", content)
+    }
+
+    @Test
+    fun `日期标记-chunk内发生日期变化-正确插入标记且首条带日期`() {
+        // chunk 首条消息在第一天、末条在第二天：首条带日期 + 变化处再带一次
+        val content = buildDiaryChatContent(
+            listOf(
+                msgAt("睡前消息", "2026-11-29T23:58:00"),
+                msgAt("凌晨消息", "2026-11-30T00:01:00")
+            ),
+            ZoneId.systemDefault()
+        )
+        assertEquals(
+            "[日期：2026-11-29]\n" +
+                "[23:58] USER: 睡前消息\n" +
+                "[日期：2026-11-30]\n" +
+                "[00:01] USER: 凌晨消息",
+            content
+        )
+    }
+
+    @Test
+    fun `日期标记-保持输入消息顺序-不重排`() {
+        // DiaryWorker 已按 createdAtMillis 排序后传入，函数保持输入顺序输出
+        val m1 = msgAt("a", "2026-11-29T23:50:00")
+        val m2 = msgAt("b", "2026-11-30T00:10:00")
+        val m3 = msgAt("c", "2026-11-30T08:30:00")
+        val content = buildDiaryChatContent(listOf(m1, m2, m3), ZoneId.systemDefault())
+        val lines = content.lines()
+        val idxA = lines.indexOfFirst { it.endsWith("USER: a") }
+        val idxB = lines.indexOfFirst { it.endsWith("USER: b") }
+        val idxC = lines.indexOfFirst { it.endsWith("USER: c") }
+        assertTrue(idxA in 0 until idxB && idxB in 0 until idxC)
+    }
+
+    @Test
+    fun `日期标记-按传入时区确定日期与时分`() {
+        // 目标瞬时：上海 2026-11-30T00:30 = UTC 2026-11-29T16:30，同一时间戳跨时区归属不同日期
+        val targetInstant = LocalDateTime.parse("2026-11-30T00:30:00")
+            .toInstant(TimeZone.of("Asia/Shanghai"))
+        // UIMessage.createdAt 为系统时区下的 LocalDateTime：把目标瞬时换算回系统时区构造消息，
+        // 使 createdAtMillis() 在任何机器时区下都等于 targetInstant
+        val message = UIMessage(
+            role = MessageRole.USER,
+            parts = listOf(UIMessagePart.Text("hi")),
+            createdAt = targetInstant.toLocalDateTime(TimeZone.currentSystemDefault())
+        )
+        val inShanghai = buildDiaryChatContent(listOf(message), ZoneId.of("Asia/Shanghai"))
+        val inUtc = buildDiaryChatContent(listOf(message), ZoneId.of("UTC"))
+        assertTrue(inShanghai.contains("[日期：2026-11-30]"))
+        assertTrue(inShanghai.contains("[00:30] USER: hi"))
+        assertTrue(inUtc.contains("[日期：2026-11-29]"))
+        assertTrue(inUtc.contains("[16:30] USER: hi"))
+    }
+
+    @Test
+    fun `日期标记-空消息列表-返回空字符串`() {
+        assertEquals("", buildDiaryChatContent(emptyList(), ZoneId.systemDefault()))
+    }
 
     // ---------- resolveDiaryEntryAction（入口判定） ----------
 
