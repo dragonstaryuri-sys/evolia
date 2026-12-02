@@ -145,6 +145,10 @@ interface ConversationDAO {
     @Query("SELECT title FROM conversationentity WHERE id = :conversationId LIMIT 1")
     suspend fun getConversationTitleById(conversationId: String): String?
 
+    /** 单列轻量查询：仅取会话归属的助手 id（Agent 文件页旧会话目录迁移用，禁止全量水合）。 */
+    @Query("SELECT assistant_id FROM conversationentity WHERE id = :conversationId LIMIT 1")
+    suspend fun getConversationAssistantIdById(conversationId: String): String?
+
     @Query("SELECT * FROM conversationentity WHERE is_pinned = 1 ORDER BY update_at DESC")
     fun getPinnedConversations(): Flow<List<ConversationEntity>>
 

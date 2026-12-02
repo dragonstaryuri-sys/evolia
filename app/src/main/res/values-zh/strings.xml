@@ -374,8 +374,6 @@
   <string name="setting_display_page_create_new_conversation_on_start_desc">当应用启动时，自动创建一个新的对话</string>
   <string name="setting_display_page_developer_mode">开发者模式</string>
   <string name="setting_display_page_developer_mode_desc">显示更多调试功能,不建议普通用户使用。</string>
-  <string name="setting_display_page_enable_message_generation_haptic_effect_desc">消息生成时启用触觉反馈效果</string>
-  <string name="setting_display_page_enable_message_generation_haptic_effect_title">消息生成触觉反馈</string>
   <string name="setting_display_page_font_size_preview">这是一个**示例**的聊天文本</string>
   <string name="setting_display_page_font_size_title">聊天字体大小</string>
   <string name="setting_display_page_notification_message_generated">生成消息后启用通知</string>
@@ -503,6 +501,8 @@
   <string name="sandbox_file_delete_confirm_single">确定删除该文件吗？删除后无法恢复。</string>
   <string name="sandbox_file_delete_confirm_batch">确定删除选中的 %1$d 个文件吗？删除后无法恢复。</string>
   <string name="sandbox_file_delete_image_ref_hint">如该图片已在聊天消息中发送，删除后聊天中将无法显示。</string>
+  <string name="sandbox_file_delete_folder_confirm">确定删除文件夹「%1$s」及其全部内容吗？删除后无法恢复。</string>
+  <string name="sandbox_file_delete_folder_success">文件夹「%1$s」已删除</string>
   <string name="sandbox_file_confirm_delete">删除</string>
   <string name="sandbox_file_cancel">取消</string>
   <string name="sandbox_file_delete_success">已删除 %1$d 个文件</string>
@@ -526,6 +526,9 @@
   <string name="sandbox_file_group_generated_images_assistant">Agent 生图 · %1$s</string>
   <string name="sandbox_file_group_root">沙箱根目录</string>
   <string name="sandbox_file_group_unknown_dir">目录 %1$s</string>
+  <!-- 沙箱文件夹层级树 -->
+  <string name="sandbox_file_folder_children_count">%1$d 项</string>
+  <string name="sandbox_file_folder_item_description">文件夹 %1$s</string>
   <!-- 沙箱文本文件编辑（md/markdown/txt） -->
   <string name="sandbox_file_edit_save_cd">保存</string>
   <string name="sandbox_file_edit_preview_cd">预览</string>
@@ -922,6 +925,7 @@
   <string name="chat_message_tool_python_read_file">读取文件: %1$s</string>
   <string name="chat_message_tool_python_list_files">列出沙盒文件</string>
   <string name="chat_message_tool_python_delete_file">删除文件: %1$s</string>
+  <string name="chat_message_tool_sandbox_command">沙盒命令: %1$s</string>
   <string name="chat_message_tool_python_import">导入附件</string>
   <string name="chat_message_tool_python_output">输出</string>
   <!-- UI Display -->
@@ -1224,7 +1228,6 @@
   <string name="fonts_page_variable_font_info">可变字体 · %d 个参数</string>
   <!-- UI Customization Page -->
   <string name="ui_customization_message_jumper_title">消息快捷跳转</string>
-  <string name="ui_customization_haptics_title">震动反馈</string>
   <string name="ui_customization_media_title">媒体</string>
   <string name="ui_customization_code_blocks_title">代码块</string>
   <!-- RP Optimizations Page -->
@@ -2023,6 +2026,8 @@
   <string name="chat_activity_tool_read_file">翻翻沙盒文件…</string>
   <string name="chat_activity_tool_list_files">看看沙盒里有什么…</string>
   <string name="chat_activity_tool_delete_file">清掉没用的文件…</string>
+  <string name="chat_activity_tool_sandbox_command">在沙盒里整理文件…</string>
+  <string name="chat_activity_tool_sandbox_command_named">在沙盒中执行 %1$s…</string>
   <string name="chat_activity_tool_import_attachment">把附件接进来…</string>
   <string name="chat_activity_tool_generate_image">给你画张图…</string>
   <string name="chat_activity_tool_create_memory">记到小本本上…</string>
@@ -2053,6 +2058,8 @@
   <string name="chat_tool_label_read_file">读取文件</string>
   <string name="chat_tool_label_list_files">查看文件列表</string>
   <string name="chat_tool_label_delete_file">删除文件</string>
+  <string name="chat_tool_label_sandbox_command">沙盒命令</string>
+  <string name="chat_tool_label_sandbox_command_named">沙盒命令: %1$s</string>
   <string name="chat_tool_label_import_attachment">导入附件</string>
   <string name="chat_tool_label_generate_image">生成图片</string>
   <string name="chat_tool_label_create_memory">保存记忆</string>

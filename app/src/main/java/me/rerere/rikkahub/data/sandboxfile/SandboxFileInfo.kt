@@ -55,14 +55,38 @@ data class SandboxFileInfo(
 )
 
 /**
+ * Agent 目录信息模型（仅用于运行时层级展示，不落库、不参与文件级操作）。
+ *
+ * 目录只作展示节点（文件夹树），删除/导出/预览等操作仍以文件为粒度；
+ * 空目录同样收集，保证 Agent 刚 mkdir 的目录也能在管理页看到。
+ *
+ * @param id 稳定唯一标识 = [SandboxFileRules.buildStableDirId]（来源前缀 + 相对路径 + 尾部 '/'，
+ *           与文件 ID 区分，避免目录与同名文件撞号）
+ * @param name 展示用目录名
+ * @param relativePath 相对来源根目录的规范化路径（'/' 分隔），仅在应用内部使用，不展示给用户
+ * @param topLevelDir 来源根目录下第一级子目录名（目录自身位于第一级时即其自身名字）：
+ *        python_sandbox 新布局为助手 id、旧布局为会话 id。分组展示时据此解析为助手名/会话标题
+ * @param source 来源目录，决定扫描根与实际读写路径
+ */
+data class SandboxDirInfo(
+    val id: String,
+    val name: String,
+    val relativePath: String,
+    val topLevelDir: String,
+    val source: SandboxFileSource
+)
+
+/**
  * Agent 文件分组（按来源根目录下的第一级子目录聚簇，用于页面分组展示）。
  *
  * @param key 分组键（见 [SandboxFileRules.groupKeyOf]），跨来源/目录唯一
  * @param label 展示名（助手名 / 会话标题 / 生图 / 回退短名），由 VM 解析注入
  * @param files 组内文件，已按最后修改时间倒序
+ * @param dirs 组内目录（含空目录，按名称排序）；仅目录无文件的分组也允许存在
  */
 data class SandboxFileGroup(
     val key: String,
     val label: String,
-    val files: List<SandboxFileInfo>
+    val files: List<SandboxFileInfo>,
+    val dirs: List<SandboxDirInfo> = emptyList()
 )

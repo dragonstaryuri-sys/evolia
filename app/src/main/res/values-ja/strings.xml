@@ -354,8 +354,6 @@
   <string name="setting_display_page_create_new_conversation_on_start_desc">アプリ起動時に新しい会話を自動作成する</string>
   <string name="setting_display_page_developer_mode">開発者モード</string>
   <string name="setting_display_page_developer_mode_desc">デバッグ機能を追加で表示します。一般ユーザーへの推奨しません。</string>
-  <string name="setting_display_page_enable_message_generation_haptic_effect_desc">メッセージ生成時に触覚フィードバックを有効にする</string>
-  <string name="setting_display_page_enable_message_generation_haptic_effect_title">メッセージ生成時の触覚効果</string>
   <string name="setting_display_page_font_size_preview">これは**サンプル**のチャットテキストです</string>
   <string name="setting_display_page_font_size_title">チャットフォントサイズ</string>
   <string name="setting_display_page_message_jumper_position_desc">メッセージジャンパーを左側に移動</string>
@@ -702,6 +700,8 @@
   <string name="chat_activity_tool_read_file">サンドボックスのファイルを読み込み中…</string>
   <string name="chat_activity_tool_list_files">サンドボックスの中を確認中…</string>
   <string name="chat_activity_tool_delete_file">いらないファイルを削除中…</string>
+  <string name="chat_activity_tool_sandbox_command">サンドボックスのファイルを整理中…</string>
+  <string name="chat_activity_tool_sandbox_command_named">サンドボックスで %1$s を実行中…</string>
   <string name="chat_activity_tool_import_attachment">添付ファイルを取り込み中…</string>
   <string name="chat_activity_tool_generate_image">絵を描いてるね…</string>
   <string name="chat_activity_tool_create_memory">メモに書き留め中…</string>
@@ -732,6 +732,8 @@
   <string name="chat_tool_label_read_file">ファイルの読み取り</string>
   <string name="chat_tool_label_list_files">ファイル一覧の表示</string>
   <string name="chat_tool_label_delete_file">ファイルの削除</string>
+  <string name="chat_tool_label_sandbox_command">サンドボックスコマンド</string>
+  <string name="chat_tool_label_sandbox_command_named">サンドボックス: %1$s</string>
   <string name="chat_tool_label_import_attachment">添付ファイルの取り込み</string>
   <string name="chat_tool_label_generate_image">画像の生成</string>
   <string name="chat_tool_label_create_memory">メモリの保存</string>

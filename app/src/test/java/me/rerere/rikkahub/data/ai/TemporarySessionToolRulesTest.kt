@@ -120,10 +120,10 @@ class TemporarySessionToolRulesTest {
         val keptToolNames = setOf(
             "eval_javascript",
             "eval_python",
+            // 2026-12-01 起 list/read/write/delete_sandbox_file 的文件管理职责由
+            // sandbox_command 统一承担（list_sandbox_files 收窄为仅列生图产物）
+            "sandbox_command",
             "list_sandbox_files",
-            "read_sandbox_file",
-            "write_sandbox_file",
-            "delete_sandbox_file",
             "import_attachment",
             "fetch_url_content",
             "search_web",

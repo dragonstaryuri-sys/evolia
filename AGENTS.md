@@ -303,3 +303,71 @@ Progress Update 不能替代 Harness 真实事件；Thought Summary 与 Reasonin
   引导 Pillow 使用 PNG 副本；预加载清单指向转换副本（失败回退原始）。
 - 转换出的 PNG 不会再次触发转换（PNG 扩展名 + PNG 文件头均不命中）。
 - 仅 WebP 做导入转换；PNG/JPEG/GIF/SVG/HEIC 等保持原样，不做动画/矢量转换。
+
+---
+
+## 6. sandbox_command 统一沙盒命令工具（2026-12-01）
+
+> 核心文件：`app/.../data/ai/tools/sandbox/`（纯 JVM 包：解析器 / 安全层 / 执行器 /
+> help / Markdown 定位，均有单测）、`app/.../data/ai/tools/SandboxCommandTool.kt`
+> （execute + 文件组织策略 Prompt）、`LocalTools.getPythonTools`（Tool 注册）。
+
+### 6.1 工具定位与旧工具兼容
+
+- Agent 的沙盒文件管理统一走单一工具 `sandbox_command`（参数 `command: string`，
+  模拟 CLI 语法），替代原 `read_sandbox_file` / `write_sandbox_file` /
+  `delete_sandbox_file` 及 `list_sandbox_files` 的文件部分；`list_sandbox_files`
+  收窄为仅 `type=image`（列生图产物），文件模式返回引导说明，不再双暴露文件列表能力。
+- `eval_python` / `import_attachment` 保持不变；文件下载能力通过 write/append 成功
+  结果中的 `uri` / `markdown_link` 延续（原 write_sandbox_file 行为）。
+- UI 层（ToolActivityCopy / ChatMessageTools / ToolActivityInfo）保留旧工具名映射
+  用于渲染历史消息，不得删除；`sandbox_command` 的活动展示走 `ActivityType.PYTHON`。
+
+### 6.2 支持的命令与语法
+
+| 命令 | 语法 | 说明 |
+|---|---|---|
+| `help` | `help [命令名]` | 总览 / 单命令详细说明，按需返回 |
+| `ls` | `ls [目录] [-R]` | 目录列表（不读内容），条目/递归有上限 |
+| `find` | `find [路径] [-name Glob] [-type f\|d]` | 递归文件/目录查找，上限 200 条 |
+| `rg` | `rg [选项] <模式> [路径]` | 关键词/正则全文搜索；`-n`（行号始终返回）`-i` `-C/-A/-B` 上下文 `-g` 文件过滤；跳过二进制与隐藏目录；上限 60 命中 + 时间预算 5s |
+| `cat` | `cat <文件> [--lines a:b] [--section "标题"]` | 全文/行范围/Markdown 章节（含子标题）读取 |
+| `mkdir` | `mkdir <目录1> [目录2] ...` | 递归创建，支持一次多个；单个失败不影响其余 |
+| `mv` | `mv <源文件...> <目标路径>` | 仅文件移动/重命名；目标为已存在目录时并入（`mv a dir/`）；源支持 `*`/`?` 通配（单参数上限 200，多源要求目标为已存在目录）；覆盖一律拒绝 |
+| `rm` | `rm <文件>` | 仅删除文件，拒绝目录与沙盒根 |
+| `write` | `write <文件> --content=正文` | 覆盖写入，自动建父目录 |
+| `append` | `append <文件> --content=正文` | 追加写入，文件不存在则创建 |
+
+### 6.3 解析器与安全层原则（修改前必读）
+
+- 解析与执行全部在纯 JVM 包 `data.ai.tools.sandbox`，不依赖 Android、不执行
+  Shell / 外部进程；新增命令时在 `SandboxCommandParser.COMMAND_OPTIONS`、
+  `SandboxCommandHelp`、`SandboxCommandExecutor.dispatch` 三处同步扩展。
+- `--content=` 边界：write/append 首次出现 `--content=` 之后的**全部原始文本**
+  作为内容（含空格/引号/换行/Markdown），不再进入选项解析；边界内出现反引号、
+  `$( )`、`|` 等字符是合法正文，不算 Shell 语法。
+- 解析器明确拒绝：未知命令/选项、未闭合引号、管道 `|`、重定向 `> <`、串联 `; &&`、
+  反引号、`$( )`。
+- 路径一律经 `SandboxPathSecurity.resolve`：只接受沙盒内相对路径；拒绝绝对路径、
+  盘符与任何 `..` 段（沙盒内无合法场景，直接拒绝优于规范化）；以 canonicalPath +
+  `root + File.separator` 边界判断（防 assistant_1 vs assistant_10 前缀混淆），
+  同时解析已存在符号链接，逃逸一律拒绝。**禁止**新增绕过该层的文件操作路径。
+- 输出限制：ls 2000 条 / find 200 条 / rg 60 命中 + 单侧上下文 ≤5 行 + 5s 时间预算 /
+  cat 20000 字符（截断均明确标注并给出继续定位方式，不静默截断）；write/append
+  内容上限 300k 字符（超限报错不截断）。
+
+### 6.4 文件组织策略注入
+
+- 通过 `sandbox_command` 的 `Tool.systemPrompt` 注入（`SANDBOX_FILE_ORGANIZATION_PROMPT`，
+  定义在 SandboxCommandTool.kt）：普通文件模式 vs 长期项目模式、先检索再读取、
+  更新后维护索引。仅在 PythonEngine 开启时生效，是唯一注入点，**不要**在
+  其他 Prompt 位置重复注入文件管理指导。
+
+### 6.5 后续开发约束
+
+- 新增工具能力时优先考虑作为 sandbox_command 的新子命令，而不是新增独立工具；
+  若必须新增，检查是否与现有命令能力重复暴露。
+- 单测入口：`app/src/test/.../data/ai/tools/sandbox/`（解析 / 路径安全 / 执行器 /
+  Markdown 定位）；改解析器或安全层后必须跑全量该目录测试。
+- `TemporarySessionToolRulesTest` 的保留工具清单包含 `sandbox_command`
+  （临时会话允许沙盒命令），新增沙盒命令不改变临时会话白名单语义。

@@ -717,7 +717,6 @@ data class DisplaySetting(
     val messageJumperOnLeft: Boolean = false,
     val fontSizeRatio: Float = 1.0f,
     val fontSettings: FontSettings = FontSettings(),
-    val enableMessageGenerationHapticEffect: Boolean = false,
     val skipCropImage: Boolean = false,
     val enableNotificationOnMessageGeneration: Boolean = false,
     val codeBlockAutoWrap: Boolean = false,

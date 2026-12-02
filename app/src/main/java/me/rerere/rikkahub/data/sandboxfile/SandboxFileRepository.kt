@@ -12,6 +12,7 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
+import kotlin.uuid.Uuid
 
 /**
  * Agent 创建文件管理仓库。
@@ -35,6 +36,54 @@ class SandboxFileRepository(private val context: Context) {
     /** Agent 生图根目录（ChatUtil.getImagesDir 同路径） */
     fun generatedImagesRootDir(): File = File(context.filesDir, "images")
 
+    /**
+     * 旧版布局迁移：沙盒根目录下以会话 id 命名的一级目录（早期工具以会话隔离文件），
+     * 按调用方查得的助手归属，把其中全部条目并入对应助手目录，迁移完成后删除空目录。
+     *
+     * 规则：
+     * - 仅处理「目录名是合法 UUID」的一级目录；查不到归属（会话已删除）时保留不动；
+     * - 并入冲突（助手目录下已有同名条目）时保留双方：遗留副本改用「{stem}_legacy{N}{ext}」；
+     * - 单个条目迁移失败即保留该目录现场（不删除），下次进入页面再次尝试；
+     * - 幂等：已迁移目录已删除，重复调用无副作用。
+     *
+     * @param resolveAssistant 会话 id → 助手 id（查不到返回 null），由 VM 基于会话库实现
+     */
+    suspend fun migrateLegacyConversationDirs(
+        resolveAssistant: suspend (conversationId: Uuid) -> Uuid?
+    ): Unit = withContext(Dispatchers.IO) {
+        SandboxFileSource.entries.forEach { source ->
+            val root = rootDirOf(source)
+            if (!root.isDirectory) return@forEach
+            root.listFiles()?.forEach { legacy ->
+                if (!legacy.isDirectory) return@forEach
+                val conversationId = runCatching { Uuid.parse(legacy.name) }.getOrNull() ?: return@forEach
+                val assistantId = resolveAssistant(conversationId) ?: return@forEach
+                if (legacy.name == assistantId.toString()) return@forEach
+                val targetDir = File(root, assistantId.toString()).apply { mkdirs() }
+                legacy.listFiles()?.forEach { child ->
+                    var dest = File(targetDir, child.name)
+                    if (dest.exists()) {
+                        // 同名冲突：保留双方，遗留副本追加序号
+                        val stem = child.nameWithoutExtension
+                        val ext = child.extension.let { if (it.isEmpty()) "" else ".$it" }
+                        var n = 1
+                        while (dest.exists()) {
+                            dest = File(targetDir, "${stem}_legacy$n$ext")
+                            n++
+                        }
+                    }
+                    if (!child.renameTo(dest)) {
+                        Log.w(TAG, "migrate: rename failed, keep legacy dir: ${legacy.name}/${child.name}")
+                        return@forEach
+                    }
+                }
+                if (legacy.listFiles()?.isEmpty() == true) {
+                    legacy.delete()
+                }
+            }
+        }
+    }
+
     private fun rootDirOf(source: SandboxFileSource): File = when (source) {
         SandboxFileSource.PYTHON_SANDBOX -> sandboxRootDir()
         SandboxFileSource.GENERATED_IMAGE -> generatedImagesRootDir()
@@ -44,7 +93,11 @@ class SandboxFileRepository(private val context: Context) {
      * 扫描结果：整体失败（根目录不可读等）与空列表必须区分，避免用户误以为文件被清空。
      */
     sealed interface ScanResult {
-        data class Success(val files: List<SandboxFileInfo>) : ScanResult
+        data class Success(
+            val files: List<SandboxFileInfo>,
+            val dirs: List<SandboxDirInfo> = emptyList()
+        ) : ScanResult
+
         data class Failure(val error: Throwable) : ScanResult
     }
 
@@ -113,10 +166,14 @@ class SandboxFileRepository(private val context: Context) {
      */
     suspend fun scanFiles(): ScanResult = withContext(Dispatchers.IO) {
         val allFiles = mutableListOf<SandboxFileInfo>()
+        val allDirs = mutableListOf<SandboxDirInfo>()
         val failures = mutableListOf<Throwable>()
         SandboxFileSource.entries.forEach { source ->
             runCatching { scanSource(source) }
-                .onSuccess { allFiles.addAll(it) }
+                .onSuccess { scanned ->
+                    allFiles.addAll(scanned.first)
+                    allDirs.addAll(scanned.second)
+                }
                 .onFailure { error ->
                     Log.w(TAG, "scan source $source failed", error)
                     failures.add(error)
@@ -127,8 +184,11 @@ class SandboxFileRepository(private val context: Context) {
             failures.size == SandboxFileSource.entries.size ->
                 ScanResult.Failure(failures.first())
             else -> ScanResult.Success(
-                allFiles.sortedWith(
+                files = allFiles.sortedWith(
                     compareByDescending<SandboxFileInfo> { it.lastModified }.thenBy { it.id }
+                ),
+                dirs = allDirs.sortedWith(
+                    compareBy<SandboxDirInfo> { it.relativePath }.thenBy { it.id }
                 )
             )
         }
@@ -160,12 +220,13 @@ class SandboxFileRepository(private val context: Context) {
     /**
      * 扫描单个来源根目录。
      * 根目录不存在 → 空列表（正常状态，非错误）。
+     * @return (文件列表, 目录列表)——目录含空目录，供管理页层级树展示
      */
-    private fun scanSource(source: SandboxFileSource): List<SandboxFileInfo> {
+    private fun scanSource(source: SandboxFileSource): Pair<List<SandboxFileInfo>, List<SandboxDirInfo>> {
         val root = rootDirOf(source)
-        if (!root.isDirectory) return emptyList()
+        if (!root.isDirectory) return emptyList<SandboxFileInfo>() to emptyList()
         val rootCanonical = root.canonicalPath
-        return root.walkTopDown()
+        val files = root.walkTopDown()
             .filter { it.isFile }
             .filter { file ->
                 !SandboxFileRules.shouldSkipEntry(file.name) &&
@@ -173,6 +234,15 @@ class SandboxFileRepository(private val context: Context) {
             }
             .mapNotNull { file -> buildFileInfoOrNull(source, rootCanonical, file) }
             .toList()
+        val dirs = root.walkTopDown()
+            .filter { it.isDirectory && it.canonicalPath != rootCanonical }
+            .filter { dir ->
+                !SandboxFileRules.shouldSkipEntry(dir.name) &&
+                    dir.parentFile?.let { !SandboxFileRules.shouldSkipEntry(it.name) } ?: true
+            }
+            .mapNotNull { dir -> buildDirInfoOrNull(source, rootCanonical, dir) }
+            .toList()
+        return files to dirs
     }
 
     /**
@@ -209,6 +279,35 @@ class SandboxFileRepository(private val context: Context) {
                 topLevelDir = SandboxFileRules.deriveTopLevelDir(relativePath),
                 source = source,
                 category = category
+            )
+        }.getOrNull()
+    }
+
+    /**
+     * 构建单个目录的展示模型；失败返回 null（跳过该目录，不影响整体）。
+     * 目录只作层级展示节点，不做文件头嗅探等 IO。
+     */
+    private fun buildDirInfoOrNull(
+        source: SandboxFileSource,
+        rootCanonical: String,
+        dir: File
+    ): SandboxDirInfo? {
+        return runCatching {
+            // 防御：仅收集 canonical 路径位于对应根内的目录（符号链接等特殊情况不越界展示）
+            val canonical = dir.canonicalPath
+            if (!SandboxFileRules.isPathInsideSandbox(rootCanonical, canonical)) return@runCatching null
+
+            val relativePath = SandboxFileRules.normalizeRelativePath(
+                canonical.removePrefix(rootCanonical).trimStart('/', '\\')
+            )
+            if (relativePath.isEmpty()) return@runCatching null
+
+            SandboxDirInfo(
+                id = SandboxFileRules.buildStableDirId(source, relativePath),
+                name = dir.name,
+                relativePath = relativePath,
+                topLevelDir = SandboxFileRules.deriveTopLevelDirOfDir(relativePath),
+                source = source
             )
         }.getOrNull()
     }
@@ -386,6 +485,48 @@ class SandboxFileRepository(private val context: Context) {
             if (!target.isFile) return@withContext DeleteResult.FAILED
             runCatching {
                 if (target.delete()) DeleteResult.DELETED else DeleteResult.FAILED
+            }.getOrElse { DeleteResult.FAILED }
+        }
+
+    /**
+     * 获取目录在其来源目录内的 File 对象（带路径安全校验，与 [resolveFile] 同规则）。
+     * 返回 null 表示路径非法或解析失败。
+     */
+    fun resolveDir(dir: SandboxDirInfo): File? {
+        val root = rootDirOf(dir.source)
+        val target = File(root, dir.relativePath)
+        return runCatching {
+            if (!SandboxFileRules.isPathInsideSandbox(root.canonicalPath, target.canonicalPath)) {
+                null
+            } else {
+                target
+            }
+        }.getOrNull()
+    }
+
+    /**
+     * 删除整个目录（递归删除目录及其全部内容）。
+     *
+     * 安全边界与 [deleteFile] 一致（方案 5.6）：
+     * - 规范化后路径必须严格位于其来源根目录内（canonical 化消解 "../" 穿越）；
+     * - 不允许删除根目录本身；
+     * - 仅处理调用方明确传入的单个目录。
+     *
+     * 注意：目录删除是递归的，调用方（VM）负责在删除前做明确的内容级警告确认。
+     */
+    suspend fun deleteDir(dir: SandboxDirInfo): DeleteResult =
+        withContext(Dispatchers.IO) {
+            val target = resolveDir(dir)
+                ?: return@withContext DeleteResult.OUTSIDE_SANDBOX
+            if (!target.exists()) return@withContext DeleteResult.NOT_FOUND
+            if (!target.isDirectory) return@withContext DeleteResult.FAILED
+            // 防御：拒绝删除来源根目录本身（助手目录）。递归删除根目录等于清空整个沙盒，
+            // 即使展示层出现异常条目也不允许走到这一步
+            if (runCatching { target.canonicalPath == rootDirOf(dir.source).canonicalPath }.getOrDefault(false)) {
+                return@withContext DeleteResult.OUTSIDE_SANDBOX
+            }
+            runCatching {
+                if (target.deleteRecursively()) DeleteResult.DELETED else DeleteResult.FAILED
             }.getOrElse { DeleteResult.FAILED }
         }
 

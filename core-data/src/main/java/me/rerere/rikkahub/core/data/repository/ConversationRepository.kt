@@ -703,6 +703,15 @@ class ConversationRepository(
     suspend fun getConversationTitleById(conversationId: Uuid): String? =
         conversationDAO.getConversationTitleById(conversationId.toString())
 
+    /**
+     * 轻量查询会话归属的助手 id（单列 SQL，不水合消息/节点）。
+     * 会话不存在时返回 null（Agent 文件页旧会话目录迁移用）。
+     */
+    suspend fun getConversationAssistantIdById(conversationId: Uuid): Uuid? =
+        conversationDAO.getConversationAssistantIdById(conversationId.toString())?.let { raw ->
+            runCatching { Uuid.parse(raw) }.getOrNull()
+        }
+
     suspend fun deleteConversation(conversation: Conversation, deleteFiles: Boolean = true) {
         conversationDAO.delete(conversationToConversationEntity(conversation))
         chatEpisodeDAO.deleteEpisodeByConversationId(conversation.id.toString())

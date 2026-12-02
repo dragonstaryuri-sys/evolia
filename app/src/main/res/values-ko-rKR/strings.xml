@@ -207,6 +207,7 @@
   <string name="chat_message_tool_python_read_file">파일 읽기 중: %1$s</string>
   <string name="chat_message_tool_python_list_files">샌드박스 파일 목록 조회 중</string>
   <string name="chat_message_tool_python_delete_file">파일 삭제 중: %1$s</string>
+  <string name="chat_message_tool_sandbox_command">샌드박스 명령: %1$s</string>
   <string name="chat_message_tool_python_import">첨부 파일 가져오기 중</string>
   <string name="chat_message_tool_python_code">코드</string>
   <string name="chat_message_tool_python_output">출력</string>
@@ -383,8 +384,6 @@
   <string name="setting_display_page_create_new_conversation_on_start_desc">앱 시작 시 새 대화를 생성합니다</string>
   <string name="setting_display_page_developer_mode">개발자 모드</string>
   <string name="setting_display_page_developer_mode_desc">더 많은 디버그 기능을 표시합니다. 일반 사용자에게는 권장되지 않습니다.</string>
-  <string name="setting_display_page_enable_message_generation_haptic_effect_desc">메시지 생성 중 햅틱 피드백을 활성화합니다</string>
-  <string name="setting_display_page_enable_message_generation_haptic_effect_title">햅틱 피드백</string>
   <string name="setting_display_page_font_size_preview">이것은 **예시** 채팅 텍스트입니다</string>
   <string name="setting_display_page_font_size_title">글꼴 크기</string>
   <string name="setting_display_page_notification_message_generated">완료 시 알림</string>
@@ -936,6 +935,8 @@
   <string name="chat_activity_tool_read_file">샌드박스 파일을 살펴보는 중…</string>
   <string name="chat_activity_tool_list_files">샌드박스 속을 확인하는 중…</string>
   <string name="chat_activity_tool_delete_file">안 쓰는 파일 치우는 중…</string>
+  <string name="chat_activity_tool_sandbox_command">샌드박스 파일 정리 중…</string>
+  <string name="chat_activity_tool_sandbox_command_named">샌드박스에서 %1$s 실행 중…</string>
   <string name="chat_activity_tool_import_attachment">첨부 파일 가져오는 중…</string>
   <string name="chat_activity_tool_generate_image">그림을 그려주는 중…</string>
   <string name="chat_activity_tool_create_memory">메모장에 적어 두는 중…</string>
@@ -966,6 +967,8 @@
   <string name="chat_tool_label_read_file">파일 읽기</string>
   <string name="chat_tool_label_list_files">파일 목록 보기</string>
   <string name="chat_tool_label_delete_file">파일 삭제</string>
+  <string name="chat_tool_label_sandbox_command">샌드박스 명령</string>
+  <string name="chat_tool_label_sandbox_command_named">샌드박스: %1$s</string>
   <string name="chat_tool_label_import_attachment">첨부 파일 가져오기</string>
   <string name="chat_tool_label_generate_image">이미지 생성</string>
   <string name="chat_tool_label_create_memory">기억 저장</string>

@@ -111,7 +111,7 @@ fun ToolCallItem(
                         "search_web" -> Icons.Rounded.Public
                         "scrape_web" -> Icons.Rounded.Public
                         "eval_python", "pip_install", "write_sandbox_file", "read_sandbox_file",
-                        "list_sandbox_files", "delete_sandbox_file", "import_attachment" -> Icons.Rounded.Terminal
+                        "list_sandbox_files", "delete_sandbox_file", "sandbox_command", "import_attachment" -> Icons.Rounded.Terminal
                         else -> Icons.Rounded.Build
                     },
                     contentDescription = null,
@@ -147,6 +147,11 @@ fun ToolCallItem(
                         "delete_sandbox_file" -> stringResource(
                             R.string.chat_message_tool_python_delete_file,
                             (arguments as? JsonObject)?.get("path")?.jsonPrimitiveOrNull?.contentOrNull ?: ""
+                        )
+                        "sandbox_command" -> stringResource(
+                            R.string.chat_message_tool_sandbox_command,
+                            (arguments as? JsonObject)?.get("command")?.jsonPrimitiveOrNull?.contentOrNull
+                                ?.trim()?.split(Regex("\\s+"))?.firstOrNull() ?: ""
                         )
                         "import_attachment" -> stringResource(R.string.chat_message_tool_python_import)
                         else -> stringResource(

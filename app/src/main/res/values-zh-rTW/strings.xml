@@ -355,8 +355,6 @@
   <string name="setting_display_page_create_new_conversation_on_start_desc">當應用程式啟動時，自動建立一個新的對話</string>
   <string name="setting_display_page_developer_mode">開發者模式</string>
   <string name="setting_display_page_developer_mode_desc">顯示更多偵錯功能，不建議一般使用者開啟。</string>
-  <string name="setting_display_page_enable_message_generation_haptic_effect_desc">訊息生成時啟用觸覺回饋效果</string>
-  <string name="setting_display_page_enable_message_generation_haptic_effect_title">訊息生成觸覺回饋</string>
   <string name="setting_display_page_font_size_preview">這是一個**示例**的聊天文本</string>
   <string name="setting_display_page_font_size_title">聊天字體大小</string>
   <string name="setting_display_page_message_jumper_position_desc">將訊息跳轉按鈕移至左側</string>
@@ -841,6 +839,8 @@ Agent 保存的未發佈節目會出現在這裡</string>
   <string name="chat_activity_tool_read_file">翻翻沙盒檔案…</string>
   <string name="chat_activity_tool_list_files">看看沙盒裡有什麼…</string>
   <string name="chat_activity_tool_delete_file">清掉沒用的檔案…</string>
+  <string name="chat_activity_tool_sandbox_command">在沙盒裡整理檔案…</string>
+  <string name="chat_activity_tool_sandbox_command_named">在沙盒中執行 %1$s…</string>
   <string name="chat_activity_tool_import_attachment">把附件接進來…</string>
   <string name="chat_activity_tool_generate_image">給你畫張圖…</string>
   <string name="chat_activity_tool_create_memory">記到小本本上…</string>
@@ -871,6 +871,8 @@ Agent 保存的未發佈節目會出現在這裡</string>
   <string name="chat_tool_label_read_file">讀取檔案</string>
   <string name="chat_tool_label_list_files">檢視檔案清單</string>
   <string name="chat_tool_label_delete_file">刪除檔案</string>
+  <string name="chat_tool_label_sandbox_command">沙盒命令</string>
+  <string name="chat_tool_label_sandbox_command_named">沙盒命令: %1$s</string>
   <string name="chat_tool_label_import_attachment">匯入附件</string>
   <string name="chat_tool_label_generate_image">產生圖片</string>
   <string name="chat_tool_label_create_memory">儲存記憶</string>

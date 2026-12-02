@@ -36,7 +36,7 @@ object UnsupportedFileTransformer : InputMessageTransformer {
                                          part.mime == "application/pdf"
 
                             if (!isNative) {
-                                 UIMessagePart.Text("\n[Attachment: ${part.fileName} (${part.mime}) - Available for Python via eval_python.attachments (auto-import) or import_attachment tool. After running, use list_sandbox_files to verify files. URL: ${part.url}]\n")
+                                 UIMessagePart.Text("\n[Attachment: ${part.fileName} (${part.mime}) - Available for Python via eval_python.attachments (auto-import) or import_attachment tool. After running, verify files with the sandbox_command tool (e.g. \"ls\"). URL: ${part.url}]\n")
                             } else {
                                 part
                             }

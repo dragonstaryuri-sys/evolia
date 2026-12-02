@@ -17,6 +17,7 @@ import kotlinx.coroutines.withContext
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.core.data.repository.ConversationRepository
 import me.rerere.rikkahub.data.datastore.SettingsStore
+import me.rerere.rikkahub.data.sandboxfile.SandboxDirInfo
 import me.rerere.rikkahub.data.sandboxfile.SandboxFileInfo
 import me.rerere.rikkahub.data.sandboxfile.SandboxFileRepository
 import me.rerere.rikkahub.data.sandboxfile.SandboxFileRules
@@ -32,6 +33,8 @@ data class SandboxFileUiState(
     val scanError: Boolean = false,
     /** 当前文件列表（已按最后修改时间倒序） */
     val files: List<SandboxFileInfo> = emptyList(),
+    /** 当前目录列表（含空目录，供其他文件 Tab 层级树展示） */
+    val dirs: List<SandboxDirInfo> = emptyList(),
     /** 分组键 → 展示标签（助手名 / 会话标题 / 生图 / 回退短名） */
     val groupLabels: Map<String, String> = emptyMap(),
     /** 多选模式 */
@@ -44,6 +47,8 @@ data class SandboxFileUiState(
     val previewFile: SandboxFileInfo? = null,
     /** 已折叠的分组键集合（默认全部展开，两 Tab 共享同一折叠状态） */
     val collapsedGroups: Set<String> = emptySet(),
+    /** 已收起的文件夹 id 集合（其他文件 Tab 层级树；默认全部展开） */
+    val collapsedFolders: Set<String> = emptySet(),
 )
 
 /**
@@ -64,31 +69,53 @@ class SandboxFileVM(
     private val _messages = Channel<String>(capacity = 16)
     val messages = _messages.receiveAsFlow()
 
+    /** 旧版会话目录迁移是否已尝试（每次 VM 生命周期最多一次，失败静默保留现场下次再试） */
+    private var legacyMigrationAttempted = false
+
     init {
         refresh()
     }
 
-    /** 重新扫描文件系统（进入页面 / 用户主动刷新 / 删除完成后同步） */
+    /** 重新扫描文件系统（进入页面 / 用户主动刷新 / 删除完成后同步）；首次进入先做旧布局迁移 */
     fun refresh() {
         viewModelScope.launch {
             _state.update { it.copy(loading = true, scanError = false) }
+            migrateLegacyDirsIfNeeded()
             applyScan(repository.scanFiles())
+        }
+    }
+
+    /**
+     * 旧版工具以会话 id 目录隔离文件；现按助手隔离。首次进入管理页时把遗留会话目录
+     * 的内容并入对应助手目录（会话已删除的目录保留原样）。失败静默，不影响扫描展示。
+     */
+    private suspend fun migrateLegacyDirsIfNeeded() {
+        if (legacyMigrationAttempted) return
+        legacyMigrationAttempted = true
+        runCatching {
+            repository.migrateLegacyConversationDirs { conversationId ->
+                conversationRepository.getConversationAssistantIdById(conversationId)
+            }
         }
     }
 
     private suspend fun applyScan(result: SandboxFileRepository.ScanResult) {
         when (result) {
             is SandboxFileRepository.ScanResult.Success -> {
-                val labels = resolveGroupLabels(result.files)
+                val labels = resolveGroupLabels(result.files, result.dirs)
                 _state.update { current ->
                     val validIds = result.files.map { it.id }.toSet()
+                    val validDirIds = result.dirs.map { it.id }.toSet()
                     current.copy(
                         loading = false,
                         scanError = false,
                         files = result.files,
+                        dirs = result.dirs,
                         groupLabels = labels,
                         // 清理已不存在文件的选择状态，防止选择错位
                         selectedIds = current.selectedIds.intersect(validIds),
+                        // 清理已不存在目录的收起状态
+                        collapsedFolders = current.collapsedFolders.intersect(validDirIds),
                         // 预览中的文件被删除时关闭预览
                         previewFile = current.previewFile?.takeIf { it.id in validIds }
                     )
@@ -105,10 +132,15 @@ class SandboxFileVM(
     /**
      * 解析分组展示标签。
      * 优先级：生图固定组 > 助手生图组（genimg:）> 助手名（新沙箱布局）> 会话标题（旧布局，轻量查询）> 回退短名。
+     * 目录与文件共用同一套分组键（空目录同样归入对应助手/会话组）。
      */
-    private suspend fun resolveGroupLabels(files: List<SandboxFileInfo>): Map<String, String> =
+    private suspend fun resolveGroupLabels(
+        files: List<SandboxFileInfo>,
+        dirs: List<SandboxDirInfo>
+    ): Map<String, String> =
         withContext(Dispatchers.IO) {
-            val keys = files.map { SandboxFileRules.groupKeyOf(it) }.toSet()
+            val keys = files.map { SandboxFileRules.groupKeyOf(it) }.toSet() +
+                dirs.map { SandboxFileRules.groupKeyOfDir(it) }.toSet()
             val assistantNames = settingsStore.settingsFlow.value.assistants
                 .associate { it.id.toString() to it.name }
             val titleCache = mutableMapOf<String, String?>()
@@ -167,6 +199,18 @@ class SandboxFileVM(
                 current.collapsedGroups + groupKey
             }
             current.copy(collapsedGroups = collapsed)
+        }
+    }
+
+    /** 切换文件夹收起状态（其他文件 Tab 层级树；默认展开） */
+    fun toggleFolderCollapsed(dirId: String) {
+        _state.update { current ->
+            val collapsed = if (dirId in current.collapsedFolders) {
+                current.collapsedFolders - dirId
+            } else {
+                current.collapsedFolders + dirId
+            }
+            current.copy(collapsedFolders = collapsed)
         }
     }
 
@@ -262,6 +306,29 @@ class SandboxFileVM(
             else -> return
         }
         showMessage(message)
+    }
+
+    /**
+     * 删除整个文件夹（长按文件夹入口，调用前已做内容级删除确认）。
+     * 完成后重新扫描同步列表（文件夹与其下文件一并消失）。
+     */
+    fun deleteFolder(dir: SandboxDirInfo) {
+        viewModelScope.launch {
+            _state.update { it.copy(operating = true) }
+            val result = repository.deleteDir(dir)
+            applyScan(repository.scanFiles())
+            _state.update { it.copy(operating = false) }
+            showMessage(
+                when (result) {
+                    SandboxFileRepository.DeleteResult.DELETED ->
+                        context.getString(R.string.sandbox_file_delete_folder_success, dir.name)
+                    SandboxFileRepository.DeleteResult.NOT_FOUND ->
+                        context.getString(R.string.sandbox_file_already_missing)
+                    else ->
+                        context.getString(R.string.sandbox_file_delete_failed)
+                }
+            )
+        }
     }
 
     // ===== 导出 =====

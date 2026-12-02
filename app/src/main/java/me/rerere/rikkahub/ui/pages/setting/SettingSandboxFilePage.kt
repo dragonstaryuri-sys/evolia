@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -100,12 +101,14 @@ import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.common.ui.components.ConfirmDialog
 import me.rerere.rikkahub.common.ui.components.EmptyPlaceholder
 import me.rerere.rikkahub.common.ui.components.InlineSpinner
+import me.rerere.rikkahub.data.sandboxfile.SandboxDirInfo
 import me.rerere.rikkahub.data.sandboxfile.SandboxFileCategory
 import me.rerere.rikkahub.data.sandboxfile.SandboxFileInfo
 import me.rerere.rikkahub.data.sandboxfile.SandboxFileGroup
 import me.rerere.rikkahub.data.sandboxfile.SandboxFileRepository
 import me.rerere.rikkahub.data.sandboxfile.SandboxFileRules
 import me.rerere.rikkahub.data.sandboxfile.SandboxFileSource
+import me.rerere.rikkahub.data.sandboxfile.SandboxTreeNode
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.nav.OneUITopAppBar
 import me.rerere.rikkahub.ui.components.ui.SettingsTabRow
@@ -146,6 +149,7 @@ fun SettingSandboxFilePage(
     // 从预览页返回时保留当前 Tab（普通 remember 会在离开组合后丢失）
     var tabIndex by rememberSaveable { mutableIntStateOf(0) }
     var pendingDeleteFiles by remember { mutableStateOf<List<SandboxFileInfo>?>(null) }
+    var pendingDeleteDir by remember { mutableStateOf<SandboxDirInfo?>(null) }
     var pendingExportFile by remember { mutableStateOf<SandboxFileInfo?>(null) }
 
     val imageFiles = remember(state.files) {
@@ -155,14 +159,20 @@ fun SettingSandboxFilePage(
         state.files.filter { it.category == SandboxFileCategory.OTHER }
     }
 
-    // 按第一级子目录分组（新沙箱布局=助手目录，旧布局=会话目录，生图=整源一组）
+    // 按第一级子目录分组（新沙箱布局=助手目录，旧布局=会话目录，生图=整源一组）；
+    // 其他文件 Tab 的分组同时挂载目录（含空目录），组内渲染文件夹层级树
     val imageGroups = remember(imageFiles, state.groupLabels) {
         SandboxFileRules.buildGroups(imageFiles) { key -> state.groupLabels[key] ?: key }
     }
     // 预览左右滑动顺序与图片 Tab 的展示顺序一致（分组 → 组内按时间倒序）
     val orderedImageFiles = remember(imageGroups) { imageGroups.flatMap { it.files } }
-    val otherGroups = remember(otherFiles, state.groupLabels) {
-        SandboxFileRules.buildGroups(otherFiles) { key -> state.groupLabels[key] ?: key }
+    // 其他文件 Tab 只挂载 Python 沙盒来源的目录；生图来源的目录不在此页签展示
+    // （否则会以"0 项"文件夹行出现，误删会导致图片页签的图片消失）
+    val sandboxDirs = remember(state.dirs) {
+        state.dirs.filter { it.source == SandboxFileSource.PYTHON_SANDBOX }
+    }
+    val otherGroups = remember(otherFiles, sandboxDirs, state.groupLabels) {
+        SandboxFileRules.buildGroups(otherFiles, sandboxDirs) { key -> state.groupLabels[key] ?: key }
     }
 
     // 单文件导出：ACTION_CREATE_DOCUMENT，由用户选择目标位置（保存不影响沙箱原文件）
@@ -313,7 +323,12 @@ fun SettingSandboxFilePage(
                         selectionMode = state.selectionMode,
                         selectedIds = state.selectedIds,
                         collapsedKeys = state.collapsedGroups,
+                        collapsedFolders = state.collapsedFolders,
                         onToggleGroup = { vm.toggleGroupCollapsed(it) },
+                        onToggleFolder = { vm.toggleFolderCollapsed(it) },
+                        onFolderLongClick = { dir ->
+                            if (!state.selectionMode) pendingDeleteDir = dir
+                        },
                         onItemClick = { file ->
                             if (state.selectionMode) vm.toggleSelected(file) else openOtherFile(file)
                         },
@@ -376,6 +391,28 @@ fun SettingSandboxFilePage(
                 } else {
                     vm.deleteSelected()
                 }
+            },
+            title = stringResource(R.string.sandbox_file_delete_title),
+            confirmText = stringResource(R.string.sandbox_file_confirm_delete),
+            dismissText = stringResource(R.string.sandbox_file_cancel),
+            text = confirmText,
+            dangerous = true
+        )
+    }
+
+    // 文件夹删除二次确认（长按文件夹触发；递归删除其下全部内容）
+    pendingDeleteDir?.let { dir ->
+        val confirmText = buildString {
+            append(stringResource(R.string.sandbox_file_delete_folder_confirm, dir.name))
+            if (dir.source == SandboxFileSource.GENERATED_IMAGE) {
+                append("\n").append(stringResource(R.string.sandbox_file_delete_image_ref_hint))
+            }
+        }
+        ConfirmDialog(
+            onDismissRequest = { pendingDeleteDir = null },
+            onConfirm = {
+                pendingDeleteDir = null
+                vm.deleteFolder(dir)
             },
             title = stringResource(R.string.sandbox_file_delete_title),
             confirmText = stringResource(R.string.sandbox_file_confirm_delete),
@@ -583,7 +620,7 @@ private fun SandboxImageGridItem(
 }
 
 /**
- * 其他文件 Tab：纵向列表。
+ * 其他文件 Tab：纵向列表，组内按文件夹层级树展示（文件夹行可折叠，文件行按深度缩进）。
  */
 @Composable
 private fun SandboxOtherFileList(
@@ -591,15 +628,18 @@ private fun SandboxOtherFileList(
     selectionMode: Boolean,
     selectedIds: Set<String>,
     collapsedKeys: Set<String>,
+    collapsedFolders: Set<String>,
     onToggleGroup: (String) -> Unit,
+    onToggleFolder: (String) -> Unit,
+    onFolderLongClick: (SandboxDirInfo) -> Unit,
     onItemClick: (SandboxFileInfo) -> Unit,
     onItemLongClick: (SandboxFileInfo) -> Unit,
     onMenuCopyPath: (SandboxFileInfo) -> Unit,
     onMenuSave: (SandboxFileInfo) -> Unit,
     onMenuDelete: (SandboxFileInfo) -> Unit
 ) {
-    val totalFiles = groups.sumOf { it.files.size }
-    if (totalFiles == 0) {
+    val totalItems = groups.sumOf { it.files.size + it.dirs.size }
+    if (totalItems == 0) {
         EmptyPlaceholder(
             text = stringResource(R.string.sandbox_file_others_empty),
             icon = Icons.Rounded.InsertDriveFile,
@@ -624,23 +664,169 @@ private fun SandboxOtherFileList(
                 )
             }
             if (!collapsed) {
+                // LazyListScope 非 Composable 上下文，不使用 remember；树与扁平化均为轻量纯函数
+                val rows = flattenSandboxTreeRows(
+                    SandboxFileRules.buildFileTreeForGroup(group.files, group.dirs, group.key),
+                    collapsedFolders
+                )
                 items(
-                    items = group.files,
-                    key = { it.id }
-                ) { file ->
-                    SandboxOtherFileItem(
-                        file = file,
-                        selectionMode = selectionMode,
-                        isSelected = file.id in selectedIds,
-                        onClick = { onItemClick(file) },
-                        onLongClick = { onItemLongClick(file) },
-                        onMenuCopyPath = { onMenuCopyPath(file) },
-                        onMenuSave = { onMenuSave(file) },
-                        onMenuDelete = { onMenuDelete(file) }
-                    )
+                    items = rows,
+                    key = { row ->
+                        when (row) {
+                            is SandboxTreeRow.Folder -> "dir_${row.dir.id}"
+                            is SandboxTreeRow.Leaf -> row.file.id
+                        }
+                    }
+                ) { row ->
+                    when (row) {
+                        is SandboxTreeRow.Folder -> SandboxFolderRow(
+                            depth = row.depth,
+                            dir = row.dir,
+                            fileCount = row.fileCount,
+                            expanded = row.expanded,
+                            onClick = { onToggleFolder(row.dir.id) },
+                            onLongClick = { onFolderLongClick(row.dir) }
+                        )
+                        is SandboxTreeRow.Leaf -> SandboxOtherFileItem(
+                            file = row.file,
+                            depth = row.depth,
+                            selectionMode = selectionMode,
+                            isSelected = row.file.id in selectedIds,
+                            onClick = { onItemClick(row.file) },
+                            onLongClick = { onItemLongClick(row.file) },
+                            onMenuCopyPath = { onMenuCopyPath(row.file) },
+                            onMenuSave = { onMenuSave(row.file) },
+                            onMenuDelete = { onMenuDelete(row.file) }
+                        )
+                    }
                 }
             }
         }
+    }
+}
+
+/**
+ * 层级树扁平化后的行：文件夹（可折叠）或文件叶子，depth 决定缩进层级。
+ */
+private sealed interface SandboxTreeRow {
+    val depth: Int
+
+    data class Folder(
+        override val depth: Int,
+        val dir: SandboxDirInfo,
+        val fileCount: Int,
+        val expanded: Boolean
+    ) : SandboxTreeRow
+
+    data class Leaf(
+        override val depth: Int,
+        val file: SandboxFileInfo
+    ) : SandboxTreeRow
+}
+
+/** 文件夹下全部文件数（递归所有子目录，不含子目录本身） */
+private fun SandboxTreeNode.DirNode.totalFileCount(): Int {
+    return files.size + subDirs.sumOf { it.totalFileCount() }
+}
+
+/**
+ * 组内层级树 → 扁平行列表：目录节点展开时输出其子节点（子目录在前、文件在后，
+ * 与 [SandboxFileRules.buildFileTree] 的排序一致）；收起时仅输出文件夹行本身。
+ */
+private fun flattenSandboxTreeRows(
+    nodes: List<SandboxTreeNode>,
+    collapsedFolders: Set<String>,
+    depth: Int = 0,
+    output: MutableList<SandboxTreeRow> = mutableListOf()
+): List<SandboxTreeRow> {
+    nodes.forEach { node ->
+        when (node) {
+            is SandboxTreeNode.DirNode -> {
+                val expanded = node.dir.id !in collapsedFolders
+                output += SandboxTreeRow.Folder(
+                    depth = depth,
+                    dir = node.dir,
+                    fileCount = node.totalFileCount(),
+                    expanded = expanded
+                )
+                if (expanded) {
+                    flattenSandboxTreeRows(node.subDirs, collapsedFolders, depth + 1, output)
+                    node.files.forEach { file ->
+                        output += SandboxTreeRow.Leaf(depth + 1, file)
+                    }
+                }
+            }
+            is SandboxTreeNode.FileNode -> output += SandboxTreeRow.Leaf(depth, node.file)
+        }
+    }
+    return output
+}
+
+/**
+ * 文件夹行：目录图标（展开态切换）+ 目录名 + 递归文件数 + 折叠箭头。
+ * 点击整行切换收起；长按弹出文件夹删除确认（与文件删除共用确认组件）。
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SandboxFolderRow(
+    depth: Int,
+    dir: SandboxDirInfo,
+    fileCount: Int,
+    expanded: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        label = "folderChevron"
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = (depth * 16).dp)
+            .clip(AppShapes.ListItemSmall)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(AppShapes.ListItemSmall)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (expanded) Icons.Rounded.FolderOpen else Icons.Rounded.Folder,
+                contentDescription = stringResource(R.string.sandbox_file_folder_item_description, dir.name),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = dir.name,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = stringResource(R.string.sandbox_file_folder_children_count, fileCount),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Icon(
+            Icons.Rounded.KeyboardArrowDown,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .size(18.dp)
+                .rotate(chevronRotation)
+        )
     }
 }
 
@@ -648,6 +834,7 @@ private fun SandboxOtherFileList(
 @Composable
 private fun SandboxOtherFileItem(
     file: SandboxFileInfo,
+    depth: Int = 0,
     selectionMode: Boolean,
     isSelected: Boolean,
     onClick: () -> Unit,
@@ -660,6 +847,7 @@ private fun SandboxOtherFileItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(start = (depth * 16).dp)
             .clip(AppShapes.ListItemSmall)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 8.dp, vertical = 10.dp),
@@ -997,7 +1185,8 @@ private fun SandboxGroupHeader(
         )
         Spacer(modifier = Modifier.width(6.dp))
         Text(
-            text = group.files.size.toString(),
+            // 组内条目数 = 文件数 + 目录数（空目录也算条目；图片 Tab 无目录，计数不受影响）
+            text = (group.files.size + group.dirs.size).toString(),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
         )

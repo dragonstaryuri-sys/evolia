@@ -44,6 +44,15 @@ fun extractToolActivityInfo(toolName: String, args: JsonElement?): ToolActivityI
         "fetch_url_content" -> ToolActivityInfo(detail = obj.readTruncatedString("url", 40))
         "write_sandbox_file", "read_sandbox_file", "delete_sandbox_file" ->
             ToolActivityInfo(detail = obj.readTruncatedString("path", 40))
+        // 统一沙盒命令工具：detail = 命令原文（截断），param = 子命令名（ls/find/rg/...）
+        // 供 UI 层参数化文案「在沙盒中执行 %s…」使用
+        "sandbox_command" -> {
+            val command = obj.readTruncatedString("command", 40)
+            ToolActivityInfo(
+                detail = command,
+                param = command?.split(Regex("\\s+"))?.firstOrNull { it.isNotBlank() && it != "help" && !it.startsWith("-") },
+            )
+        }
         "generate_image" -> ToolActivityInfo(detail = obj.readTruncatedString("prompt", 24))
         else -> ToolActivityInfo()
     }

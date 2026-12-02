@@ -50,7 +50,8 @@ import me.rerere.rikkahub.R
 internal fun categorizeToolName(toolName: String): ActivityType = when (toolName) {
     "search_web", "scrape_web" -> ActivityType.SEARCH
     "eval_python", "pip_install", "write_sandbox_file",
-    "read_sandbox_file", "list_sandbox_files", "delete_sandbox_file" -> ActivityType.PYTHON
+    "read_sandbox_file", "list_sandbox_files", "delete_sandbox_file",
+    "sandbox_command" -> ActivityType.PYTHON
     "get_mcp_tool_schema", "call_mcp_tool" -> ActivityType.MCP
     else -> if (toolName.startsWith("mcp_")) ActivityType.MCP else ActivityType.TOOL_OTHER
 }
@@ -62,7 +63,7 @@ internal fun toolActivityIcon(toolName: String): ImageVector = when (toolName) {
     "search_web", "scrape_web", "fetch_url_content" -> Icons.Rounded.Public
     "eval_python", "eval_javascript", "pip_install" -> Icons.Rounded.Terminal
     "write_sandbox_file", "read_sandbox_file",
-    "list_sandbox_files", "delete_sandbox_file" -> Icons.Rounded.Folder
+    "list_sandbox_files", "delete_sandbox_file", "sandbox_command" -> Icons.Rounded.Folder
     "import_attachment" -> Icons.Rounded.AttachFile
     "generate_image" -> Icons.Rounded.Image
     "create_memory", "edit_memory", "delete_memory" -> Icons.Rounded.Bookmark
@@ -123,6 +124,15 @@ internal fun activityToolRunningLabel(toolName: String, param: String? = null): 
         "read_sandbox_file" -> stringResource(R.string.chat_activity_tool_read_file)
         "list_sandbox_files" -> stringResource(R.string.chat_activity_tool_list_files)
         "delete_sandbox_file" -> stringResource(R.string.chat_activity_tool_delete_file)
+        // 统一沙盒命令：param 为子命令名（ls/find/rg/...），命中时用参数化句式区分
+        "sandbox_command" -> {
+            val subject = param?.takeIf { it.isNotBlank() }
+            if (subject != null) {
+                stringResource(R.string.chat_activity_tool_sandbox_command_named, subject)
+            } else {
+                stringResource(R.string.chat_activity_tool_sandbox_command)
+            }
+        }
         "import_attachment" -> stringResource(R.string.chat_activity_tool_import_attachment)
         "generate_image" -> stringResource(R.string.chat_activity_tool_generate_image)
         "create_memory" -> stringResource(R.string.chat_activity_tool_create_memory)
@@ -172,6 +182,14 @@ internal fun toolActionLabel(toolName: String, param: String? = null): String {
     "read_sandbox_file" -> stringResource(R.string.chat_tool_label_read_file)
     "list_sandbox_files" -> stringResource(R.string.chat_tool_label_list_files)
     "delete_sandbox_file" -> stringResource(R.string.chat_tool_label_delete_file)
+    "sandbox_command" -> {
+        val subject = param?.takeIf { it.isNotBlank() }
+        if (subject != null) {
+            stringResource(R.string.chat_tool_label_sandbox_command_named, subject)
+        } else {
+            stringResource(R.string.chat_tool_label_sandbox_command)
+        }
+    }
     "import_attachment" -> stringResource(R.string.chat_tool_label_import_attachment)
     "generate_image" -> stringResource(R.string.chat_tool_label_generate_image)
     "create_memory" -> stringResource(R.string.chat_tool_label_create_memory)

@@ -1,0 +1,70 @@
+package me.rerere.rikkahub.data.ai.tools
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlin.uuid.Uuid
+import me.rerere.rikkahub.data.ai.tools.sandbox.SandboxCommandExecutor
+
+/**
+ * sandbox_command 的执行逻辑与文件组织策略（Tool 定义内联在 LocalTools.getPythonTools 中）。
+ *
+ * 设计要点（AGENTS.md 沙盒命令规范）：
+ * - 单一入口：模型通过一个工具 + 模拟 CLI 命令字符串完成沙盒文件管理，替代原先
+ *   list/read/write/delete 独立沙盒文件工具的文件部分，减少工具数量与常驻上下文占用；
+ * - 沙盒绑定在工具内部完成（当前 assistantId → PythonSandbox 工作目录），
+ *   模型无法通过命令参数指定其他 Assistant 的沙盒或绝对路径；
+ * - 文件 I/O 全部在 Dispatchers.IO 执行；
+ * - 命令解析与执行在纯 JVM 模块（data.ai.tools.sandbox 包），可 JVM 单测；
+ * - 文件组织策略通过 [Tool.systemPrompt] 注入（见 [SANDBOX_FILE_ORGANIZATION_PROMPT]），
+ *   仅在工具注册（PythonEngine 开启）时生效，不额外常驻上下文，不与既有 Prompt 机制重复；
+ * - write/append 成功时透出 uri + markdown_link，延续原 write_sandbox_file 的下载能力。
+ */
+internal fun getSandboxCommandExecute(
+    pythonSandbox: PythonSandbox,
+    assistantId: Uuid,
+): suspend (JsonElement) -> JsonElement = { args ->
+    withContext(Dispatchers.IO) {
+        val command = (args as? JsonObject)?.get("command")?.jsonPrimitive?.contentOrNull
+        if (command.isNullOrBlank()) {
+            buildJsonObject {
+                put("success", false)
+                put("output", "错误：缺少 command 参数。用法：{\"command\": \"ls chapters/\"}，输入 help 查看支持的命令。")
+            }
+        } else {
+            val result = SandboxCommandExecutor(pythonSandbox.getWorkDir(assistantId)).execute(command)
+            buildJsonObject {
+                put("success", result.success)
+                put("output", result.output)
+                result.writtenPath?.let { path ->
+                    runCatching {
+                        val uri = pythonSandbox.getFileUri(assistantId, path)
+                        put("uri", uri.toString())
+                        put("markdown_link", "[$path]($uri)")
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Agent 文件组织策略提示词（随 sandbox_command 注册注入，单一定义点）。
+ *
+ * 内容原则：区分普通文件模式与长期项目模式；先检索再读取；更新后维护索引；
+ * 不强制模板、不为小任务过度拆分。
+ */
+internal const val SANDBOX_FILE_ORGANIZATION_PROMPT = """## 沙盒文件组织策略
+你可以用 sandbox_command 在自己的专属沙盒中管理文件（输入 help 查看命令）。组织原则：
+
+1. 先判断任务性质：
+   - 普通文件模式（一次性交付、临时记录、简单备忘、规模较小的独立内容）：优先单文件管理，不必建目录，不要为了拆分而拆分。
+   - 长期项目模式（长篇小说、持续研究、长期知识整理、多轮迭代且内容关联的项目）：主动规划目录结构，把章节、人物、时间线、设定等有明确边界的内容拆分为独立文件，并维护必要的索引/梗概/状态文件（如 story_index.md、story_summary.md、chapters/、characters/），避免把所有内容不断追加进一个巨大文件。目录结构服务于检索与维护，不要求所有项目套同一模板。
+2. 引用、修改或延续已有内容前，先检索再读取：用 ls/find 了解结构 → 用 rg 定位关键词（如 rg -n -C 3 "关键词" chapters/）→ 必要时用 cat（--lines 行范围 / --section 标题）精读相关文件；不要无必要地读取全部文件，也不要仅凭搜索片段推断完整内容。
+3. 新增或修改内容后，及时更新受影响的索引/梗概/状态文件；移动、删除文件时检查关联资料是否需要同步。
+4. 搜索结果只是定位信息，不作为完整内容解读；完整理解、修改原文、继续创作时先读取相关原文。"""

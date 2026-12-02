@@ -354,8 +354,6 @@
   <string name="setting_display_page_create_new_conversation_on_start_desc">Создавать новый диалог при запуске приложения</string>
   <string name="setting_display_page_developer_mode">Режим разработчика</string>
   <string name="setting_display_page_developer_mode_desc">Показать дополнительные функции отладки. Не рекомендуется для обычных пользователей.</string>
-  <string name="setting_display_page_enable_message_generation_haptic_effect_desc">Включить виброотклик при генерации сообщений</string>
-  <string name="setting_display_page_enable_message_generation_haptic_effect_title">Тактильный эффект при генерации сообщения</string>
   <string name="setting_display_page_font_size_preview">Это **пример** текста чата</string>
   <string name="setting_display_page_font_size_title">Размер шрифта чата</string>
   <string name="setting_display_page_message_jumper_position_desc">Переместить переходчик сообщений влево</string>
@@ -689,6 +687,8 @@
   <string name="chat_activity_tool_read_file">Смотрю файл в песочнице…</string>
   <string name="chat_activity_tool_list_files">Смотрю, что есть в песочнице…</string>
   <string name="chat_activity_tool_delete_file">Убираю ненужный файл…</string>
+  <string name="chat_activity_tool_sandbox_command">Навожу порядок в песочнице…</string>
+  <string name="chat_activity_tool_sandbox_command_named">Выполняю %1$s в песочнице…</string>
   <string name="chat_activity_tool_import_attachment">Подключаю вложение…</string>
   <string name="chat_activity_tool_generate_image">Рисую картинку…</string>
   <string name="chat_activity_tool_create_memory">Записываю в блокнотик…</string>
@@ -719,6 +719,8 @@
   <string name="chat_tool_label_read_file">Чтение файла</string>
   <string name="chat_tool_label_list_files">Список файлов</string>
   <string name="chat_tool_label_delete_file">Удаление файла</string>
+  <string name="chat_tool_label_sandbox_command">Команда песочницы</string>
+  <string name="chat_tool_label_sandbox_command_named">Песочница: %1$s</string>
   <string name="chat_tool_label_import_attachment">Импорт вложения</string>
   <string name="chat_tool_label_generate_image">Генерация изображения</string>
   <string name="chat_tool_label_create_memory">Сохранение заметки</string>

@@ -221,6 +221,7 @@
   <string name="chat_message_tool_python_read_file">Reading file: %1$s</string>
   <string name="chat_message_tool_python_list_files">Listing sandbox files</string>
   <string name="chat_message_tool_python_delete_file">Deleting file: %1$s</string>
+  <string name="chat_message_tool_sandbox_command">Sandbox command: %1$s</string>
   <string name="chat_message_tool_python_import">Importing attachment</string>
   <string name="chat_message_tool_python_code">Code</string>
   <string name="chat_message_tool_python_output">Output</string>
@@ -399,8 +400,6 @@
   <string name="setting_display_page_create_new_conversation_on_start_desc">Create a new conversation when app starts</string>
   <string name="setting_display_page_developer_mode">Developer Mode</string>
   <string name="setting_display_page_developer_mode_desc">Show more debug features. Not recommended for normal users.</string>
-  <string name="setting_display_page_enable_message_generation_haptic_effect_desc">Enable haptic feedback during message generation</string>
-  <string name="setting_display_page_enable_message_generation_haptic_effect_title">Haptic Feedback</string>
   <string name="setting_display_page_font_size_preview">This is a **sample** chat text</string>
   <string name="setting_display_page_font_size_title">Font Size</string>
   <string name="setting_display_page_notification_message_generated">Notification on Completion</string>
@@ -530,6 +529,8 @@
   <string name="sandbox_file_delete_confirm_single">Delete this file? It cannot be recovered.</string>
   <string name="sandbox_file_delete_confirm_batch">Delete %1$d selected files? They cannot be recovered.</string>
   <string name="sandbox_file_delete_image_ref_hint">If the image was sent in a chat message, it will no longer display there after deletion.</string>
+  <string name="sandbox_file_delete_folder_confirm">Delete folder \"%1$s\" and everything inside it? This cannot be undone.</string>
+  <string name="sandbox_file_delete_folder_success">Folder \"%1$s\" deleted</string>
   <string name="sandbox_file_confirm_delete">Delete</string>
   <string name="sandbox_file_cancel">Cancel</string>
   <string name="sandbox_file_delete_success">Deleted %1$d file(s)</string>
@@ -553,6 +554,9 @@
   <string name="sandbox_file_group_generated_images_assistant">Generated Images · %1$s</string>
   <string name="sandbox_file_group_root">Sandbox Root</string>
   <string name="sandbox_file_group_unknown_dir">Folder %1$s</string>
+  <!-- 沙箱文件夹层级树 -->
+  <string name="sandbox_file_folder_children_count">%1$d item(s)</string>
+  <string name="sandbox_file_folder_item_description">Folder %1$s</string>
   <!-- 沙箱文本文件编辑（md/markdown/txt） -->
   <string name="sandbox_file_edit_save_cd">Save</string>
   <string name="sandbox_file_edit_preview_cd">Preview</string>
@@ -1249,7 +1253,6 @@
   <string name="fonts_page_variable_font_info">Variable font · %d axes</string>
   <!-- UI Customization Page -->
   <string name="ui_customization_message_jumper_title">Message Jumper</string>
-  <string name="ui_customization_haptics_title">Haptics</string>
   <string name="ui_customization_media_title">Media</string>
   <string name="ui_customization_code_blocks_title">Code Blocks</string>
   <!-- RP Optimizations Page -->
@@ -2042,6 +2045,8 @@
   <string name="chat_activity_tool_read_file">Reading a sandbox file…</string>
   <string name="chat_activity_tool_list_files">Looking through the sandbox…</string>
   <string name="chat_activity_tool_delete_file">Cleaning up a file…</string>
+  <string name="chat_activity_tool_sandbox_command">Organizing sandbox files…</string>
+  <string name="chat_activity_tool_sandbox_command_named">Running %1$s in the sandbox…</string>
   <string name="chat_activity_tool_import_attachment">Importing an attachment…</string>
   <string name="chat_activity_tool_generate_image">Drawing you a picture…</string>
   <string name="chat_activity_tool_create_memory">Jotting this down…</string>
@@ -2072,6 +2077,8 @@
   <string name="chat_tool_label_read_file">Read file</string>
   <string name="chat_tool_label_list_files">List files</string>
   <string name="chat_tool_label_delete_file">Delete file</string>
+  <string name="chat_tool_label_sandbox_command">Sandbox command</string>
+  <string name="chat_tool_label_sandbox_command_named">Sandbox: %1$s</string>
   <string name="chat_tool_label_import_attachment">Import attachment</string>
   <string name="chat_tool_label_generate_image">Generate image</string>
   <string name="chat_tool_label_create_memory">Save memory</string>

@@ -472,7 +472,7 @@ class LocalTools(
                                 put("output", output.take(2000) + "... (内容过长，已截断)")
                                 put(
                                     "note",
-                                    "输出内容已被截断以节省上下文窗口。请尽量少用 print() 或保存到文件，并使用 list_sandbox_files 查看文件。"
+                                    "输出内容已被截断以节省上下文窗口。请尽量少用 print() 或保存到文件，并使用 sandbox_command 的 ls 命令查看文件。"
                                 )
                             }
                         } else {
@@ -484,14 +484,35 @@ class LocalTools(
                 }
             ),
             Tool(
+                name = "sandbox_command",
+                description = "在自己的专属沙盒中执行受控文件管理命令（模拟 CLI 语法，不是真实 Shell）。" +
+                    "支持命令：help / ls / find / rg / cat / mkdir / mv / rm / write / append。" +
+                    "所有路径均为沙盒内相对路径，操作严格限制在本助手沙盒内；不支持管道、重定向或任意 Shell 语法。" +
+                    "write/append 的正文用 --content=边界 传递（边界后的全部文本作为内容，支持多行与 Markdown）。" +
+                    "输入 help 查看用法，help <命令名> 查看单命令详细说明。",
+                systemPrompt = { _, _ -> SANDBOX_FILE_ORGANIZATION_PROMPT },
+                parameters = {
+                    InputSchema.Obj(
+                        properties = buildJsonObject {
+                            put("command", buildJsonObject {
+                                put("type", "string")
+                                put("description", "要执行的沙盒命令，如：ls chapters/ 或 rg -n -C 3 \"关键词\" .")
+                            })
+                        },
+                        required = listOf("command")
+                    )
+                },
+                execute = getSandboxCommandExecute(pythonSandbox, assistantId)
+            ),
+            Tool(
                 name = "list_sandbox_files",
-                description = "列出此助手的 Python 沙盒中的所有文件（沙盒以助手为边界，跨会话共享），或列出本助手生成的图片。type=file（默认）时返回文件名、大小、是否为图像以及可以直接包含在回复中的 markdown 链接；type=image 时列出全局生图目录中的图片（含本助手生成的图片与历史/图库图片），返回文件名、相对路径、大小、生成提示词与 markdown 链接。",
+                description = "列出全局生图目录中的图片（含本助手生成的图片与历史/图库图片），返回文件名、相对路径、大小、生成提示词与 markdown 链接，便于在回复中引用已有图片。注意：沙盒文件的管理（列表/读取/写入/删除/搜索）已由 sandbox_command 统一承担，本工具仅支持 type=image。",
                 parameters = {
                     InputSchema.Obj(
                         properties = buildJsonObject {
                             put("type", buildJsonObject {
                                 put("type", "string")
-                                put("description", "要列出的内容类型：file = 沙盒文件（默认），image = 生图产物")
+                                put("description", "要列出的内容类型：image = 生图产物（唯一支持值）")
                                 put("enum", JsonArray(listOf(JsonPrimitive("file"), JsonPrimitive("image"))))
                             })
                         },
@@ -501,7 +522,16 @@ class LocalTools(
                 execute = {
                     val listType = it.jsonObject["type"]?.jsonPrimitive?.contentOrNull ?: "file"
                     try {
-                        if (listType == "image") {
+                        if (listType != "image") {
+                            // 文件列表能力已由 sandbox_command 统一承担（避免重复暴露），引导模型切换
+                            buildJsonObject {
+                                put("success", false)
+                                put(
+                                    "note",
+                                    "沙盒文件列表请使用 sandbox_command 的 ls / find 命令查询；本工具仅支持 type=image 列出生图产物。"
+                                )
+                            }
+                        } else {
                             // 生图目录：本助手子目录 + 历史平铺图片（旧布局与生图页产物），按修改时间倒序限量
                             val imagesRoot = context.getImagesDir()
                             val imageFiles = imagesRoot.walkTopDown()
@@ -529,127 +559,9 @@ class LocalTools(
                                     )
                                 )
                             }
-                        } else {
-                            val files = pythonSandbox.listFiles(assistantId)
-                            buildJsonObject {
-                                put(
-                                    "files", kotlinx.serialization.json.JsonArray(
-                                        files.map { file ->
-                                            buildJsonObject {
-                                                val uri = pythonSandbox.getFileUri(assistantId, file.name)
-                                                put("name", file.name)
-                                                put("size", file.size)
-                                                put("is_image", file.isImage)
-                                                put("mime", file.mimeType)
-                                                put("uri", uri.toString())
-                                                put(
-                                                    "markdown_link",
-                                                    if (file.isImage) "![${file.name}]($uri)" else "[${file.name}]($uri)"
-                                                )
-                                            }
-                                        }
-                                    )
-                                )
-                            }
                         }
                     } catch (e: Exception) {
                         buildJsonObject { put("error", e.message ?: "列出文件失败") }
-                    }
-                }
-            ),
-            Tool(
-                name = "read_sandbox_file",
-                description = "从此助手的 Python 沙盒中读取文本文件的具体内容（沙盒以助手为边界，跨会话共享）。",
-                parameters = {
-                    InputSchema.Obj(
-                        properties = buildJsonObject {
-                            put("path", buildJsonObject {
-                                put("type", "string")
-                                put("description", "沙盒中文件的相对路径")
-                            })
-                        },
-                        required = listOf("path")
-                    )
-                },
-                execute = {
-                    val path = it.jsonObject["path"]?.jsonPrimitive?.contentOrNull ?: ""
-                    try {
-                        val python = com.chaquo.python.Python.getInstance()
-                        val executor = python.getModule("executor")
-                        val resultJson = executor.callAttr("read_file", path, workingDir).toString()
-                        Json.parseToJsonElement(resultJson).jsonObject
-                    } catch (e: Exception) {
-                        buildJsonObject { put("error", e.message ?: "读取文件失败") }
-                    }
-                }
-            ),
-            Tool(
-                name = "write_sandbox_file",
-                description = "向此助手的 Python 沙盒中的文件写入内容（跨会话共享）。返回 `markdown_link`，你必须将其包含在回复中，以便用户下载该文件。",
-                parameters = {
-                    InputSchema.Obj(
-                        properties = buildJsonObject {
-                            put("path", buildJsonObject {
-                                put("type", "string")
-                                put("description", "文件的相对路径")
-                            })
-                            put("content", buildJsonObject {
-                                put("type", "string")
-                                put("description", "要写入文件的内容")
-                            })
-                        },
-                        required = listOf("path", "content")
-                    )
-                },
-                execute = {
-                    val path = it.jsonObject["path"]?.jsonPrimitive?.contentOrNull ?: ""
-                    val content = it.jsonObject["content"]?.jsonPrimitive?.contentOrNull ?: ""
-                    try {
-                        val python = com.chaquo.python.Python.getInstance()
-                        val executor = python.getModule("executor")
-                        val resultJson = executor.callAttr("write_file", path, content, workingDir).toString()
-                        val resultObj = kotlinx.serialization.json.Json.parseToJsonElement(resultJson).jsonObject
-
-                        if (resultObj["success"]?.jsonPrimitive?.booleanOrNull == true) {
-                            val relativePath = resultObj["path"]?.jsonPrimitive?.contentOrNull ?: path
-                            val uri = pythonSandbox.getFileUri(assistantId, relativePath)
-                            kotlinx.serialization.json.buildJsonObject {
-                                resultObj.forEach { (k, v) -> put(k, v) }
-                                put("uri", uri.toString())
-                                put("markdown_link", "[$relativePath]($uri)")
-                            }
-                        } else {
-                            resultObj
-                        }
-                    } catch (e: Exception) {
-                        buildJsonObject { put("error", e.message ?: "写入文件失败") }
-                    }
-                }
-            ),
-            Tool(
-                name = "delete_sandbox_file",
-                description = "从 Python 沙盒中物理删除指定文件。",
-                parameters = {
-                    InputSchema.Obj(
-                        properties = buildJsonObject {
-                            put("path", buildJsonObject {
-                                put("type", "string")
-                                put("description", "要删除的文件的相对路径")
-                            })
-                        },
-                        required = listOf("path")
-                    )
-                },
-                execute = {
-                    val path = it.jsonObject["path"]?.jsonPrimitive?.contentOrNull ?: ""
-                    try {
-                        val deleted = pythonSandbox.deleteFile(assistantId, path)
-                        buildJsonObject {
-                            put("success", deleted)
-                            put("path", path)
-                        }
-                    } catch (e: Exception) {
-                        buildJsonObject { put("error", e.message ?: "删除文件失败") }
                     }
                 }
             ),

@@ -1,0 +1,257 @@
+package me.rerere.rikkahub.data.ai.tools.sandbox
+
+/**
+ * sandbox_command 命令解析异常：message 直接面向模型，需包含原因与修正建议。
+ */
+class SandboxCommandException(message: String) : Exception(message)
+
+/**
+ * 解析后的沙盒命令。
+ *
+ * @param name 命令名（白名单命令，小写）
+ * @param args 位置参数（引号已展开、转义已还原）
+ * @param options 选项表：选项名（如 "-n" / "--lines"）→ 值；布尔选项值为空字符串
+ * @param contentRest `--content=` 之后的原始剩余文本（write/append 专用，未做任何拆分）
+ */
+data class ParsedCommand(
+    val name: String,
+    val args: List<String>,
+    val options: Map<String, String>,
+    val contentRest: String? = null,
+)
+
+/**
+ * sandbox_command 受控命令解析器（纯 Kotlin，无 Android / Shell 依赖，可 JVM 单测）。
+ *
+ * 设计原则（AGENTS.md 沙盒命令规范）：
+ * - 只识别白名单命令与各命令声明的选项，未知命令 / 未知选项 / 缺值返回明确错误；
+ * - 支持 '…' / "…" 引号与反斜杠转义，多行文本在引号内完整保留；
+ * - write/append 的正文采用 `--content=` 边界：首次出现 `--content=` 之后的全部文本
+ *   原样作为内容（含空格、引号、换行、Markdown），不再进入选项解析，避免长正文被
+ *   Shell 式引号解析破坏；也兼容 `--content "…"`（单个 token）写法；
+ * - 明确拒绝管道 / 重定向 / 命令串联 / 反引号 / 命令替换等 Shell 语法；
+ * - 绝不把命令字符串拼接为 Shell 语句，解析结果只用于内部分发的结构化数据。
+ */
+object SandboxCommandParser {
+
+    private data class OptionSpec(val takesValue: Boolean)
+
+    /** 各命令支持的选项表（选项名 → 是否带值）。 */
+    private val COMMAND_OPTIONS: Map<String, Map<String, OptionSpec>> = mapOf(
+        "help" to emptyMap(),
+        "ls" to mapOf("-R" to OptionSpec(false)),
+        "find" to mapOf(
+            "-name" to OptionSpec(true),
+            "-type" to OptionSpec(true),
+        ),
+        "rg" to mapOf(
+            "-n" to OptionSpec(false),
+            "-i" to OptionSpec(false),
+            "-A" to OptionSpec(true),
+            "-B" to OptionSpec(true),
+            "-C" to OptionSpec(true),
+            "-g" to OptionSpec(true),
+        ),
+        "cat" to mapOf(
+            "--lines" to OptionSpec(true),
+            "--section" to OptionSpec(true),
+        ),
+        "mkdir" to emptyMap(),
+        "mv" to emptyMap(),
+        "rm" to emptyMap(),
+        "write" to mapOf("--content" to OptionSpec(true)),
+        "append" to mapOf("--content" to OptionSpec(true)),
+    )
+
+    /** 保留命令集合（供执行器 / help 校验）。 */
+    val supportedCommands: Set<String> = COMMAND_OPTIONS.keys
+
+    /** `--content=` 边界标记：write/append 内容参数的起点。 */
+    private const val CONTENT_BOUNDARY = "--content="
+
+    /**
+     * 解析命令字符串。
+     *
+     * @throws SandboxCommandException 语法错误 / 未知命令 / 未知选项 / Shell 语法
+     */
+    fun parse(raw: String): ParsedCommand {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) {
+            throw SandboxCommandException("命令为空。可用命令：${supportedCommands.joinToString(" / ")}；输入 help 查看用法。")
+        }
+        val firstWord = trimmed.split(Regex("\\s+")).first().lowercase()
+        if (firstWord == "help") {
+            // help 特例：help、help rg 都是合法形式，无选项
+            val tokens = tokenize(trimmed)
+            if (tokens.size > 2) throw SandboxCommandException("help 只接受 0 或 1 个参数：help [命令名]")
+            return ParsedCommand(
+                name = "help",
+                args = tokens.drop(1),
+                options = emptyMap(),
+            )
+        }
+
+        val name = trimmed.substringBefore(' ').substringBefore('\n').lowercase()
+        val spec = COMMAND_OPTIONS[name]
+            ?: throw SandboxCommandException(
+                "未知命令「${name.take(40)}」。可用命令：${supportedCommands.joinToString(" / ")}；输入 help 查看用法。"
+            )
+
+        // write/append：优先按 `--content=` 边界切分（首次出现），边界后的文本原样作为内容
+        val contentRest = if (name == "write" || name == "append") extractContentRest(trimmed) else null
+        val head = if (contentRest != null) {
+            trimmed.substring(0, trimmed.indexOf(CONTENT_BOUNDARY))
+        } else {
+            trimmed
+        }
+
+        val tokens = tokenize(head)
+        if (tokens.isEmpty() || tokens[0].lowercase() != name) {
+            // tokenize 后首 token 理论上与 name 一致；防御性校验（例如命令名本身含引号）
+            throw SandboxCommandException("命令解析失败：无法识别命令名。")
+        }
+
+        val args = mutableListOf<String>()
+        val options = mutableMapOf<String, String>()
+        var index = 1
+        while (index < tokens.size) {
+            val token = tokens[index]
+            if (token.startsWith("-") && token.length > 1 && spec.containsKey(token)) {
+                val optionSpec = spec[token]!!
+                if (optionSpec.takesValue) {
+                    if (token == "--content" && contentRest != null) {
+                        // `--content=` 边界模式：值已在 contentRest，不消费后续 token
+                        index++
+                        continue
+                    }
+                    val value = tokens.getOrNull(index + 1)
+                        ?: throw SandboxCommandException("选项 $token 缺少参数值。输入 help ${name} 查看用法。")
+                    options[token] = value
+                    index += 2
+                } else {
+                    options[token] = ""
+                    index++
+                }
+            } else if (token.startsWith("-") && token.length > 1) {
+                if (token.contains("=")) {
+                    // `--lines=20:50` 内联赋值形式
+                    val inlineName = token.substringBefore("=")
+                    val inlineSpec = spec[inlineName]
+                    if (inlineSpec != null && inlineSpec.takesValue) {
+                        options[inlineName] = token.substringAfter("=")
+                        index++
+                    } else {
+                        throw unknownOption(token, name)
+                    }
+                } else {
+                    // 未声明的选项：检查是否为组合短旗标（如 rg 的 -ni）
+                    val combined = token.drop(1)
+                    if (combined.length > 1 && combined.all { spec.containsKey("-$it") && !spec["-$it"]!!.takesValue }) {
+                        combined.forEach { options["-$it"] = "" }
+                        index++
+                    } else {
+                        throw unknownOption(token, name)
+                    }
+                }
+            } else {
+                args.add(token)
+                index++
+            }
+        }
+
+        return ParsedCommand(
+            name = name,
+            args = args,
+            options = options,
+            contentRest = contentRest,
+        )
+    }
+
+    private fun unknownOption(token: String, command: String): SandboxCommandException =
+        SandboxCommandException("未知选项「${token.take(40)}」。输入 help $command 查看该命令支持的选项。")
+
+    /**
+     * 提取 `--content=` 之后的原始内容（含换行 / 引号 / Markdown，只做末尾空白清理）。
+     * 不存在边界标记时返回 null（由调用方决定是否回退到 token 形式 `--content "…"`）。
+     */
+    private fun extractContentRest(raw: String): String? {
+        val idx = raw.indexOf(CONTENT_BOUNDARY)
+        if (idx < 0) return null
+        return raw.substring(idx + CONTENT_BOUNDARY.length).trimEnd().ifEmpty { null }
+    }
+
+    /**
+     * 词法分析：空白分隔 token，支持 '…' / "…" 引号与反斜杠转义。
+     * 拒绝未加引号的 Shell 控制字符（管道、重定向、串联、反引号、命令替换）。
+     */
+    private fun tokenize(raw: String): List<String> {
+        val tokens = mutableListOf<String>()
+        val current = StringBuilder()
+        var hasToken = false
+        var inSingle = false
+        var inDouble = false
+        var i = 0
+        while (i < raw.length) {
+            val c = raw[i]
+            when {
+                inSingle -> {
+                    if (c == '\'') inSingle = false else current.append(c)
+                }
+                inDouble -> {
+                    when {
+                        c == '\\' && i + 1 < raw.length -> {
+                            // 双引号内仅转义 " \ $ 等特殊字符，其余反斜杠原样保留（贴近常见 Shell 语义）
+                            val next = raw[i + 1]
+                            if (next == '"' || next == '\\' || next == '$' || next == '`') {
+                                current.append(next)
+                                i++
+                            } else {
+                                current.append(c)
+                            }
+                        }
+                        c == '"' -> inDouble = false
+                        else -> current.append(c)
+                    }
+                }
+                c == '\'' -> {
+                    inSingle = true
+                    hasToken = true
+                }
+                c == '"' -> {
+                    inDouble = true
+                    hasToken = true
+                }
+                c == '\\' && i + 1 < raw.length -> {
+                    current.append(raw[i + 1])
+                    hasToken = true
+                    i++
+                }
+                c.isWhitespace() -> {
+                    if (hasToken) {
+                        tokens.add(current.toString())
+                        current.setLength(0)
+                        hasToken = false
+                    }
+                }
+                c == '|' || c == ';' || c == '&' || c == '>' || c == '<' ->
+                    throw SandboxCommandException(
+                        "不支持管道、重定向或命令串联（「$c」）。sandbox_command 只执行单条命令，输入 help 查看支持的语法。"
+                    )
+                c == '`' ->
+                    throw SandboxCommandException("不支持反引号命令替换。sandbox_command 只执行单条受控命令。")
+                c == '$' && i + 1 < raw.length && raw[i + 1] == '(' ->
+                    throw SandboxCommandException("不支持 $() 命令替换。sandbox_command 只执行单条受控命令。")
+                else -> {
+                    current.append(c)
+                    hasToken = true
+                }
+            }
+            i++
+        }
+        if (inSingle || inDouble) {
+            throw SandboxCommandException("引号未闭合，请检查命令语法。")
+        }
+        if (hasToken) tokens.add(current.toString())
+        return tokens
+    }
+}

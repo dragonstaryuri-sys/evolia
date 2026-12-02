@@ -83,6 +83,24 @@ object SandboxFileRules {
     }
 
     /**
+     * 稳定目录 ID = 来源前缀 + 规范化相对路径 + 尾部 '/'。
+     * 尾部 '/' 与文件 ID 区分，保证目录与同名文件不撞号；多次扫描间保持稳定。
+     */
+    fun buildStableDirId(source: SandboxFileSource, relativePath: String): String {
+        return buildStableFileId(source, normalizeRelativePath(relativePath)) + "/"
+    }
+
+    /**
+     * 目录相对路径对应的第一级子目录名。
+     * 目录必然位于来源根目录之内（扫描不收集根目录本身），故首段即分组目录：
+     * 第一级目录（助手目录本身）返回自身名字，更深层目录返回助手目录名。
+     */
+    fun deriveTopLevelDirOfDir(relativePath: String): String {
+        val normalized = normalizeRelativePath(relativePath)
+        return normalized.substringBefore('/', missingDelimiterValue = normalized)
+    }
+
+    /**
      * 路径安全校验：目标路径必须位于沙箱根目录内部（严格内部，不允许等于根目录本身）。
      *
      * 传入的是规范化（canonical）路径；'/' 分隔。
@@ -243,22 +261,176 @@ object SandboxFileRules {
     }
 
     /**
+     * 目录的分组键（与 [groupKeyOf] 同一套键空间，空目录也归入对应助手/会话组）。
+     */
+    fun groupKeyOfDir(dir: SandboxDirInfo): String {
+        return when (dir.source) {
+            SandboxFileSource.GENERATED_IMAGE -> "genimg:${dir.topLevelDir}"
+            SandboxFileSource.PYTHON_SANDBOX -> "sandbox:${dir.topLevelDir}"
+        }
+    }
+
+    /**
      * 构建分组列表（纯函数，标签由调用方注入）：
      * - 组内文件按最后修改时间倒序；
-     * - 组间按组内最新文件时间倒序（最近活跃的组在前）。
+     * - 组间按组内最新文件时间倒序（最近活跃的组在前）；
+     * - [dirs] 同时归组：目录挂到同键分组；仅有目录、没有文件的分组也会生成（目录-only 组排序垫底）。
      */
     fun buildGroups(
         files: List<SandboxFileInfo>,
+        dirs: List<SandboxDirInfo> = emptyList(),
         labelOf: (groupKey: String) -> String
     ): List<SandboxFileGroup> {
-        return files.groupBy { groupKeyOf(it) }
+        val fileGroups = files.groupBy { groupKeyOf(it) }
             .map { (key, groupFiles) ->
                 SandboxFileGroup(
                     key = key,
                     label = labelOf(key),
-                    files = groupFiles.sortedByDescending { it.lastModified }
+                    files = groupFiles.sortedByDescending { it.lastModified },
+                    dirs = dirs.filter { groupKeyOfDir(it) == key }
                 )
             }
-            .sortedByDescending { group -> group.files.maxOf { it.lastModified } }
+        // 仅目录无文件的分组（例如刚 mkdir 还没写文件）也要出现在列表里
+        val dirOnlyGroups = dirs.groupBy { groupKeyOfDir(it) }
+            .filterKeys { key -> fileGroups.none { it.key == key } }
+            .map { (key, groupDirs) ->
+                SandboxFileGroup(
+                    key = key,
+                    label = labelOf(key),
+                    files = emptyList(),
+                    dirs = groupDirs
+                )
+            }
+        return (fileGroups + dirOnlyGroups)
+            .sortedByDescending { group -> group.files.maxOfOrNull { it.lastModified } ?: Long.MIN_VALUE }
     }
+
+    // ------------------------------------------------------------------
+    // 文件夹层级树（组内按目录结构组织展示；SandboxTreeNode 定义见文件末尾）
+    // ------------------------------------------------------------------
+
+    /**
+     * 构建组内文件夹层级树（纯函数）。
+     *
+     * @param files 全量文件（函数内部按来源与第一级子目录过滤）
+     * @param dirs 全量目录（含空目录；函数内部同样过滤）
+     * @param source 组的来源
+     * @param topLevelDir 组的第一级子目录名；null 表示来源根目录直属（sandbox-root / 生图平铺）。
+     * 一级分组目录自身不挂树（组头即代表该目录），只展示其嵌套子目录
+     * @return 顶层节点列表（目录在前、按名称升序；文件按名称升序）
+     */
+    fun buildFileTree(
+        files: List<SandboxFileInfo>,
+        dirs: List<SandboxDirInfo>,
+        source: SandboxFileSource,
+        topLevelDir: String?
+    ): List<SandboxTreeNode> {
+        // 一级分组目录（助手/会话 id 目录）一律不挂树：
+        // - 根组（topLevelDir == null）不挂任何目录行——根级目录都是一级分组目录，
+        //   各自已有独立分组展示；
+        // - 助手组只挂嵌套子目录——目录自身的 relativePath 为单段，removePrefix 不命中
+        //   会以裸 id 文件夹行出现在树顶，计数为 0 且长按删除会递归清空整个助手目录
+        val scopedDirs = when {
+            topLevelDir == null -> emptyList()
+            else -> dirs.filter { dir ->
+                dir.source == source && dir.topLevelDir == topLevelDir &&
+                    '/' in dir.relativePath
+            }
+        }
+        val scopedFiles = files.filter { it.source == source && it.topLevelDir == topLevelDir }
+        val rootPrefix = if (topLevelDir == null) "" else "$topLevelDir/"
+
+        // 按组内相对路径逐段挂树；目录段与文件分别登记
+        class Node(val name: String) {
+            var dir: SandboxDirInfo? = null
+            val subDirs = LinkedHashMap<String, Node>()
+            val files = mutableListOf<SandboxFileInfo>()
+        }
+        val root = Node("")
+        scopedDirs.forEach { dir ->
+            val relative = dir.relativePath.removePrefix(rootPrefix)
+            if (relative.isEmpty()) return@forEach
+            var node = root
+            relative.split('/').forEach { segment ->
+                node = node.subDirs.getOrPut(segment) { Node(segment) }
+            }
+            node.dir = dir
+        }
+        scopedFiles.forEach { file ->
+            val relative = file.relativePath.removePrefix(rootPrefix)
+            if (relative.isEmpty()) return@forEach
+            val segments = relative.split('/')
+            var node = root
+            segments.dropLast(1).forEach { segment ->
+                node = node.subDirs.getOrPut(segment) { Node(segment) }
+            }
+            node.files += file
+        }
+
+        fun buildNodes(node: Node, nodeRelative: String): List<SandboxTreeNode> {
+            val nameOrder = compareBy<Node>({ it.name.lowercase() }, { it.name })
+            val dirNodes = node.subDirs.values.sortedWith(nameOrder).map { child ->
+                val childRelative = if (nodeRelative.isEmpty()) child.name else "$nodeRelative/${child.name}"
+                // 目录信息缺失（按路径挂树的中间节点）时合成展示模型，
+                // 保证其下文件不会从树中消失；ID 与扫描产出口径一致
+                val dirInfo = child.dir ?: SandboxDirInfo(
+                    id = buildStableDirId(source, rootPrefix + childRelative),
+                    name = child.name,
+                    relativePath = rootPrefix + childRelative,
+                    topLevelDir = deriveTopLevelDirOfDir(rootPrefix + childRelative),
+                    source = source
+                )
+                SandboxTreeNode.DirNode(
+                    dir = dirInfo,
+                    name = child.name,
+                    subDirs = buildNodes(child, childRelative).filterIsInstance<SandboxTreeNode.DirNode>(),
+                    files = child.files.sortedWith(
+                        compareBy<SandboxFileInfo>({ it.name.lowercase() }, { it.name })
+                    )
+                )
+            }
+            val fileNodes = node.files
+                .sortedWith(compareBy<SandboxFileInfo>({ it.name.lowercase() }, { it.name }))
+                .map { SandboxTreeNode.FileNode(it) }
+            return dirNodes + fileNodes
+        }
+        return buildNodes(root, "")
+    }
+
+    /**
+     * 按分组键构建组内层级树（[buildFileTree] 的分组键入口，分组键解析集中在数据层）。
+     */
+    fun buildFileTreeForGroup(
+        files: List<SandboxFileInfo>,
+        dirs: List<SandboxDirInfo>,
+        groupKey: String
+    ): List<SandboxTreeNode> {
+        return when {
+            groupKey == GROUP_KEY_SANDBOX_ROOT ->
+                buildFileTree(files, dirs, SandboxFileSource.PYTHON_SANDBOX, null)
+            groupKey == GROUP_KEY_GENERATED_IMAGES ->
+                buildFileTree(files, dirs, SandboxFileSource.GENERATED_IMAGE, null)
+            groupKey.startsWith("sandbox:") ->
+                buildFileTree(files, dirs, SandboxFileSource.PYTHON_SANDBOX, groupKey.removePrefix("sandbox:"))
+            groupKey.startsWith("genimg:") ->
+                buildFileTree(files, dirs, SandboxFileSource.GENERATED_IMAGE, groupKey.removePrefix("genimg:"))
+            else -> emptyList()
+        }
+    }
+}
+
+/**
+ * 组内层级树节点：目录节点（可嵌套）或文件叶子。
+ *
+ * 独立于 [SandboxFileRules] 的顶层类型，UI 与测试两侧直接引用。
+ */
+sealed interface SandboxTreeNode {
+    data class DirNode(
+        val dir: SandboxDirInfo,
+        val name: String,
+        val subDirs: List<DirNode>,
+        val files: List<SandboxFileInfo>
+    ) : SandboxTreeNode
+
+    data class FileNode(val file: SandboxFileInfo) : SandboxTreeNode
 }

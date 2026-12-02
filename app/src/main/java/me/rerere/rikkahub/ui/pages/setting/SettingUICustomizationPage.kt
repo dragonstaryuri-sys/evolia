@@ -156,26 +156,6 @@ fun SettingUICustomizationPage(vm: SettingVM = koinViewModel()) {
                 }
             }
 
-            // Haptics Settings
-            item {
-                SettingsGroup(
-                    title = stringResource(R.string.ui_customization_haptics_title)
-                ) {
-                    SettingGroupItem(
-                        title = stringResource(R.string.setting_display_page_enable_message_generation_haptic_effect_title),
-                        subtitle = stringResource(R.string.setting_display_page_enable_message_generation_haptic_effect_desc),
-                        trailing = {
-                            HapticSwitch(
-                                checked = displaySetting.enableMessageGenerationHapticEffect,
-                                onCheckedChange = {
-                                    updateDisplaySetting(displaySetting.copy(enableMessageGenerationHapticEffect = it))
-                                }
-                            )
-                        }
-                    )
-                }
-            }
-
             // Media Settings
             item {
                 SettingsGroup(
