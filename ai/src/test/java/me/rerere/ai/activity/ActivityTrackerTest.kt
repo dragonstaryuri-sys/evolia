@@ -7,6 +7,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -15,7 +16,8 @@ import java.util.Collections
 /**
  * ActivityTracker 的行为验证：
  * - [ActivityTracker.currentActivity] 始终是真相（只反映运行中的事件）；
- * - [ActivityTracker.displayActivity] 在其上叠加「工具最短展示时长」，且只影响展示、不改变事件数据。
+ * - [ActivityTracker.displayActivity] 在其上叠加「工具后等待延续」与「工具最短展示时长」两条
+ *   展示规则，且只影响展示、不改变存储事件数据。
  *
  * 使用真实时间（模块内没有 coroutines-test）：展示窗口取 800ms，远大于调度抖动，避免负载下误判。
  * 测试方法一律用块体：JUnit4 要求返回 void，表达式体 `= runBlocking { 最后一行是 Long }` 会让整个类判无效。
@@ -48,6 +50,10 @@ class ActivityTrackerTest {
 
     private fun isHeldTool(e: ActivityEvent?) = isTool(e) && !e!!.isRunning
 
+    /** 工具后等待延续态：同一事件的运行态副本（同 eventId、RUNNING、无结束时间）。 */
+    private fun isContinuation(e: ActivityEvent?, id: String) =
+        e?.eventId == id && e.activityType == AgentActivityType.TOOL_EXECUTING && e.isRunning
+
     /** 轮询直到展示流最新值满足条件；返回首次满足的时刻，超时则失败。 */
     private suspend fun awaitDisplay(timeoutMs: Long = 3000, cond: (ActivityEvent?) -> Boolean): Long {
         val deadline = System.currentTimeMillis() + timeoutMs
@@ -67,32 +73,29 @@ class ActivityTrackerTest {
     }
 
     @Test
-    fun `fast tool stays on the pill for the minimum window while real activity moves on`() {
+    fun `waiting after a completed tool continues the tool display with running timer`() {
         runBlocking {
             val job = launch(Dispatchers.Default) { tracker.displayActivity.collect { seen.add(it) } }
             try {
-                val startedAt = System.currentTimeMillis()
-                val id = startTool("peek_user")
-                tracker.complete(id) // 毫秒级完成的快速工具
-                startWaiting() // 后台立刻进入下一轮等待，不被展示保留拖慢
+                val id = startTool("search_web")
+                delay(50)
+                tracker.complete(id)
+                startWaiting() // 工具结果发回模型，进入下一轮等待
 
-                // 真实当前活动已经是「等待模型」，不受展示保留影响
+                // 真实当前活动是「等待模型」，不受展示层影响
                 assertEquals(AgentActivityType.WAITING_MODEL, tracker.currentActivity.value?.activityType)
 
-                // 胶囊在窗口内继续显示这个工具，且事件数据是真实的：状态已完成、带真实结束时间
-                awaitDisplay { isHeldTool(it) }
-                val held = latest()!!
-                assertEquals("peek_user", held.toolName)
-                assertEquals(ActivityStatus.COMPLETED, held.status)
-                assertTrue("tool really ended long before the window", held.endTimeMs!! - startedAt < windowMs / 2)
+                // 胶囊延续显示刚才的工具：运行态副本（同 eventId、RUNNING、无结束时间）→ 计时从工具开始时刻继续累计
+                awaitDisplay { isContinuation(it, id) }
+                val shown = latest()!!
+                assertEquals("search_web", shown.toolName)
+                assertNull("continuation copy has no end time", shown.endTimeMs)
 
-                // 窗口结束后才交还给真实当前活动
-                val handedOverAt = awaitDisplay { it?.activityType == AgentActivityType.WAITING_MODEL }
-                assertTrue(
-                    "handed over ${handedOverAt - startedAt}ms after start, expected >= $windowMs",
-                    handedOverAt - startedAt >= windowMs
-                )
-                assertTrue(latest()!!.isRunning)
+                // 存储事件仍是真实值：COMPLETED + 真实结束时间
+                val stored = tracker.events.value.last { it.eventId == id }
+                assertEquals(ActivityStatus.COMPLETED, stored.status)
+                assertNotNull(stored.endTimeMs)
+                assertTrue(stored.endTimeMs!! > stored.startTimeMs)
             } finally {
                 job.cancel()
             }
@@ -100,20 +103,133 @@ class ActivityTrackerTest {
     }
 
     @Test
-    fun `tool that already ran longer than the window is not held`() {
+    fun `slow tool also continues during the next waiting`() {
         runBlocking {
             val job = launch(Dispatchers.Default) { tracker.displayActivity.collect { seen.add(it) } }
             try {
                 val id = startTool("search_web")
-                delay(windowMs + 150) // 慢工具：真实执行时间已超过展示窗口
+                delay(windowMs + 150) // 慢工具：真实执行时间已超过最短展示窗口
                 tracker.complete(id)
                 startWaiting()
-                awaitDisplay { it?.activityType == AgentActivityType.WAITING_MODEL }
+                // 延续不受最短展示窗口限制：等待期间同样延续慢工具（计时继续走）
+                awaitDisplay { isContinuation(it, id) }
                 delay(150)
-                assertFalse(
-                    "slow tool must not be re-emitted as a held completed event",
-                    snapshot().any { isHeldTool(it) && it?.status == ActivityStatus.COMPLETED }
+                assertEquals(id, latest()?.eventId)
+            } finally {
+                job.cancel()
+            }
+        }
+    }
+
+    @Test
+    fun `first waiting without any tool shows waiting normally`() {
+        runBlocking {
+            val job = launch(Dispatchers.Default) { tracker.displayActivity.collect { seen.add(it) } }
+            try {
+                startWaiting() // 用户刚发消息、尚无任何工具 → 首轮等待照常显示
+                awaitDisplay { it?.activityType == AgentActivityType.WAITING_MODEL && it.isRunning }
+                delay(150)
+                assertFalse(snapshot().any { isTool(it) })
+            } finally {
+                job.cancel()
+            }
+        }
+    }
+
+    @Test
+    fun `failed tool falls back to the waiting display`() {
+        runBlocking {
+            val job = launch(Dispatchers.Default) { tracker.displayActivity.collect { seen.add(it) } }
+            try {
+                val id = startTool("search_web")
+                tracker.fail(id, detail = "timeout")
+                startWaiting()
+                // 失败的工具不延续，胶囊回退真实当前活动「等待响应」
+                awaitDisplay { it?.activityType == AgentActivityType.WAITING_MODEL && it.isRunning }
+                delay(150)
+                assertTrue(latest()?.activityType == AgentActivityType.WAITING_MODEL)
+                assertEquals(AgentActivityType.WAITING_MODEL, tracker.currentActivity.value?.activityType)
+            } finally {
+                job.cancel()
+            }
+        }
+    }
+
+    @Test
+    fun `continuation ends when the waiting completes`() {
+        runBlocking {
+            val job = launch(Dispatchers.Default) { tracker.displayActivity.collect { seen.add(it) } }
+            try {
+                val id = startTool("peek_user")
+                tracker.complete(id)
+                val waitingId = startWaiting()
+                awaitDisplay { isContinuation(it, id) }
+                delay(windowMs + 100) // 等待持续一段真实时间，期间延续不超时
+                assertEquals(id, latest()?.eventId)
+                tracker.complete(waitingId) // 首 chunk 到达，等待结束
+                awaitDisplay { it == null } // 回退消息推导态（展示流置空）
+            } finally {
+                job.cancel()
+            }
+        }
+    }
+
+    @Test
+    fun `finishTurn ends the continuation immediately`() {
+        runBlocking {
+            val job = launch(Dispatchers.Default) { tracker.displayActivity.collect { seen.add(it) } }
+            try {
+                val id = startTool("peek_user")
+                tracker.complete(id)
+                startWaiting()
+                awaitDisplay { isContinuation(it, id) }
+                val finishedAt = System.currentTimeMillis()
+                tracker.finishTurn()
+                val clearedAt = awaitDisplay { it == null }
+                assertTrue(
+                    "continuation must end on finishTurn, took ${clearedAt - finishedAt}ms",
+                    clearedAt - finishedAt < windowMs / 2
                 )
+            } finally {
+                job.cancel()
+            }
+        }
+    }
+
+    @Test
+    fun `cancelAll ends the continuation immediately`() {
+        runBlocking {
+            val job = launch(Dispatchers.Default) { tracker.displayActivity.collect { seen.add(it) } }
+            try {
+                val id = startTool("peek_user")
+                tracker.complete(id)
+                startWaiting()
+                awaitDisplay { isContinuation(it, id) }
+                val cancelledAt = System.currentTimeMillis()
+                tracker.cancelAll()
+                val clearedAt = awaitDisplay { it == null }
+                assertTrue(clearedAt - cancelledAt < windowMs / 2)
+            } finally {
+                job.cancel()
+            }
+        }
+    }
+
+    @Test
+    fun `each tool round continues its own tool during the following waiting`() {
+        runBlocking {
+            val job = launch(Dispatchers.Default) { tracker.displayActivity.collect { seen.add(it) } }
+            try {
+                val first = startTool("peek_user")
+                tracker.complete(first)
+                val firstWaiting = startWaiting()
+                awaitDisplay { isContinuation(it, first) } // 第一轮等待延续第一个工具
+                tracker.complete(firstWaiting)
+                val second = startTool("call_mcp_tool", param = "get_weather")
+                awaitDisplay { it?.toolName == "call_mcp_tool" && it.isRunning } // 新工具立即顶替
+                tracker.complete(second)
+                startWaiting()
+                awaitDisplay { isContinuation(it, second) } // 第二轮等待延续第二个工具
             } finally {
                 job.cancel()
             }

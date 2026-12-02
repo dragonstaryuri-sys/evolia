@@ -87,6 +87,7 @@ import me.rerere.ai.core.TokenUsage
 import me.rerere.ai.provider.Model
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.ai.activity.ActivityEvent
+import me.rerere.ai.activity.ActivitySource
 import me.rerere.ai.activity.AgentActivityType
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
@@ -292,7 +293,20 @@ fun List<MessageNode>.groupIntoTurns(): List<MessageTurnGroup> {
  * 排序：早期阶段（上下文/等待/进度）前置，最终阶段（组织回答/失败/取消）后置，
  * 中间保留消息推导的工具与思考顺序，从而呈现近似真实的执行时间线。
  */
-private fun mergeTimelineEntries(
+/**
+ * Merge harness activity phases into timeline entries built from message parts.
+ *
+ * 合并规则：
+ * - 早期阶段（上下文整理/压缩、等待模型、Provider 进度）前置，最终阶段（组织回答、失败、取消）
+ *   后置，中间保留消息推导的工具与思考顺序；
+ * - 工具调用与思考内容由消息 part 承载，[AgentActivityType.TOOL_EXECUTING] 等不重复生成 Phase 行；
+ * - **首个工具执行之后**的 WAITING_MODEL 不单独成行：工具循环内每轮等待都会产生一条，
+ *   会在时间线顶部堆叠多条「等待响应」造成困惑；胶囊上已延续为工具展示，时间线只保留
+ *   首段等待（首个工具之前的那次）。仅影响展示，activityEvents 原始数据不动。
+ *
+ * internal 以便纯 JVM 单测（TimelineMergeTest）。
+ */
+internal fun mergeTimelineEntries(
     partEntries: List<TimelineEntry>,
     activityEvents: List<ActivityEvent>
 ): List<TimelineEntry> {
@@ -323,7 +337,14 @@ private fun mergeTimelineEntries(
         status = e.status
     )
 
-    val relevant = activityEvents.filter { it.activityType !in skipped }
+    // 首个 Harness 工具执行事件的位置（按列表顺序 = 发生顺序）；-1 表示本回合尚无工具
+    val firstToolIdx = activityEvents.indexOfFirst {
+        it.activityType == AgentActivityType.TOOL_EXECUTING && it.source == ActivitySource.HARNESS
+    }
+    val relevant = activityEvents.filterIndexed { idx, e ->
+        e.activityType !in skipped &&
+            !(e.activityType == AgentActivityType.WAITING_MODEL && firstToolIdx >= 0 && idx > firstToolIdx)
+    }
     val early = relevant.filter { it.activityType !in lateTypes }.map(::convert)
     val late = relevant.filter { it.activityType in lateTypes }.map(::convert)
     return early + partEntries + late

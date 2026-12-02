@@ -485,8 +485,12 @@ private fun ReasoningContent(startTimeMs: Long, isLive: Boolean) {
  * 展示图标 + 标题 +（可选）详情 + 实时计时器。计时器以事件 startTimeMs 为准，
  * 消息列表重组或页面刷新不会重置（由 ActivityTracker 持有 startTimeMs）。
  *
- * 事件不一定仍在运行：快速工具会在最短展示时长内留在胶囊上（状态已是 COMPLETED）。
- * 计时器与加载微光只跟随真实执行——结束后不再显示计时、停止微光，不伪装成「还在执行」。
+ * 事件不一定反映存储态，两种展示保留（见 ActivityTracker.displayActivity）：
+ * - 工具后等待延续：工具完成后等待下一轮模型响应期间，展示的是该工具的**运行态副本**
+ *   （status=RUNNING、startTimeMs 不变）——计时与微光继续，视觉上这个步骤仍在进行，
+ *   避免一轮里反复出现「等待响应」；
+ * - 最短展示窗口：快速工具刚完成的间隙，事件是 COMPLETED——计时与微光停止，不伪装执行中。
+ * 计时器与加载微光只跟随 `event.isRunning`，真实执行流不受展示层影响。
  */
 @Composable
 private fun RowScope.LiveActivityContent(event: ActivityEvent) {

@@ -72,18 +72,28 @@ class ActivityTracker(
     private val _turnEnded = MutableStateFlow(false)
 
     /**
-     * 胶囊展示用的当前活动：[currentActivity] + 工具最短展示时长。
+     * 胶囊展示用的当前活动：[currentActivity] + 两条展示层规则。
      *
-     * 快速工具真实结束后，从其开始时刻起不满 [minToolDisplayMs] 的，继续展示到满为止，
-     * 之后再切回真实当前活动。规则：
+     * 规则一「工具后等待延续」：工具结果发回模型、等待下一轮响应（WAITING_MODEL）期间，
+     * 继续展示刚才那个**已成功完成**的工具——以运行态副本（status=RUNNING、endTimeMs=null）发出，
+     * eventId / startTimeMs 保持真实值，UI 计时器从工具真实开始时刻继续累计。
+     * 目的：一轮里不反复出现「等待响应」让用户误以为要多次等待 AI。首轮等待（尚无任何工具）
+     * 与工具失败时不延续，回退真实当前活动。
+     *
+     * 规则二「工具最短展示时长」：快速工具真实结束后，从其开始时刻起不满 [minToolDisplayMs]
+     * 的，继续展示到满为止（此时事件是 COMPLETED，UI 不显示计时），之后再切回真实当前活动。
+     *
+     * 共同约束：
      * - 只保留**已成功完成**的工具；失败 / 取消的不保留；
      * - 有新工具开始执行时立即切换（新工具优先于上一个工具的保留），不排队累加；
-     * - 回合收尾后不再保留；
-     * - 事件本身的状态与时间戳都是真实值——保留期间事件是 COMPLETED，UI 不应把它当作仍在运行
-     *   （计时器应停止显示），也不得为此延迟真实执行流。
+     * - 回合收尾（finishTurn / cancelAll）后不再保留、不再延续；
+     * - 延续与保留都只存在于本展示流——存储事件（[events]）与真实当前活动（[currentActivity]）
+     *   的状态与时间戳永远真实，也不得为此延迟真实执行流。
      *
      * 基于事件列表冷流推导：每次事件变化都会重新求值并重新武装到期定时，到期后按最新事件重算。
      * 回合收尾信号单独合并进来——收尾时若已无运行中事件，事件列表本身不会变化。
+     * 延续目标是运行态副本，发出后流挂起等待下次事件变化（等待完成 / 新事件 / 收尾时重启重算）；
+     * 延续期间的计时刷新由 UI 侧驱动，不依赖本流重发。
      */
     val displayActivity: Flow<ActivityEvent?> = combine(_events, _turnEnded) { events, _ -> events }
         .flatMapLatest { events ->
@@ -115,12 +125,25 @@ class ActivityTracker(
     }
 
     /**
-     * 胶囊展示活动：真实当前活动，或仍在最短展示窗口内的最近一个已完成的工具事件。
+     * 胶囊展示活动：真实当前活动，叠加「工具后等待延续」与「最短展示窗口」两条展示层规则。
      */
     private fun displayCurrent(events: List<ActivityEvent>, now: Long): ActivityEvent? {
         val current = computeCurrent(events)
         // 有工具正在执行（或回合已收尾）时不做保留：新工具立即顶替上一个工具
         if (_turnEnded.value || current?.activityType == AgentActivityType.TOOL_EXECUTING) return current
+        // 工具结果发回模型、等待下一轮响应：延续展示刚才那个已成功的工具（运行态副本，
+        // eventId/startTimeMs 保持真实值 → 计时从工具开始时刻继续累计），避免一轮里
+        // 反复出现「等待响应」。首轮等待（无前置工具）与工具失败时不延续，回退真实当前活动。
+        if (current?.activityType == AgentActivityType.WAITING_MODEL) {
+            val lastTool = events.lastOrNull {
+                it.activityType == AgentActivityType.TOOL_EXECUTING && it.source == ActivitySource.HARNESS
+            }
+            if (lastTool != null && lastTool.status == ActivityStatus.COMPLETED) {
+                return lastTool.copy(status = ActivityStatus.RUNNING, endTimeMs = null)
+            }
+            return current
+        }
+        // 最短展示窗口：等待尚未启动的间隙等场景，快速工具多停留一小会儿（COMPLETED，不显示计时）
         val lastTool = events.lastOrNull {
             it.activityType == AgentActivityType.TOOL_EXECUTING && it.source == ActivitySource.HARNESS
         }

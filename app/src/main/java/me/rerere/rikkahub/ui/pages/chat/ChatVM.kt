@@ -677,9 +677,11 @@ class ChatVM(
     /**
      * 当前会话回合供胶囊**展示**用的活动状态（[ActivityTracker.displayActivity]）。
      *
-     * 取自展示流而非真实当前活动：快速工具真实结束后，会在最短展示时长内继续留在胶囊上，
-     * 因此这里的事件**不一定仍在运行**（可能是刚完成的工具）。UI 用它覆盖消息推导状态时只判非空，
-     * 计时 / 加载动效则以 `event.isRunning` 为准。
+     * 取自展示流而非真实当前活动，事件可能不反映存储态：
+     * - 快速工具刚完成时会在最短展示时长内留在胶囊上（状态是 COMPLETED）；
+     * - 工具完成后等待下一轮模型响应期间，展示的是该工具的运行态副本（计时延续，
+     *   避免反复出现「等待响应」）。
+     * UI 用它覆盖消息推导状态时只判非空，计时 / 加载动效则以 `event.isRunning` 为准。
      * null 表示当前无可展示活动（UI 回退到消息推导的 Reasoning/ToolUse/Replying/Waiting）。
      */
     val displayActivity: StateFlow<ActivityEvent?> = _currentActiveId

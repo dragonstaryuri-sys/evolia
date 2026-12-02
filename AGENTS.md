@@ -86,15 +86,22 @@ tracker 提供两条流，职责不同，不要混用。
 2. 否则最新的 **RUNNING 且 source=PROVIDER** 进度事件；
 3. 否则 `null`。
 
-**`ActivityTracker.displayActivity`（胶囊展示活动）** 供 UI 使用，在真实当前活动之上叠加「工具最短展示时长」（`DEFAULT_MIN_TOOL_DISPLAY_MS = 600`）。快速工具毫秒级完成，不保留的话胶囊一帧都抓不到：
+**`ActivityTracker.displayActivity`（胶囊展示活动）** 供 UI 使用，在真实当前活动之上叠加两条展示层规则：
 
-- 最近一个 **已完成（COMPLETED）的工具事件**，从其真实开始时刻起不足 600ms 的，继续展示到满 600ms，再切回真实当前活动；
+规则一「工具后等待延续」（2026-12-02）：工具结果发回模型、等待下一轮响应（`WAITING_MODEL`）期间，继续展示刚才那个已成功的工具——以**运行态副本**（`status=RUNNING`、`endTimeMs=null`）发出，`eventId`/`startTimeMs` 保持真实值，UI 计时器从工具真实开始时刻继续累计。目的：用户只发了一条消息，不应看到多次「等待响应」。
+
+- 首轮等待（尚无任何工具）与工具失败时不延续，回退真实当前活动；
+- 模型开始输出（等待完成）、新工具启动、`finishTurn` / `cancelAll` 时延续立即结束。
+
+规则二「工具最短展示时长」（`DEFAULT_MIN_TOOL_DISPLAY_MS = 600`）：快速工具毫秒级完成，不保留的话胶囊一帧都抓不到：
+
+- 最近一个 **已完成（COMPLETED）的工具事件**，从其真实开始时刻起不足 600ms 的，继续展示到满 600ms，再切回真实当前活动（保留期间不显示计时）；
 - 只保留成功完成的工具，失败 / 取消的不保留；
-- 有新工具开始执行时立即切换到新工具（不排队、不累加）；
-- `finishTurn` / `cancelAll` 之后不再保留；
-- **只影响展示，不延迟任何真实执行**：工具执行完、下一轮模型请求照常立刻进行。事件的状态与时间戳都是真实值，保留期间事件是 `COMPLETED`。
+- 有新工具开始执行时立即切换到新工具（不排队、不累加）。
 
-UI 覆盖规则（`ChatMessageV2`）：当 `loading && isLastTurn && liveActivity != null` 时（`liveActivity` 来自 `ChatVM.displayActivity`），用 `ActivityState.LiveActivity(liveActivity)` 覆盖 `deriveActivityState` 的推导结果；展示流变 `null` 后自动回退到消息推导，因此现有思考胶囊与工具聚合展示不受影响。这里只判非空、**不判 `isRunning`**——保留展示期间的事件是已完成状态。
+共同约束：**只影响展示，不延迟任何真实执行**；工具执行完、下一轮模型请求照常立刻进行。存储事件（`events`）与真实当前活动（`currentActivity`）的状态与时间戳永远真实——延续只在展示流里以副本呈现，600ms 保留期间事件是 `COMPLETED`。
+
+UI 覆盖规则（`ChatMessageV2`）：当 `loading && isLastTurn && liveActivity != null` 时（`liveActivity` 来自 `ChatVM.displayActivity`），用 `ActivityState.LiveActivity(liveActivity)` 覆盖 `deriveActivityState` 的推导结果；展示流变 `null` 后自动回退到消息推导，因此现有思考胶囊与工具聚合展示不受影响。这里只判非空、**不判 `isRunning`**——延续副本与保留态事件都走同一覆盖路径，计时/微光由 `LiveActivityContent` 按 `isRunning` 区分。
 
 ### 1.5 Harness 各执行阶段的上报位置
 
@@ -116,7 +123,7 @@ UI 覆盖规则（`ChatMessageV2`）：当 `loading && isLastTurn && liveActivit
 - `toolActivityId` 必须声明在 `runCatching {}` **之外**（`var`），否则 `.onFailure {}` 看不到该变量。
 - `WAITING_MODEL` 在收到首个 chunk 时立即完成；若流异常未到达任何 chunk，有兜底 `complete`，避免 pill 卡住。
 - 取消/异常/页面退出必须走 `cancelAll()`，不得让 ActivityPill 永久停留在「正在执行」。
-- 最短展示保留只在 `displayActivity` 里实现。**严禁**为了让胶囊多停留而在 `complete()` 或工具执行链路上 `delay`——那会拖慢真实生成（一轮连调多个工具还会累加）。
+- 最短展示保留与工具后等待延续都只在 `displayActivity` 里实现。**严禁**为了让胶囊多停留而在 `complete()` 或工具执行链路上 `delay`——那会拖慢真实生成（一轮连调多个工具还会累加）。
 
 ### 1.6 Provider Progress Update 的处理
 
@@ -145,7 +152,7 @@ Progress Update 不能替代 Harness 真实事件；Thought Summary 与 Reasonin
 - 已完成活动的聚合展示：`deriveActivityState(group.allParts, ...)`（`ChatMessageV2`）从消息 part 推导，走原有 `ActivityState` 各子类型。
 - 当前进行中的活动：`ActivityState.LiveActivity(event)`（`ActivityPill.kt` 新增子类型），数据来自 `ChatVM.displayActivity`（即 `ActivityTracker.displayActivity`，含工具最短展示保留，见 §1.4）。`LiveActivityContent` 用 `LaunchedEffect(eventId, startTimeMs)` 每 100ms 刷新已耗时，不因列表重组重置。
 - 活动计时以 `startTimeMs` 为准，与整个 Agent 回合耗时相互独立。
-- 计时器与加载微光只在 `event.isRunning` 时显示：最短展示保留期间事件已完成，不显示计时、停止微光，不伪装成仍在执行。
+- 计时器与加载微光跟随 `event.isRunning`：最短展示保留期间事件是 `COMPLETED`，不显示计时、停止微光；工具后等待延续期间展示的是工具的运行态副本（`isRunning=true`），计时与微光继续——这是有意行为（见 §1.4 规则一）。
 - 实时活动的展示文案不是 `event.title`，而是 `liveActivityTitle(event)`（`ToolActivityCopy.kt`）按 §1.11 解析出的本地化文案；文案规范见 §1.11。
 - 胶囊宽度有限：`LiveActivityContent` 是 `RowScope` 扩展，标题 + 副标题包在带 `weight(1f, fill = false)` 的内层 Row 里，外层先量图标与计时器，保证计时器始终可见；标题 / 副标题单行省略。
 
@@ -154,6 +161,7 @@ Progress Update 不能替代 Harness 真实事件；Thought Summary 与 Reasonin
 - 点击 ActivityPill 打开 `ActivityTimelineSheet`。
 - 时间线条目 = `buildTimelineEntries(parts)`（消息推导：Reasoning / ToolCall / MemoryAction / Reply）**+** `mergeTimelineEntries` 合并的 Harness 活动阶段（`TimelineEntry.Phase` 新子类型）。
 - 合并规则：早期阶段（上下文整理/压缩、等待模型、Provider 进度）前置，最终阶段（组织回答、失败、取消）后置，中间保留消息推导的工具与思考顺序；工具调用与思考内容由消息 part 承载，`Phase` 不重复生成。
+- **首个工具执行之后**的 `WAITING_MODEL` 不单独成行（2026-12-02）：工具循环内每轮等待会在时间线顶部堆叠多条「等待响应」，只保留首段等待（首个工具之前的那次）。仅影响展示，`activityEvents` 原始数据不动。
 - 运行中事件的耗时用「当前时间 - 开始时间」近似展示（打开 sheet 时计算）。
 - 行标签：`Phase` 行用 `activityPhaseLabel(entry.phaseType) ?: entry.title`；工具行用中性记录标签 `toolActionLabel(toolName, param)`（网关类工具带内层工具名，如「调用「get_weather」」）。时间线是「记录」，不用进行中的可爱文案。
 
@@ -204,7 +212,7 @@ Progress Update 不能替代 Harness 真实事件；Thought Summary 与 Reasonin
 - 不把 Provider Progress Update 当作真实工具执行事件。
 - 不将思考摘要与进度更新合并为同一种数据。
 - 不伪造无法从实际执行流程确认的状态。
-- 工具最短展示时长只作用于展示层（`displayActivity`）：不延迟真实执行流，不把已完成的事件伪装成运行中（保留期间不显示计时）。
+- 工具最短展示时长与工具后等待延续都只作用于展示层（`displayActivity`）：不延迟真实执行流。600ms 保留期间事件是 `COMPLETED`、不显示计时；等待延续期间展示运行态副本、计时延续（产品决策，2026-12-02）——两者的存储事件状态与时间戳都保持真实，不得在事件数据上伪造。
 - 不为了显示更多状态而人为拆分过多执行阶段。
 - 不进行与需求无关的 UI 大改造，不破坏已有工具调用、多轮对话、思考内容展示和语音等功能。
 - 调整核心执行循环或消息数据结构前，先说明影响范围再实施；不覆盖用户已有的未提交修改。
