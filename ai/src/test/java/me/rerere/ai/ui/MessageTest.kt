@@ -1,5 +1,6 @@
 package me.rerere.ai.ui
 
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -70,17 +71,25 @@ class MessageTest {
     @Test
     fun `simulate corrupted JSON - exactly like crash report should throw JsonDecodingException`() {
         // 手工构造一个写坏的 JSON（模拟 content_json 中途被截断/被外部修改），
-        // 精确复现用户的两条报错：text 内容中出现未转义的 " 导致提前闭合，
-        // 后续本来属于 text 的内容变成 JSON 结构，解析器期待 key 的引号却遇到了 'm'（metadata 的首字母）
-        val corrupted = "{\"id\":\"00000000-0000-0000-0000-000000000000\",\"role\":\"ASSISTANT\",\"parts\":[{\"type\":\"me.rerere.ai.ui.UIMessagePart.Text\",\"text\":\"起来吧，我等你出门的消息 \",\"metadata\":null,\"priority\":0}],\"annotations\":[],\"createdAt\":\"2026-01-01T00:00\"}"
-        //                                           ↑↑ 这里 text 内容结尾有一个原始的 " 字符没有被转义
-        // 解析器顺序：读完 "text":"... 后遇到内部 " → 误认为 text 字符串结束 → 接下来期待 , 或 }
-        // 但实际遇到的是 `,"metadata"...`，解析器把它当成下一个 key，然后期望 key 的引号前遇到 m 了，
-        // 所以报错 Expected quotation mark '"', but had 'm'
+        // 复现用户的两条报错：text 内容中出现未转义的 " 导致字符串提前闭合，
+        // 后续本属于 text 的内容（`","metadata":...`）变成 JSON 结构，
+        // 且 metadata 的开引号被吞掉——解析器读完 text 后期待下一个 key 的引号，
+        // 却遇到了裸的 'm'（metadata 的首字母），报 Expected quotation mark, but had 'm'
+        //
+        // 注意：role 必须用小写 "assistant"——MessageRole 枚举的序列化名是
+        // @SerialName("assistant")，大写会在 $.role 就先报枚举不匹配，
+        // 走不到我们想复现的 text 引号错误
+        val corrupted = "{\"id\":\"00000000-0000-0000-0000-000000000000\",\"role\":\"assistant\",\"parts\":[{\"type\":\"me.rerere.ai.ui.UIMessagePart.Text\",\"text\":\"起来吧，我等你出门的消息 \",metadata\":null,\"priority\":0}],\"annotations\":[],\"createdAt\":\"2026-01-01T00:00\"}"
+        //                                                                                                               ↑↑ text 提前闭合后紧跟裸的 metadata（开引号丢失）
         val result = runCatching { json.decodeFromString<UIMessage>(corrupted) }
         assertTrue("should fail decoding with JsonDecodingException, result=$result",
             result.isFailure)
-        val msg = result.exceptionOrNull()?.message.orEmpty()
+        val exception = result.exceptionOrNull()
+        // JsonDecodingException 是 internal 类，无法直接引用；它继承自 public 的
+        // SerializationException，用父类断言类型（排除其他来源的异常）
+        assertTrue("exception should be SerializationException (JsonDecodingException), actual: $exception",
+            exception is SerializationException)
+        val msg = exception?.message.orEmpty()
         println("DECODE ERROR MSG: $msg")
         assertTrue("error should mention either Unexpected JSON token or Expected quotation mark, actual: $msg",
             msg.contains("Expected") || msg.contains("Unexpected"))
@@ -224,7 +233,7 @@ class MessageTest {
     }
 
     @Test
-    fun `limitContext with tool result but no corresponding tool call should not adjust`() {
+    fun `limitContext drops orphan tool result at the window start`() {
         val messages = listOf(
             UIMessage(role = MessageRole.USER, parts = listOf(UIMessagePart.Text("User 1"))),
             UIMessage(role = MessageRole.ASSISTANT, parts = listOf(UIMessagePart.Text("Assistant 1"))),
@@ -236,9 +245,13 @@ class MessageTest {
             UIMessage(role = MessageRole.ASSISTANT, parts = listOf(UIMessagePart.Text("Assistant 2")))
         )
 
+        // 孤儿 ToolResult（历史太短，找不到对应的 assistant ToolCall）不会把窗口向前扩展
+        // （依赖回溯找不到目标，startIndex 保持不动）；但 limitContext 末尾的最终安全检查
+        // （05fdf3e0 引入，防 DeepSeek 400：裁剪结果不允许以 TOOL 角色开头）会把它丢弃。
+        // 因此结果只包含孤儿 ToolResult 之后的正常消息。
         val result = messages.limitContext(2)
-        assertEquals(2, result.size)
-        assertEquals(messages.subList(2, 4), result)
+        assertEquals(1, result.size)
+        assertEquals(listOf(messages[3]), result)
     }
 
     @Test

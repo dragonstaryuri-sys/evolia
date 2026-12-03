@@ -174,10 +174,10 @@ class SandboxFileTreeTest {
     }
 
     @Test
-    fun `build file tree sorts dirs first then files by name`() {
+    fun `build file tree sorts dirs first then files by time`() {
         val files = listOf(
-            fileOf("f1", "assistantA/zebra.txt", SandboxFileSource.PYTHON_SANDBOX),
-            fileOf("f2", "assistantA/alpha.txt", SandboxFileSource.PYTHON_SANDBOX)
+            fileOf("f1", "assistantA/zebra.txt", SandboxFileSource.PYTHON_SANDBOX, lastModified = 100L),
+            fileOf("f2", "assistantA/alpha.txt", SandboxFileSource.PYTHON_SANDBOX, lastModified = 300L)
         )
         val dirs = listOf(
             dirOf("d1", "assistantA/beta", SandboxFileSource.PYTHON_SANDBOX),
@@ -186,7 +186,7 @@ class SandboxFileTreeTest {
         val tree = SandboxFileRules.buildFileTree(
             files, dirs, SandboxFileSource.PYTHON_SANDBOX, "assistantA"
         )
-        // 目录在前（名称升序，大小写不敏感），文件在后（名称升序）
+        // 目录在前（均无文件垫底，同时间按名称升序），文件在后（按最后修改时间倒序）
         val names = tree.map {
             when (it) {
                 is SandboxTreeNode.DirNode -> it.name
@@ -194,6 +194,46 @@ class SandboxFileTreeTest {
             }
         }
         assertEquals(listOf("Alpha", "beta", "alpha.txt", "zebra.txt"), names)
+    }
+
+    @Test
+    fun `build file tree sorts files by last modified descending`() {
+        val files = listOf(
+            fileOf("f1", "assistantA/old.txt", SandboxFileSource.PYTHON_SANDBOX, lastModified = 100L),
+            fileOf("f2", "assistantA/new.txt", SandboxFileSource.PYTHON_SANDBOX, lastModified = 300L),
+            fileOf("f3", "assistantA/mid.txt", SandboxFileSource.PYTHON_SANDBOX, lastModified = 200L)
+        )
+        val tree = SandboxFileRules.buildFileTree(
+            files, emptyList(), SandboxFileSource.PYTHON_SANDBOX, "assistantA"
+        )
+        assertEquals(
+            listOf("new.txt", "mid.txt", "old.txt"),
+            tree.filterIsInstance<SandboxTreeNode.FileNode>().map { it.file.name }
+        )
+    }
+
+    @Test
+    fun `build file tree sorts dirs by latest file time descending`() {
+        // Alpha 聚合子树最新时间：直接文件 100，子目录 sub 内 200 → 200；
+        // beta 最新文件 300 排最前；empty 无文件垫底
+        val files = listOf(
+            fileOf("f1", "assistantA/Alpha/a.txt", SandboxFileSource.PYTHON_SANDBOX, lastModified = 100L),
+            fileOf("f2", "assistantA/Alpha/sub/inner.txt", SandboxFileSource.PYTHON_SANDBOX, lastModified = 200L),
+            fileOf("f3", "assistantA/beta/new.txt", SandboxFileSource.PYTHON_SANDBOX, lastModified = 300L)
+        )
+        val dirs = listOf(
+            dirOf("d1", "assistantA/beta", SandboxFileSource.PYTHON_SANDBOX),
+            dirOf("d2", "assistantA/Alpha", SandboxFileSource.PYTHON_SANDBOX),
+            dirOf("d3", "assistantA/Alpha/sub", SandboxFileSource.PYTHON_SANDBOX),
+            dirOf("d4", "assistantA/empty", SandboxFileSource.PYTHON_SANDBOX)
+        )
+        val tree = SandboxFileRules.buildFileTree(
+            files, dirs, SandboxFileSource.PYTHON_SANDBOX, "assistantA"
+        )
+        assertEquals(
+            listOf("beta", "Alpha", "empty"),
+            tree.filterIsInstance<SandboxTreeNode.DirNode>().map { it.name }
+        )
     }
 
     @Test

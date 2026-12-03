@@ -317,7 +317,8 @@ object SandboxFileRules {
      * @param source 组的来源
      * @param topLevelDir 组的第一级子目录名；null 表示来源根目录直属（sandbox-root / 生图平铺）。
      * 一级分组目录自身不挂树（组头即代表该目录），只展示其嵌套子目录
-     * @return 顶层节点列表（目录在前、按名称升序；文件按名称升序）
+     * @return 顶层节点列表（目录在前、按子树内最新文件时间倒序，空目录垫底；文件在后、按最后修改时间倒序；
+     *         同时间的并列项按名称升序保持稳定）
      */
     fun buildFileTree(
         files: List<SandboxFileInfo>,
@@ -345,6 +346,16 @@ object SandboxFileRules {
             var dir: SandboxDirInfo? = null
             val subDirs = LinkedHashMap<String, Node>()
             val files = mutableListOf<SandboxFileInfo>()
+
+            /**
+             * 子树内最新文件的最后修改时间（递归含子目录下的文件）。
+             * 无任何文件时返回 Long.MIN_VALUE（排序垫底，与 buildGroups 组间排序口径一致）。
+             */
+            fun latestFileTimeMs(): Long {
+                val self = this.files.maxOfOrNull { it.lastModified } ?: Long.MIN_VALUE
+                val sub = this.subDirs.values.maxOfOrNull { it.latestFileTimeMs() } ?: Long.MIN_VALUE
+                return maxOf(self, sub)
+            }
         }
         val root = Node("")
         scopedDirs.forEach { dir ->
@@ -368,29 +379,42 @@ object SandboxFileRules {
         }
 
         fun buildNodes(node: Node, nodeRelative: String): List<SandboxTreeNode> {
-            val nameOrder = compareBy<Node>({ it.name.lowercase() }, { it.name })
-            val dirNodes = node.subDirs.values.sortedWith(nameOrder).map { child ->
-                val childRelative = if (nodeRelative.isEmpty()) child.name else "$nodeRelative/${child.name}"
-                // 目录信息缺失（按路径挂树的中间节点）时合成展示模型，
-                // 保证其下文件不会从树中消失；ID 与扫描产出口径一致
-                val dirInfo = child.dir ?: SandboxDirInfo(
-                    id = buildStableDirId(source, rootPrefix + childRelative),
-                    name = child.name,
-                    relativePath = rootPrefix + childRelative,
-                    topLevelDir = deriveTopLevelDirOfDir(rootPrefix + childRelative),
-                    source = source
+            // 文件夹之间：按子树内最新文件的最后修改时间倒序（空文件夹垫底），同时间的按名称升序
+            val dirNodes = node.subDirs.values
+                .sortedWith(
+                    compareByDescending<Node> { it.latestFileTimeMs() }
+                        .thenBy { it.name.lowercase() }
+                        .thenBy { it.name }
                 )
-                SandboxTreeNode.DirNode(
-                    dir = dirInfo,
-                    name = child.name,
-                    subDirs = buildNodes(child, childRelative).filterIsInstance<SandboxTreeNode.DirNode>(),
-                    files = child.files.sortedWith(
-                        compareBy<SandboxFileInfo>({ it.name.lowercase() }, { it.name })
+                .map { child ->
+                    val childRelative = if (nodeRelative.isEmpty()) child.name else "$nodeRelative/${child.name}"
+                    // 目录信息缺失（按路径挂树的中间节点）时合成展示模型，
+                    // 保证其下文件不会从树中消失；ID 与扫描产出口径一致
+                    val dirInfo = child.dir ?: SandboxDirInfo(
+                        id = buildStableDirId(source, rootPrefix + childRelative),
+                        name = child.name,
+                        relativePath = rootPrefix + childRelative,
+                        topLevelDir = deriveTopLevelDirOfDir(rootPrefix + childRelative),
+                        source = source
                     )
-                )
-            }
+                    SandboxTreeNode.DirNode(
+                        dir = dirInfo,
+                        name = child.name,
+                        subDirs = buildNodes(child, childRelative).filterIsInstance<SandboxTreeNode.DirNode>(),
+                        files = child.files.sortedWith(
+                            compareByDescending<SandboxFileInfo> { it.lastModified }
+                                .thenBy { it.name.lowercase() }
+                                .thenBy { it.name }
+                        )
+                    )
+                }
+            // 文件按最后修改时间倒序（同时间的按名称升序），与文件夹内「新的在上面」同规则
             val fileNodes = node.files
-                .sortedWith(compareBy<SandboxFileInfo>({ it.name.lowercase() }, { it.name }))
+                .sortedWith(
+                    compareByDescending<SandboxFileInfo> { it.lastModified }
+                        .thenBy { it.name.lowercase() }
+                        .thenBy { it.name }
+                )
                 .map { SandboxTreeNode.FileNode(it) }
             return dirNodes + fileNodes
         }
