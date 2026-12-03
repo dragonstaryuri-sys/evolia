@@ -105,31 +105,7 @@ fun DiscoverPage() {
                 }
             }
 
-            // 3. Token 消耗统计
-            item {
-                DiscoverItem(
-                    title = stringResource(R.string.discover_token_usage_title),
-                    description = stringResource(R.string.discover_token_usage_desc),
-                    icon = { Icon(Icons.Rounded.Token, null, tint = MaterialTheme.colorScheme.primary) },
-                    onClick = {
-                        navController.navigate(Screen.TokenReport)
-                    }
-                )
-            }
-
-            // 4. 收藏
-            item {
-                DiscoverItem(
-                    title = stringResource(R.string.menu_page_favorites),
-                    description = stringResource(R.string.favorites_page_title),
-                    icon = { Icon(Icons.Rounded.Star, null, tint = MaterialTheme.colorScheme.primary) },
-                    onClick = {
-                        navController.navigate(Screen.Favorites)
-                    }
-                )
-            }
-
-            // 5. 现有功能：日记
+            // 3. 日记
             item {
                 DiscoverItem(
                     title = stringResource(R.string.discover_page_diary),
@@ -141,19 +117,7 @@ fun DiscoverPage() {
                 )
             }
 
-            // 6. 新增：小时光（朋友圈）
-            item {
-                DiscoverItem(
-                    title = stringResource(R.string.discover_page_hour_light),
-                    description = stringResource(R.string.discover_page_hour_light_desc),
-                    icon = { Icon(Icons.Rounded.WbSunny, null, tint = MaterialTheme.colorScheme.primary) },
-                    onClick = {
-                        navController.navigate(Screen.HourLight)
-                    }
-                )
-            }
-
-            // 7. 小机电台
+            // 4. 小机电台
             item {
                 DiscoverItem(
                     title = stringResource(R.string.radio_discover_title),
@@ -165,7 +129,31 @@ fun DiscoverPage() {
                 )
             }
 
-            // 8. 拓展中心（扩展创建 / 导入 / 权限 / 卸载，2026-11-18 从设置-小应用拆分；
+            // 5. 收藏
+            item {
+                DiscoverItem(
+                    title = stringResource(R.string.menu_page_favorites),
+                    description = stringResource(R.string.favorites_page_title),
+                    icon = { Icon(Icons.Rounded.Star, null, tint = MaterialTheme.colorScheme.primary) },
+                    onClick = {
+                        navController.navigate(Screen.Favorites)
+                    }
+                )
+            }
+
+            // 6. Token 消耗统计
+            item {
+                DiscoverItem(
+                    title = stringResource(R.string.discover_token_usage_title),
+                    description = stringResource(R.string.discover_token_usage_desc),
+                    icon = { Icon(Icons.Rounded.Token, null, tint = MaterialTheme.colorScheme.primary) },
+                    onClick = {
+                        navController.navigate(Screen.TokenReport)
+                    }
+                )
+            }
+
+            // 7. 拓展中心（扩展创建 / 导入 / 权限 / 卸载，2026-11-18 从设置-小应用拆分；
             // 2026-11-19 由「应用中心」改名）
             item {
                 DiscoverItem(
@@ -175,6 +163,18 @@ fun DiscoverPage() {
                     badge = { BetaBadge() },
                     onClick = {
                         navController.navigate(Screen.ExtensionWorkshop)
+                    }
+                )
+            }
+
+            // 8. 小时光（朋友圈）
+            item {
+                DiscoverItem(
+                    title = stringResource(R.string.discover_page_hour_light),
+                    description = stringResource(R.string.discover_page_hour_light_desc),
+                    icon = { Icon(Icons.Rounded.WbSunny, null, tint = MaterialTheme.colorScheme.primary) },
+                    onClick = {
+                        navController.navigate(Screen.HourLight)
                     }
                 )
             }
