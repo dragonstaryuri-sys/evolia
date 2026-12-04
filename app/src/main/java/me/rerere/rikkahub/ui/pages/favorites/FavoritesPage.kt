@@ -103,7 +103,7 @@ private fun FavoriteCard(favorite: FavoriteEntity, onClick: () -> Unit) {
         Column(modifier = Modifier.padding(16.dp)) {
             if (favorite.type == 0) {
                 // 单条消息
-                val rawText = messages.firstOrNull()?.toText() ?: ""
+                val rawText = messages.firstOrNull()?.toContentText() ?: ""
                 val displayText = if (rawText.length > 50) {
                     rawText.take(50) + "..."
                 } else {
