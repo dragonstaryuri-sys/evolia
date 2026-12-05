@@ -149,6 +149,17 @@ fun Context.createChatFilesByContents(uris: List<Uri>): List<Uri> {
         dir.mkdirs()
     }
     uris.forEach { uri ->
+        // 图片统一转成带 .webp 扩展名的本地文件：裸 UUID 无扩展名的 file:// Uri
+        // 在覆盖安装后冷启动时 Coil 无法推断 MIME，会显示成空白（2026-12 修复）。
+        // 非图片（如背景图可能是任意来源）按原样复制，但同样尽量保留可识别扩展名。
+        if (isImageUri(uri)) {
+            val webpFile = dir.resolve("${Uuid.random()}.webp")
+            if (writeImageAsWebp(uri, webpFile)) {
+                newUris.add(webpFile.toUri())
+                return@forEach
+            }
+            // 解码/压缩失败则回退为原样复制，避免背景图丢失
+        }
         val fileName = Uuid.random()
         val file = dir.resolve("$fileName")
         if (!file.exists()) {
