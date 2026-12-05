@@ -1074,10 +1074,28 @@ class ChatVM(
             // 构建上下文时由 GenerationHandler 物化为「引用{发送者}在{时间}说的内容：」文本，
             // 历史轮次不再丢失引用内容
             val assistant = settings.value.getAssistantByIdOrMain(conversation.value.assistantId)
-            val processedContent = if (assistant != null) {
+
+            // 发送附件时，把附件的可点击 md 链接拼进本轮消息文本末尾，供 agent 上下文引用。
+            // UI 气泡不显示这段拼接文本（渲染时忽略），仅作为 agent 可读取的结构化信息。
+            val attachmentLinks = content.mapNotNull { part ->
+                when (part) {
+                    is UIMessagePart.Image -> "![image](${part.url})"
+                    is UIMessagePart.Document -> "[${part.fileName}](${part.url})"
+                    is UIMessagePart.Video -> "[video](${part.url})"
+                    else -> null
+                }
+            }
+            val processedContent = if (assistant != null || attachmentLinks.isNotEmpty()) {
                 content.map { part ->
                     when (part) {
-                        is UIMessagePart.Text -> part.copy(text = part.text.replaceRegexes(assistant = assistant, scope = AssistantAffectScope.USER, visual = false))
+                        is UIMessagePart.Text -> {
+                            var text = if (assistant != null) part.text.replaceRegexes(assistant = assistant, scope = AssistantAffectScope.USER, visual = false) else part.text
+                            if (attachmentLinks.isNotEmpty()) {
+                                val suffix = "\n\n" + attachmentLinks.joinToString("\n")
+                                text = if (text.isBlank()) attachmentLinks.joinToString("\n") else text + suffix
+                            }
+                            part.copy(text = text)
+                        }
                         else -> part
                     }
                 }

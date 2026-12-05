@@ -37,7 +37,13 @@ internal fun getSandboxCommandExecute(
                 put("output", "错误：缺少 command 参数。用法：{\"command\": \"ls chapters/\"}，输入 help 查看支持的命令。")
             }
         } else {
-            val result = SandboxCommandExecutor(pythonSandbox.getWorkDir(assistantId)).execute(command)
+            val converter = SandboxCommandExecutor.ImageConverter { src, dst ->
+                pythonSandbox.convertImageToPng(src, dst)
+            }
+            val result = SandboxCommandExecutor(
+                pythonSandbox.getWorkDir(assistantId),
+                converter
+            ).execute(command)
             buildJsonObject {
                 put("success", result.success)
                 put("output", result.output)
@@ -45,7 +51,12 @@ internal fun getSandboxCommandExecute(
                     runCatching {
                         val uri = pythonSandbox.getFileUri(assistantId, path)
                         put("uri", uri.toString())
-                        put("markdown_link", "[$path]($uri)")
+                        // 图片类产物（如 convert 转出的 png）用 ![](...) 图片语法，
+                        // 让 agent 直接以图片预览形式回给用户；其他文件保持普通链接。
+                        val isImage = path.substringAfterLast('.', "").lowercase() in
+                            setOf("png", "jpg", "jpeg", "webp", "gif", "bmp")
+                        val mdText = if (isImage) "![${path.substringAfterLast('/')}]($uri)" else "[$path]($uri)"
+                        put("markdown_link", mdText)
                     }
                 }
             }

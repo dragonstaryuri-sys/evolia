@@ -112,6 +112,13 @@ class SettingVM(
             // Agent 生图（files/images/）不再纳入缓存清理：已由「Agent 文件」页交由用户自主管理
             context.deleteAllChatFiles()
 
+            // 清空 Coil 内存/磁盘缓存，避免文件已删但旧图片字节仍被复用（导致预览图与大图错位）
+            runCatching {
+                val imageLoader = coil3.SingletonImageLoader.get(context)
+                imageLoader.memoryCache?.clear()
+                imageLoader.diskCache?.clear()
+            }
+
             val removedAudioPaths = runCatching {
                 callRecordRepository.clearTransientAudio()
             }.onFailure {

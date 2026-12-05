@@ -15,6 +15,7 @@ object SandboxFileRules {
     /** 稳定文件 ID 的来源前缀（buildStableFileId / parseStableFileId 共用） */
     private const val ID_PREFIX_SANDBOX = "sandbox:"
     private const val ID_PREFIX_IMAGE = "image:"
+    private const val ID_PREFIX_UPLOAD = "upload:"
 
     /**
      * 扫描时应跳过的条目名：隐藏文件、Python 缓存与明显的临时/中间产物。
@@ -48,6 +49,7 @@ object SandboxFileRules {
         val prefix = when (source) {
             SandboxFileSource.PYTHON_SANDBOX -> ID_PREFIX_SANDBOX
             SandboxFileSource.GENERATED_IMAGE -> ID_PREFIX_IMAGE
+            SandboxFileSource.USER_UPLOAD -> ID_PREFIX_UPLOAD
         }
         return "$prefix${normalizeRelativePath(relativePath)}"
     }
@@ -60,10 +62,12 @@ object SandboxFileRules {
         val prefix = when {
             fileId.startsWith(ID_PREFIX_SANDBOX) -> ID_PREFIX_SANDBOX
             fileId.startsWith(ID_PREFIX_IMAGE) -> ID_PREFIX_IMAGE
+            fileId.startsWith(ID_PREFIX_UPLOAD) -> ID_PREFIX_UPLOAD
             else -> return null
         }
         val source = when (prefix) {
             ID_PREFIX_SANDBOX -> SandboxFileSource.PYTHON_SANDBOX
+            ID_PREFIX_UPLOAD -> SandboxFileSource.USER_UPLOAD
             else -> SandboxFileSource.GENERATED_IMAGE
         }
         val relativePath = fileId.removePrefix(prefix)
@@ -237,6 +241,9 @@ object SandboxFileRules {
     /** 生图来源的分组键（平铺无子目录：历史图片与生图页产物，整源一组） */
     const val GROUP_KEY_GENERATED_IMAGES = "img"
 
+    /** upload 来源的分组键（平铺无子目录：用户发送的聊天附件，整源一组） */
+    const val GROUP_KEY_UPLOAD_ROOT = "upload-root"
+
     /** python_sandbox 根目录直属文件的分组键（罕见，兜底组） */
     const val GROUP_KEY_SANDBOX_ROOT = "sandbox-root"
 
@@ -257,6 +264,8 @@ object SandboxFileRules {
                 val dir = file.topLevelDir
                 if (dir.isNullOrBlank()) GROUP_KEY_SANDBOX_ROOT else "sandbox:$dir"
             }
+            // upload 是平铺的，无第一级子目录，统一一组
+            SandboxFileSource.USER_UPLOAD -> GROUP_KEY_UPLOAD_ROOT
         }
     }
 
@@ -267,6 +276,7 @@ object SandboxFileRules {
         return when (dir.source) {
             SandboxFileSource.GENERATED_IMAGE -> "genimg:${dir.topLevelDir}"
             SandboxFileSource.PYTHON_SANDBOX -> "sandbox:${dir.topLevelDir}"
+            SandboxFileSource.USER_UPLOAD -> GROUP_KEY_UPLOAD_ROOT
         }
     }
 
@@ -434,6 +444,8 @@ object SandboxFileRules {
                 buildFileTree(files, dirs, SandboxFileSource.PYTHON_SANDBOX, null)
             groupKey == GROUP_KEY_GENERATED_IMAGES ->
                 buildFileTree(files, dirs, SandboxFileSource.GENERATED_IMAGE, null)
+            groupKey == GROUP_KEY_UPLOAD_ROOT ->
+                buildFileTree(files, dirs, SandboxFileSource.USER_UPLOAD, null)
             groupKey.startsWith("sandbox:") ->
                 buildFileTree(files, dirs, SandboxFileSource.PYTHON_SANDBOX, groupKey.removePrefix("sandbox:"))
             groupKey.startsWith("genimg:") ->

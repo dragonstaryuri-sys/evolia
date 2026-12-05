@@ -66,6 +66,7 @@ import me.rerere.ai.ui.ImageAspectRatio
 import me.rerere.ai.ui.ImageGenerationItem
 import me.rerere.rikkahub.utils.getImagesDir
 import me.rerere.rikkahub.utils.createCompressedImageFromBase64
+import me.rerere.rikkahub.utils.createImageFileFromBase64
 import me.rerere.rikkahub.core.data.db.entity.GenMediaEntity
 import java.io.File
 import me.rerere.ai.provider.ImageGenerationMethod
@@ -382,32 +383,18 @@ class LocalTools(
 
     private val pythonSandbox by lazy { PythonSandbox(context) }
 
-    // 沙箱以助手为边界（2026-11-18 起新文件按 <assistantId> 组织，旧会话目录不迁移）：
+    // 沙箱以助手为边界（短哈希 take(4) 目录）：
     // 同一助手的 list/read/write/delete/import 工具跨会话共享同一目录
     fun getPythonTools(assistantId: Uuid, userImageUrls: List<String> = emptyList()): List<Tool> {
         val workingDir = pythonSandbox.getWorkDir(assistantId).absolutePath
 
-        val preloadedFiles = mutableListOf<String>()
-        userImageUrls.forEachIndexed { index, url ->
-            runCatching {
-                val filename = "attachment_$index.png"
-                val importResult = pythonSandbox.importFile(assistantId, android.net.Uri.parse(url), filename)
-                // WebP 源附件在沙盒内自动生成 PNG 副本（Pillow 可读）；
-                // 预加载清单指向模型实际可读的那份，转换失败时回退原始路径
-                preloadedFiles.add(importResult.convertedRelativePath ?: importResult.relativePath)
-            }.onFailure { e ->
-                android.util.Log.w("LocalTools", "Failed to auto-import attachment $index: ${e.message}")
-            }
-        }
-
-        val preloadedInfo = if (preloadedFiles.isNotEmpty()) {
-            " 用户附件已预加载到沙盒中：${preloadedFiles.joinToString { it }}。可通过 Image.open(\"${"$"}{filename}\") 访问。"
-        } else ""
+        // 不再预加载附件副本（2026-12-05）：附件原件保留在 upload/，agent 需要时用
+        // import_attachment 工具按需导入沙箱。用户发图时本轮消息文本已拼上附件 md 链接。
 
         return listOf(
             Tool(
                 name = "eval_python",
-                description = "执行 Python 代码。支持数据分析 (numpy, pandas)、图表生成 (matplotlib)、图像处理 (Pillow)、网络请求 (requests) 以及多种文档处理 (Word, Excel, PPT, PDF)。环境已内置多款中文字体，绘图时可直接显示中文。$preloadedInfo 执行后，请检查 `generated_files` 并在回复中包含任何 `markdown_link` (对于图像，优先使用 Markdown 图像语法如 `![chart](...)`)。",
+                description = "执行 Python 代码。支持数据分析 (numpy, pandas)、图表生成 (matplotlib)、图像处理 (Pillow)、网络请求 (requests) 以及多种文档处理 (Word, Excel, PPT, PDF)。环境已内置多款中文字体，绘图时可直接显示中文。执行后，请检查 `generated_files` 并在回复中包含任何 `markdown_link` (对于图像，优先使用 Markdown 图像语法如 `![chart](...)`)。",
                 parameters = {
                     InputSchema.Obj(
                         properties = buildJsonObject {
@@ -454,9 +441,6 @@ class LocalTools(
 
                         val finalResultObj = buildJsonObject {
                             baseResultObj.forEach { (k, v) -> put(k, v) }
-                            if (preloadedFiles.isNotEmpty()) {
-                                put("preloaded_attachments", JsonArray(preloadedFiles.map { JsonPrimitive(it) }))
-                            }
                             if (generatedFiles.isNotEmpty()) {
                                 put("generated_files", JsonArray(generatedFiles))
                                 put(
@@ -506,13 +490,13 @@ class LocalTools(
             ),
             Tool(
                 name = "list_sandbox_files",
-                description = "列出全局生图目录中的图片（含本助手生成的图片与历史/图库图片），返回文件名、相对路径、大小、生成提示词与 markdown 链接，便于在回复中引用已有图片。注意：沙盒文件的管理（列表/读取/写入/删除/搜索）已由 sandbox_command 统一承担，本工具仅支持 type=image。",
+                description = "列出生图目录（images/）中由生图工具创建的图片（含历史生图），返回文件名、相对路径、大小、生成提示词与 markdown 链接，便于在回复中引用已有图片。注意：本工具仅返回生图工具创建的图片，不包含用户上传的图片或沙盒内其他图片；沙盒文件的管理（列表/读取/写入/删除/搜索）已由 sandbox_command 统一承担。",
                 parameters = {
                     InputSchema.Obj(
                         properties = buildJsonObject {
                             put("type", buildJsonObject {
                                 put("type", "string")
-                                put("description", "要列出的内容类型：image = 生图产物（唯一支持值）")
+                                put("description", "要列出的内容类型：image = 仅返回生图工具创建的图片（唯一支持值）")
                                 put("enum", JsonArray(listOf(JsonPrimitive("file"), JsonPrimitive("image"))))
                             })
                         },
@@ -528,11 +512,12 @@ class LocalTools(
                                 put("success", false)
                                 put(
                                     "note",
-                                    "沙盒文件列表请使用 sandbox_command 的 ls / find 命令查询；本工具仅支持 type=image 列出生图产物。"
+                                    "沙盒文件列表请使用 sandbox_command 的 ls / find 命令查询；本工具仅支持 type=image 列出 images 目录下的生图产物（含历史生图）。"
                                 )
                             }
                         } else {
-                            // 生图目录：本助手子目录 + 历史平铺图片（旧布局与生图页产物），按修改时间倒序限量
+                            // 图片目录：images/ 根（含助手子目录），按修改时间倒序限量。
+                            // 生图产物统一存 images/（不做沙箱副本），GenMedia path 与文件名直接对应。
                             val imagesRoot = context.getImagesDir()
                             val imageFiles = imagesRoot.walkTopDown()
                                 .filter { it.isFile && it.extension.lowercase() in listOf("png", "jpg", "jpeg", "webp") }
@@ -550,8 +535,11 @@ class LocalTools(
                                                 put("name", file.name)
                                                 put("relative_path", relPath)
                                                 put("size", file.length())
-                                                // genmedia 库记录的 path = "images/<相对路径>"，匹配上则透出提示词供模型识别图片
-                                                promptByPath["images/$relPath"]?.takeIf { it.isNotBlank() }?.let { put("prompt", it) }
+                                                // GenMedia path = "images/<...>/<filename>"，按文件名反查 prompt
+                                                val genMediaPath = promptByPath.entries.firstOrNull { (p, _) ->
+                                                    p.substringAfterLast('/') == file.name
+                                                }?.value
+                                                genMediaPath?.takeIf { it.isNotBlank() }?.let { put("prompt", it) }
                                                 put("uri", uri.toString())
                                                 put("markdown_link", "![${file.name}]($uri)")
                                             }
@@ -567,7 +555,7 @@ class LocalTools(
             ),
             Tool(
                 name = "import_attachment",
-                description = "将用户在消息中上传的附件文件导入到此助手的 Python 沙盒中以便后续处理（跨会话共享）。返回文件在沙盒中的相对路径。WebP 图片会自动生成 PNG 副本（converted_path），Pillow 等图像库请优先使用该副本。",
+                description = "将用户在消息中上传的附件文件导入到此助手的 Python 沙盒中以便后续处理（跨会话共享）。返回文件在沙盒中的相对路径。注意：webp 图片 Pillow 无法直接解码，导入后如需用 Pillow 处理，请先用 sandbox_command 的 convert 子命令转成 png。",
                 parameters = {
                     InputSchema.Obj(
                         properties = buildJsonObject {
@@ -597,17 +585,6 @@ class LocalTools(
                             put("filename", filename)
                             put("uri", fileUri.toString())
                             put("markdown_link", "[$filename]($fileUri)")
-                            // WebP 源文件：额外透出 PNG 副本，引导 Pillow 使用可解码的那份
-                            importResult.convertedRelativePath?.let { converted ->
-                                val convertedUri = pythonSandbox.getFileUri(assistantId, converted)
-                                put("converted_path", converted)
-                                put("converted_uri", convertedUri.toString())
-                                put("converted_markdown_link", "![$converted]($convertedUri)")
-                                put(
-                                    "note",
-                                    "源文件为 WebP，已自动生成 PNG 副本。Pillow 等图像库处理时请使用 converted_path 对应的文件。"
-                                )
-                            }
                         }
                     } catch (e: Exception) {
                         buildJsonObject {
@@ -2917,17 +2894,19 @@ class LocalTools(
                             }
 
                             val generatedFiles = mutableListOf<JsonObject>()
-                            // Agent 生图按助手分目录存放（与沙箱助手边界一致），生图页产物仍在全局根
-                            val imagesDir = File(context.getImagesDir(), assistantId.toString())
+                            // 生图统一存 images/ 根（不分 UUID 子目录），GenMedia path 与文件名直接对应。
+                            val imagesDir = context.getImagesDir()
 
                             items.forEachIndexed { index, item ->
                                 val timestamp = System.currentTimeMillis()
-                                val filename = "${timestamp}_${model.displayName}_$index.webp"
+                                // 生图保留原格式（png），不再压缩转 webp。
+                                // 用原始 base64 字节直接落盘，文件名沿用 png 后缀。
+                                val filename = "${timestamp}_${model.displayName}_$index.png"
                                 val imageFile = File(imagesDir, filename)
 
-                                context.createCompressedImageFromBase64(item.data, imageFile.absolutePath, 80)
+                                context.createImageFileFromBase64(item.data, imageFile.absolutePath)
 
-                                val relativePath = "images/${assistantId}/${imageFile.name}"
+                                val relativePath = "images/${imageFile.name}"
                                 val entity = GenMediaEntity(
                                     path = relativePath,
                                     modelId = model.displayName,

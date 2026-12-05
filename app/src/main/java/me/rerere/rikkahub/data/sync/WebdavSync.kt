@@ -23,6 +23,9 @@ import me.rerere.rikkahub.data.datastore.SecureStore
 import me.rerere.rikkahub.data.datastore.SecretKeyManager
 import me.rerere.rikkahub.data.datastore.WebDavConfig
 import me.rerere.rikkahub.data.datastore.sanitize
+import me.rerere.rikkahub.data.ai.tools.isLegacyUuidDirName
+import me.rerere.rikkahub.data.ai.tools.migrateLegacyDirsToOwnHash
+import me.rerere.rikkahub.data.ai.tools.nextUniqueFile
 import me.rerere.rikkahub.core.data.repository.CallRecordRepository
 import me.rerere.rikkahub.data.radio.RadioAudioGenerator
 import me.rerere.rikkahub.data.radio.RadioRepository
@@ -558,6 +561,29 @@ class WebdavSync(
 
             try {
                 var restoredSettings: Settings? = null
+
+                // 【方案 B：清空再恢复】按勾选项先清空对应目录，再解压旧快照，保证恢复后是旧快照的完整状态。
+                // 数据库走「解压到 tempDir → sanitize → copyTo(finalDb, overwrite=true)」天然覆盖，无需额外清空。
+                if (webDavConfig.items.contains(WebDavConfig.BackupItem.FILES)) {
+                    // 与打包侧 foldersToBackup 保持一致的目录集合
+                    listOf(
+                        "upload", "avatars", "lorebook_attachments", "app_locks",
+                        "python_sandbox", "images", "extensions/workspaces", "diary_images",
+                    ).forEach { folderName ->
+                        File(context.filesDir, folderName).takeIf { it.exists() }?.deleteRecursively()
+                    }
+                    LogUtil.i(TAG, "Cleared existing FILES dirs before restore.")
+                }
+                if (webDavConfig.items.contains(WebDavConfig.BackupItem.TTS_CACHE)) {
+                    File(context.cacheDir, "tts_cache").takeIf { it.exists() }?.deleteRecursively()
+                }
+                if (webDavConfig.items.contains(WebDavConfig.BackupItem.CALL_RECORDINGS)) {
+                    File(context.filesDir, "call_recordings").takeIf { it.exists() }?.deleteRecursively()
+                }
+                if (webDavConfig.items.contains(WebDavConfig.BackupItem.RADIO_AUDIO)) {
+                    File(context.filesDir, "radio_audio").takeIf { it.exists() }?.deleteRecursively()
+                }
+
                 ZipInputStream(FileInputStream(backupFile)).use { zipIn ->
                     var entry: ZipEntry?
                     while (zipIn.nextEntry.also { entry = it } != null) {
@@ -676,6 +702,21 @@ class WebdavSync(
                 // 扫描日记图片对账：文件恢复（zip 解压）已完成，此处修复 DB 图片路径 / 校验引用（AGENTS.md 12.7）
                 // 内部用独立裸 SQLite 连接读最终 DB（Room 旧连接页缓存指向恢复前状态），异常自捕获不影响恢复主流程
                 repairDiaryImagePaths(restoredDiaryImageCount)
+
+                // 【恢复后迁移】旧备份解压后目录可能是完整 UUID（versionCode<43 的布局），
+                // 此时应用已是新版但 checkVersionAndMigrate 不会再触发：
+                // 1) 沙箱旧 UUID 目录各自归位到 take(4) 短哈希；
+                // 2) images/<UUID>/ 旧生图平铺到 images/ 根（与升级迁移同一逻辑）。
+                runCatching {
+                    val sandboxDir = File(context.filesDir, "python_sandbox")
+                    val sandboxMigrated = migrateLegacyDirsToOwnHash(sandboxDir)
+                    val pythonSandbox = me.rerere.rikkahub.data.ai.tools.PythonSandbox(context)
+                    val imagesMapping = pythonSandbox.flattenLegacyImagesToRoot()
+                    if (sandboxMigrated > 0 || imagesMapping.isNotEmpty()) {
+                        LogUtil.i(TAG, "Restore migration: sandbox=$sandboxMigrated imagesFlattened=${imagesMapping.size}")
+                    }
+                }.onFailure { LogUtil.w(TAG, "Restore migration failed: ${it.message}") }
+
                 RestoreResult(sanitization, settingsCleanup.copy(unsupportedZipEntriesBytes = unsupportedBytes))
             } catch (e: Exception) {
                 LogUtil.e(TAG, "Error during restore process", e)

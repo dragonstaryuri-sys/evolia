@@ -894,6 +894,11 @@ private fun ToolCallPreviewSheet(
                             val contentJson = remember(content) {
                                 JsonInstantPretty.encodeToString(content)
                             }
+                            // 纯展示层解码：content:// URI 里的百分号编码（如 %E5%B0%8F）还原为中文，
+                            // 让用户看得懂文件名；存储与拷贝到剪贴板仍保留原始编码 URI，避免断链。
+                            val displayContentJson = remember(contentJson) {
+                                contentJson.decodeSandboxUriForDisplay()
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -924,7 +929,7 @@ private fun ToolCallPreviewSheet(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 HighlightText(
-                                    code = contentJson,
+                                    code = displayContentJson,
                                     language = "json",
                                     fontSize = 11.sp,
                                     modifier = Modifier.padding(12.dp)
@@ -959,5 +964,28 @@ private fun ToolCallPreviewSheet(
             dismissText = stringResource(R.string.cancel),
             dangerous = true
         )
+    }
+}
+
+/**
+ * 纯展示层解码：把结果 JSON 里 `content://...` URI 中的百分号序列（UTF-8）还原为可读字符。
+ *
+ * 背景：FileProvider 生成 URI 时会把非 ASCII 文件名（如「小花图册.md」）做百分号编码为
+ * `%E5%B0%8F%E8%8A%B1...`，对用户不可读。这里只在渲染时解码，存储与拷贝到剪贴板的原始 URI
+ * 保持不变——解码后的字符串若再被当作真实 URI 打开会断链，所以仅限于展示。
+ *
+ * 只处理引号内以 `content://` 开头的子串，避免误伤其他文本里合法的 `%`。
+ */
+private fun String.decodeSandboxUriForDisplay(): String {
+    val quoteRegex = Regex(""""content://[^"]*"""")
+    return quoteRegex.replace(this) { match ->
+        val raw = match.value // 含首尾引号
+        val body = raw.substring(1, raw.length - 1)
+        val decoded = try {
+            java.net.URLDecoder.decode(body, "UTF-8")
+        } catch (_: IllegalArgumentException) {
+            body // 非法编码序列（如孤立的 %）时原样保留
+        }
+        "\"$decoded\""
     }
 }

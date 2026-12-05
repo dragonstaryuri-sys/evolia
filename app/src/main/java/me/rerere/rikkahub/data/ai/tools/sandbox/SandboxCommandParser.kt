@@ -61,6 +61,7 @@ object SandboxCommandParser {
         "rm" to emptyMap(),
         "write" to mapOf("--content" to OptionSpec(true)),
         "append" to mapOf("--content" to OptionSpec(true)),
+        "convert" to mapOf("--format" to OptionSpec(true)),
     )
 
     /** 保留命令集合（供执行器 / help 校验）。 */

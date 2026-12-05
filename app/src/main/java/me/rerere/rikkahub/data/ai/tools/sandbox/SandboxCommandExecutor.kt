@@ -27,8 +27,16 @@ data class CommandResult(
  *   而 Android 上 filesDir 的原始路径与 canonical 路径可能写法不同（/data/user/0 与
  *   /data/data 是同一目录的符号链接两种形态），若混用，relativeTo 会产出 `../..` 垃圾前缀。
  */
-class SandboxCommandExecutor(rawRootDir: File) {
+class SandboxCommandExecutor(rawRootDir: File, private val imageConverter: ImageConverter? = null) {
     private val rootDir: File = rawRootDir.canonicalFile
+
+    /**
+     * 图片格式转换回调（由工具层注入 Android BitmapFactory 实现，保持 Executor 纯 JVM 可单测）。
+     * 实现应解码 [src] 并编码为 [dst]（先写 .tmp 再 rename），返回是否成功；失败不得留下半成品 dst。
+     */
+    fun interface ImageConverter {
+        fun convert(src: File, dst: File): Boolean
+    }
 
     companion object {
         /** ls 单次列出的最大条目数（递归模式）。 */
@@ -93,6 +101,7 @@ class SandboxCommandExecutor(rawRootDir: File) {
         "rm" -> execRm(cmd)
         "write" -> execWrite(cmd, append = false)
         "append" -> execWrite(cmd, append = true)
+        "convert" -> execConvert(cmd)
         else -> CommandResult(
             success = false,
             output = "错误：未知命令「${cmd.name}」。可用命令：${SandboxCommandParser.supportedCommands.joinToString(" / ")}",
@@ -752,12 +761,83 @@ class SandboxCommandExecutor(rawRootDir: File) {
         return CommandResult(success = true, output = action, writtenPath = rel(file))
     }
 
+    // ----------------------------------------------------------------- convert
+
+    private fun execConvert(cmd: ParsedCommand): CommandResult {
+        val srcArg = cmd.args.singleOrNull()
+            ?: return CommandResult(
+                success = false,
+                output = "错误：convert 需要 1 个文件路径参数。用法：convert <源文件> [--format png]",
+            )
+        val format = cmd.options["--format"]?.lowercase() ?: "png"
+        if (format != "png") {
+            return CommandResult(
+                success = false,
+                output = "错误：目前 convert 仅支持 --format png（webp → png）。请求的格式「$format」暂不支持。",
+            )
+        }
+        val converter = imageConverter
+            ?: return CommandResult(
+                success = false,
+                output = "错误：当前环境不支持图片转换（未注入 ImageConverter）。",
+            )
+        val src = SandboxPathSecurity.resolve(rootDir, srcArg)
+        if (!src.exists() || !src.isFile) {
+            return CommandResult(success = false, output = "错误：源文件不存在：${rel(src)}")
+        }
+        // 源已是 png → 跳过
+        if (src.extension.lowercase() == "png") {
+            return CommandResult(
+                success = true,
+                output = "${rel(src)} 已是 png 格式，无需转换。",
+            )
+        }
+        // 输出文件名：<stem>_converted.png，重名追加序号
+        val stem = src.nameWithoutExtension
+        val target = nextUniqueFile(src.parentFile, "${stem}_converted.png")
+        val ok = try {
+            converter.convert(src, target)
+        } catch (e: Exception) {
+            target.delete()
+            return CommandResult(
+                success = false,
+                output = "错误：转换失败（${errDetail(e)}）：${rel(src)}",
+            )
+        }
+        if (!ok) {
+            target.delete()
+            return CommandResult(
+                success = false,
+                output = "错误：转换失败，可能源文件不是有效图片或文件已损坏：${rel(src)}",
+            )
+        }
+        return CommandResult(
+            success = true,
+            output = "已转换：${rel(src)} → ${rel(target)}（${humanizeSize(target.length())}）",
+            writtenPath = rel(target),
+        )
+    }
+
     // --------------------------------------------------------------- helpers
 
     /** 沙盒内相对路径展示（canonical 口径，规避符号链接导致的相对化失败）。 */
     private fun rel(file: File): String = runCatching {
         file.canonicalFile.relativeTo(rootDir.canonicalFile).path.replace('\\', '/')
     }.getOrElse { file.name }
+
+    /** 目标目录下不覆盖的唯一文件名（重名追加 -1/-2…）。 */
+    private fun nextUniqueFile(targetDir: File, desiredName: String): File {
+        var candidate = File(targetDir, desiredName)
+        if (!candidate.exists()) return candidate
+        val stem = desiredName.substringBeforeLast('.', "")
+        val ext = desiredName.substringAfterLast('.', "")
+        var i = 1
+        while (candidate.exists()) {
+            candidate = if (ext.isEmpty()) File(targetDir, "$stem-$i") else File(targetDir, "$stem-$i.$ext")
+            i++
+        }
+        return candidate
+    }
 
     /** 异常详情透传前清洗：剥离沙盒绝对路径前缀，避免报错里出现长串系统路径。 */
     private fun errDetail(e: Exception): String {

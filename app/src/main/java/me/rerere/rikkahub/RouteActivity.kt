@@ -155,6 +155,8 @@ import me.rerere.rikkahub.utils.fileSizeToString
 import me.rerere.rikkahub.service.AgentTaskScheduler
 import kotlin.uuid.Uuid
 import android.content.Context
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import me.rerere.rikkahub.data.sync.WebdavSync
 import me.rerere.rikkahub.common.utils.LogUtil
 import me.rerere.rikkahub.common.ui.components.ConfirmDialog
@@ -243,6 +245,45 @@ class RouteActivity : AppCompatActivity() {
         if (currentVersion > lastVersion) {
             LogUtil.i(TAG, "Detecting app upgrade ($lastVersion -> $currentVersion), triggering data migration...")
             webdavSync.triggerDataMigration()
+
+            // 沙箱目录名从完整 UUID 改为助手 id 前 4 位短哈希（2026-12，versionCode 43 起）。
+            // 一次性把旧 UUID 目录的内容各自归位到 take(4) 短哈希目录，幂等。
+            if (lastVersion in 1..42) {
+                try {
+                    val mainAssistant = settingsStore.settingsFlow.first().getMainAssistant()
+                    if (mainAssistant != null) {
+                        val pythonSandbox = me.rerere.rikkahub.data.ai.tools.PythonSandbox(applicationContext)
+                        val io = kotlinx.coroutines.Dispatchers.IO
+                        val sandboxCount = withContext(io) {
+                            pythonSandbox.migrateLegacyDirsToMainAgent(mainAssistant.id)
+                        }
+                        // 历史生图从 images/<UUID>/ 平铺到 images/ 根，并同步 GenMedia DB path
+                        val imagesMapping = withContext(io) {
+                            pythonSandbox.flattenLegacyImagesToRoot()
+                        }
+                        if (imagesMapping.isNotEmpty()) {
+                            try {
+                                val genMediaRepository = org.koin.core.context.GlobalContext.get()
+                                    .get<me.rerere.rikkahub.core.data.db.repository.GenMediaRepository>()
+                                kotlinx.coroutines.runBlocking {
+                                    val all = genMediaRepository.getAllMediaList()
+                                    imagesMapping.forEach { (oldPath, newPath) ->
+                                        all.firstOrNull { it.path == oldPath }?.let {
+                                            genMediaRepository.updateMediaPath(it.id, newPath)
+                                        }
+                                    }
+                                }
+                            } catch (e: Throwable) {
+                                LogUtil.w(TAG, "Sync GenMedia path skipped: ${e.message}")
+                            }
+                        }
+                        LogUtil.i(TAG, "Legacy sandbox dirs migrated: $sandboxCount, images flattened: ${imagesMapping.size}")
+                    }
+                } catch (e: Throwable) {
+                    LogUtil.w(TAG, "migrateLegacyDirs skipped: ${e.message}")
+                }
+            }
+
             prefs.edit { putInt("last_version_code", currentVersion) }
         }
     }

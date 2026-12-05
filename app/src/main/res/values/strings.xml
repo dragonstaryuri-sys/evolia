@@ -553,6 +553,7 @@
   <string name="sandbox_file_group_generated_images">Generated Images</string>
   <string name="sandbox_file_group_generated_images_assistant">Generated Images · %1$s</string>
   <string name="sandbox_file_group_root">Sandbox Root</string>
+  <string name="sandbox_file_group_upload">My Uploads</string>
   <string name="sandbox_file_group_unknown_dir">Folder %1$s</string>
   <!-- 沙箱文件夹层级树 -->
   <string name="sandbox_file_folder_children_count">%1$d item(s)</string>
@@ -1872,9 +1873,9 @@
   <string name="setting_provider_minimax_realtime_voice_hint">Example: ash, dedicated timbre for real-time interface</string>
   <!-- Clear Cache -->
   <string name="setting_page_clear_cache">Clear Cache</string>
-  <string name="setting_page_clear_cache_desc">Delete chat attachments and transient call recordings to free up space. Agent-created files are managed in File Management.</string>
+  <string name="setting_page_clear_cache_desc">Delete the files and images you sent in chats, plus transient call recordings, to free up space. Agent-created files are managed in File Management.</string>
   <string name="setting_page_clear_cache_confirm_title">Confirm Clear Cache?</string>
-  <string name="setting_page_clear_cache_confirm_message">This will permanently delete files uploaded in chats and transient call recordings. Agent-created files are NOT affected and are managed in File Management. These will also be removed from future backups. This action cannot be undone.</string>
+  <string name="setting_page_clear_cache_confirm_message">This will permanently delete the files and images you sent, and transient call recordings. Agent-created files are NOT affected and are managed in File Management. These will also be removed from future backups. This action cannot be undone.</string>
   <string name="setting_page_clear_cache_success">Cache cleared successfully</string>
   <string name="backup_permission_wifi">Modify the Wi-Fi connection status</string>
   <string name="permission_check_wifi">Wi-Fi permission</string>

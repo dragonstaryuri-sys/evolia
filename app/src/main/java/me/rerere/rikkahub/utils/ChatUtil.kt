@@ -184,6 +184,9 @@ fun Context.createChatFilesByContents(uris: List<Uri>): List<Uri> {
 /**
  * 保存用户发送/分享的聊天附件：图片统一转为 WebP（长边缩小到 [CHAT_IMAGE_MAX_EDGE]）
  * 后落盘，不保留原图；非图片与无法解码的图片仍按原样复制，避免内容丢失。
+ *
+ * 命名规则（2026-12-05）：`user_img_<时间戳>_<N>.webp` / `user_file_<时间戳>_<N>.<扩展名>`，
+ * 时间戳取本轮发送时刻，同批多图共享同一时间戳、序号 1..N。历史文件不改名，只管新的。
  */
 fun Context.createChatAttachmentFiles(uris: List<Uri>): List<Uri> {
     val newUris = mutableListOf<Uri>()
@@ -191,17 +194,24 @@ fun Context.createChatAttachmentFiles(uris: List<Uri>): List<Uri> {
     if (!dir.exists()) {
         dir.mkdirs()
     }
-    uris.forEach { uri ->
+    val timestamp = System.currentTimeMillis()
+    uris.forEachIndexed { index, uri ->
+        val seq = index + 1
         val isImage = isImageUri(uri)
         if (isImage) {
-            val webpFile = dir.resolve("${Uuid.random()}.webp")
+            val webpFile = dir.resolve("user_img_${timestamp}_$seq.webp")
             if (writeImageAsWebp(uri, webpFile)) {
                 newUris.add(webpFile.toUri())
-                return@forEach
+                return@forEachIndexed
             }
         }
-        // 非图片或图片解码失败：按原样复制，保持既有行为
-        val rawFile = dir.resolve(Uuid.random().toString())
+        // 非图片或图片解码失败：按原样复制，文件名按原始扩展名保留
+        val ext = getFileExtensionFromUri(uri)
+        val rawFile = if (ext != null) {
+            dir.resolve("user_file_${timestamp}_$seq.$ext")
+        } else {
+            dir.resolve("user_file_${timestamp}_$seq")
+        }
         val copied = runCatching {
             this.contentResolver.openInputStream(uri)?.use { inputStream ->
                 rawFile.outputStream().use { outputStream ->
@@ -219,6 +229,16 @@ fun Context.createChatAttachmentFiles(uris: List<Uri>): List<Uri> {
         }
     }
     return newUris
+}
+
+/** 从 Uri 推断文件扩展名（小写、不含点），推断不到返回 null。 */
+private fun Context.getFileExtensionFromUri(uri: Uri): String? {
+    val displayName = when (uri.scheme) {
+        "content" -> getFileNameFromUri(uri)
+        else -> uri.lastPathSegment
+    }
+    val ext = displayName?.substringAfterLast('.', "")?.lowercase()
+    return ext?.takeIf { it.isNotBlank() && it.length <= 8 }
 }
 
 /**

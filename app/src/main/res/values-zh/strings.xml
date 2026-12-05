@@ -525,6 +525,7 @@
   <string name="sandbox_file_group_generated_images">Agent 生图</string>
   <string name="sandbox_file_group_generated_images_assistant">Agent 生图 · %1$s</string>
   <string name="sandbox_file_group_root">沙箱根目录</string>
+  <string name="sandbox_file_group_upload">我的附件</string>
   <string name="sandbox_file_group_unknown_dir">目录 %1$s</string>
   <!-- 沙箱文件夹层级树 -->
   <string name="sandbox_file_folder_children_count">%1$d 项</string>
@@ -1862,9 +1863,9 @@
   <string name="setting_provider_minimax_realtime_voice_hint">例如: ash, 实时接口专用音色</string>
   <!-- 清理缓存相关 -->
   <string name="setting_page_clear_cache">清理缓存</string>
-  <string name="setting_page_clear_cache_desc">删除聊天附件与未永久保存的通话录音以释放空间；Agent 创建的文件请到「文件管理」管理</string>
+  <string name="setting_page_clear_cache_desc">删除你在对话中发送的文件与图片，以及未永久保存的通话录音以释放空间；Agent 创建的文件请到「文件管理」管理</string>
   <string name="setting_page_clear_cache_confirm_title">确认清理缓存？</string>
-  <string name="setting_page_clear_cache_confirm_message">这将永久删除对话中上传的文件与未永久保存的通话录音；Agent 创建的文件不受影响，可在「文件管理」中管理。这些内容也将从未来的备份包中移除，操作不可撤销。</string>
+  <string name="setting_page_clear_cache_confirm_message">这将永久删除你发送的文件与图片，以及未永久保存的通话录音；Agent 创建的文件不受影响，可在「文件管理」中管理。这些内容也将从未来的备份包中移除，操作不可撤销。</string>
   <string name="setting_page_clear_cache_success">缓存清理完成</string>
   <string name="backup_permission_wifi">修改wifi连接状态</string>
   <string name="permission_check_wifi">wifi开关权限</string>

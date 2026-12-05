@@ -23,12 +23,10 @@ class PythonSandbox(private val context: Context) {
 
     /**
      * 文件导入结果。
-     * @param relativePath 原始文件在沙箱内的相对路径（行为与旧版一致）
-     * @param convertedRelativePath 源为 WebP 时自动生成的 PNG 副本相对路径；转换失败/未触发为 null
+     * @param relativePath 原始文件在沙箱内的相对路径
      */
     data class ImportResult(
         val relativePath: String,
-        val convertedRelativePath: String? = null,
     )
 
     init {
@@ -40,15 +38,22 @@ class PythonSandbox(private val context: Context) {
     /**
      * Get the sandbox working directory for a specific assistant.
      * Creates the directory if it doesn't exist.
-     * 目录名即助手 id；同一助手跨会话共享沙箱（历史遗留的会话目录不迁移、不影响）。
+     *
+     * 目录名取助手 id 的前 4 位 hex（短哈希），避免完整 UUID 暴露在 agent 日志与工具返回中。
+     * 每个助手按自己的 id 各进各的目录（历史遗留会话目录不迁移、不影响）。
      */
     fun getWorkDir(assistantId: Uuid): File {
-        val dir = File(baseDir, assistantId.toString())
+        val dir = File(baseDir, shortHash(assistantId))
         if (!dir.exists()) {
             dir.mkdirs()
         }
         return dir
     }
+
+    /**
+     * 助手 id → 沙箱目录名（前 4 位 hex）。纯函数，便于单测。
+     */
+    fun shortHash(assistantId: Uuid): String = assistantId.toString().take(4).lowercase()
 
     /**
      * Save output from Python to a file and return its content URI.
@@ -68,9 +73,7 @@ class PythonSandbox(private val context: Context) {
      * Copy a user-provided file into the sandbox for Python to access.
      * Returns the path within the sandbox (relative to the conversation directory).
      *
-     * WebP 兼容转换：源内容为 WebP（按扩展名或文件头判定，覆盖预加载附件固定命名为 .png
-     * 的场景）时，用 BitmapFactory 解码并另存一份 PNG 副本（见 [WebpConvertRules]），
-     * 原始文件保留不动。转换失败只记录日志，不影响导入本身。
+     * 不再自动转换格式；agent 需要处理 webp 时用 sandbox_command 的 `convert` 子命令转 png。
      */
     fun importFile(dirId: Uuid, sourceUri: Uri, filename: String): ImportResult {
         val dir = getWorkDir(dirId)
@@ -82,8 +85,7 @@ class PythonSandbox(private val context: Context) {
             }
         } ?: throw java.io.FileNotFoundException("Could not open input stream for URI: $sourceUri (File not found or no permission)")
 
-        val convertedPath = convertWebpToPng(dir, destFile)
-        return ImportResult(relativePath = filename, convertedRelativePath = convertedPath)
+        return ImportResult(relativePath = filename)
     }
 
     /**
@@ -149,6 +151,38 @@ class PythonSandbox(private val context: Context) {
             Log.w(TAG, "WebP compat convert: unexpected failure, keep original: ${originalFile.name}", e)
             tmpFile?.delete()
             return null
+        }
+    }
+
+    /**
+     * 通用图片 → PNG 转换（供 sandbox_command 的 convert 子命令调用）。
+     * 解码 [src] 为 Bitmap，编码为 PNG 写入 [dst]（先写 .tmp 再 rename）。
+     *
+     * @return 是否转换成功（false 表示解码/编码/写盘失败，dst 不留半成品）
+     */
+    fun convertImageToPng(src: File, dst: File): Boolean {
+        var tmpFile: File? = null
+        try {
+            val bitmap = BitmapFactory.decodeFile(src.absolutePath) ?: return false
+            try {
+                tmpFile = File(dst.parentFile, "${dst.name}.tmp")
+                val compressed = tmpFile.outputStream().use { output ->
+                    val ok = bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
+                    output.flush()
+                    ok
+                }
+                if (!compressed || !tmpFile.renameTo(dst)) {
+                    tmpFile.delete()
+                    return false
+                }
+                return true
+            } finally {
+                bitmap.recycle()
+            }
+        } catch (e: Throwable) {
+            tmpFile?.delete()
+            Log.w(TAG, "convertImageToPng: failed: ${src.name}", e)
+            return false
         }
     }
 
@@ -230,6 +264,66 @@ class PythonSandbox(private val context: Context) {
     }
 
     /**
+     * 一次性历史目录归拢（版本升级时执行一次）。
+     *
+     * 背景：旧版沙箱目录名是完整 UUID（36 字符，含各助手与历史会话 id）。
+     * 新版改为助手 id 前 4 位短哈希。本函数把所有旧 UUID 目录里的**文件和子目录平铺**
+     * 移动到主智能体的短哈希目录（内容进目标目录，不再套 UUID 文件夹），随后删除空旧目录。
+     *
+     * 约束：
+     * - 仅处理名字为完整 UUID 的旧目录（长度 36、含连字符），短哈希新目录原样保留；
+     * - 目标同名文件追加序号，不覆盖；
+     * - 单个旧目录失败只记日志、跳过，不阻断其他目录；
+     * - 幂等：已无旧 UUID 目录时直接返回，可安全重复调用。
+     *
+     * @param mainAssistantId 主智能体 id（历史文件统一归拢到它的短哈希目录）
+     * @return 实际迁移的旧目录数量
+     */
+    fun migrateLegacyDirsToMainAgent(mainAssistantId: Uuid): Int {
+        if (!baseDir.exists()) return 0
+        return migrateLegacyDirsToOwnHash(baseDir)
+    }
+
+    /**
+     * 一次性生图目录平铺（版本升级 / WebDAV 恢复时执行）。
+     *
+     * 背景：旧版生图按完整 UUID 分目录存放（files/images/<assistantId-uuid>/xxx.webp）。
+     * 新版生图统一平铺到 images/ 根（images/xxx.webp），不再分 UUID 子目录，也不进沙箱。
+     * 本函数把 images/ 下所有旧 UUID 子目录里的文件平铺到 images/ 根，同名追加序号。
+     *
+     * @return 旧相对路径 → 新相对路径 的映射（形如 "images/<uuid>/a.png" → "images/a.png"），
+     *         供调用方同步 GenMedia 数据库 path 字段；空表示无需迁移。
+     */
+    fun flattenLegacyImagesToRoot(): Map<String, String> {
+        val imagesRoot = File(context.filesDir, "images")
+        if (!imagesRoot.exists()) return emptyMap()
+        val mapping = mutableMapOf<String, String>()
+        imagesRoot.listFiles()?.forEach { oldDir ->
+            if (!(oldDir.isDirectory && isLegacyUuidDirName(oldDir.name))) return@forEach
+            try {
+                oldDir.listFiles()?.forEach { child ->
+                    if (!child.isFile) return@forEach
+                    val dest = nextUniqueFile(imagesRoot, child.name)
+                    val ok = if (!child.renameTo(dest)) {
+                        child.copyRecursively(dest, overwrite = false)
+                        child.deleteRecursively()
+                        true
+                    } else true
+                    if (ok) {
+                        val oldRel = "images/${oldDir.name}/${child.name}"
+                        val newRel = "images/${dest.name}"
+                        mapping[oldRel] = newRel
+                    }
+                }
+                oldDir.deleteRecursively()
+            } catch (e: Throwable) {
+                Log.w("PythonSandbox", "flattenLegacyImagesToRoot: skip legacy dir ${oldDir.name}: ${e.message}")
+            }
+        }
+        return mapping
+    }
+
+    /**
      * Get content URI for a file in the sandbox (for sharing/downloading).
      */
     fun getFileUri(dirId: Uuid, relativePath: String): Uri {
@@ -269,4 +363,66 @@ class PythonSandbox(private val context: Context) {
         val mimeType: String,
         val lastModified: Long
     )
+}
+
+/**
+ * 判断目录名是否为旧版完整 UUID 目录（36 字符、4 个连字符）。纯函数，便于单测。
+ * 短哈希(4 位)与其他命名目录都不命中。
+ */
+internal fun isLegacyUuidDirName(name: String): Boolean =
+    name.length == 36 && name.count { it == '-' } == 4
+
+/**
+ * 目标目录下不覆盖的唯一文件名（重名追加 -1/-2…）。纯函数，便于单测。
+ */
+internal fun nextUniqueFile(targetDir: File, desiredName: String): File {
+    var candidate = File(targetDir, desiredName)
+    if (!candidate.exists()) return candidate
+    val stem = desiredName.substringBeforeLast('.', "")
+    val ext = desiredName.substringAfterLast('.', "")
+    var i = 1
+    while (candidate.exists()) {
+        candidate = if (ext.isEmpty()) {
+            File(targetDir, "$stem-$i")
+        } else {
+            File(targetDir, "$stem-$i.$ext")
+        }
+        i++
+    }
+    return candidate
+}
+
+/**
+ * 迁移核心（纯文件树操作，便于 JVM 单测）：
+ * 把 [baseDir] 下所有旧 UUID 目录里的**文件和子目录**移动到「各自归位」的短哈希目录。
+ *
+ * 规则：旧目录名 = 完整 UUID（36 字符），其新目标目录 = UUID 前 4 位短哈希
+ * （与 [PythonSandbox.getWorkDir] 的命名规则一致）。同一助手的旧内容不再平铺到
+ * 主智能体，而是各自进入自己的短哈希目录，语义更清晰。
+ *
+ * 同名追加序号不覆盖，移完删除空旧目录。单个旧目录失败跳过不阻断。幂等。
+ *
+ * @return 实际迁移的旧目录数量
+ */
+internal fun migrateLegacyDirsToOwnHash(baseDir: File): Int {
+    if (!baseDir.exists()) return 0
+    var migrated = 0
+    baseDir.listFiles()?.forEach { oldDir ->
+        if (!(oldDir.isDirectory && isLegacyUuidDirName(oldDir.name))) return@forEach
+        val targetDir = File(baseDir, oldDir.name.take(4).lowercase())
+        try {
+            if (!targetDir.exists()) targetDir.mkdirs()
+            oldDir.listFiles()?.forEach { child ->
+                val dest = nextUniqueFile(targetDir, child.name)
+                if (!child.renameTo(dest)) {
+                    child.copyRecursively(dest, overwrite = false)
+                    child.deleteRecursively()
+                }
+            }
+            if (oldDir.deleteRecursively()) migrated++
+        } catch (e: Throwable) {
+            Log.w("PythonSandbox", "migrateLegacyDirsToOwnHash: skip legacy dir ${oldDir.name}: ${e.message}")
+        }
+    }
+    return migrated
 }

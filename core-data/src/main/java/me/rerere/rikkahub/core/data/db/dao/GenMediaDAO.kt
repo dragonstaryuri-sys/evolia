@@ -19,4 +19,7 @@ interface GenMediaDAO {
 
     @Query("DELETE FROM genmediaentity WHERE id = :id")
     suspend fun delete(id: Int)
+
+    @Query("UPDATE genmediaentity SET path = :newPath WHERE id = :id")
+    suspend fun updatePath(id: Int, newPath: String)
 }

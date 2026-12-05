@@ -123,6 +123,21 @@ object SandboxCommandHelp {
             examples = listOf("append story_summary.md --content=新增剧情内容。"),
             notes = listOf("不覆盖原有内容；内容直接接续在文件末尾。"),
         ),
+        CommandHelp(
+            name = "convert",
+            purpose = "图片格式转换（当前支持 webp → png）。沙箱内 Pillow 无法直接解码 webp，需要处理 webp 图片时先用本命令转出 png。",
+            usage = "convert <源文件> [--format png]",
+            options = "--format 目标格式（默认 png，目前仅支持 png）",
+            examples = listOf(
+                "convert user_img_01.webp",
+                "convert user_img_01.webp --format png",
+            ),
+            notes = listOf(
+                "源文件必须在沙盒内；源为 png 时返回提示、不重复转换。",
+                "输出为 <原名>_converted.png，重名自动追加序号；源文件保留不删除。",
+                "转换由内置图像解码器完成，失败只报错、不产生半成品文件。",
+            ),
+        ),
     )
 
     private val byName = commands.associateBy { it.name }

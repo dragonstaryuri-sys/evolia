@@ -12,7 +12,10 @@ package me.rerere.rikkahub.data.sandboxfile
 enum class SandboxFileSource {
     PYTHON_SANDBOX,
 
-    GENERATED_IMAGE
+    GENERATED_IMAGE,
+
+    /** 用户发送的聊天附件（files/upload/），原件层，消息引用它。 */
+    USER_UPLOAD
 }
 
 /**

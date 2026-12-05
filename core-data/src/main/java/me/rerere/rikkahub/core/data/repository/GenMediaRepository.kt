@@ -13,4 +13,6 @@ class GenMediaRepository(private val dao: GenMediaDAO) {
     suspend fun insertMedia(media: GenMediaEntity): Long = dao.insert(media)
 
     suspend fun deleteMedia(id: Int) = dao.delete(id)
+
+    suspend fun updateMediaPath(id: Int, newPath: String) = dao.updatePath(id, newPath)
 }

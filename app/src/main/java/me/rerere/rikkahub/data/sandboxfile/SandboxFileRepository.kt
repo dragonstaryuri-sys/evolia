@@ -36,6 +36,9 @@ class SandboxFileRepository(private val context: Context) {
     /** Agent 生图根目录（ChatUtil.getImagesDir 同路径） */
     fun generatedImagesRootDir(): File = File(context.filesDir, "images")
 
+    /** 用户发送的聊天附件原件目录 */
+    fun uploadRootDir(): File = File(context.filesDir, "upload")
+
     /**
      * 旧版布局迁移：沙盒根目录下以会话 id 命名的一级目录（早期工具以会话隔离文件），
      * 按调用方查得的助手归属，把其中全部条目并入对应助手目录，迁移完成后删除空目录。
@@ -87,6 +90,7 @@ class SandboxFileRepository(private val context: Context) {
     private fun rootDirOf(source: SandboxFileSource): File = when (source) {
         SandboxFileSource.PYTHON_SANDBOX -> sandboxRootDir()
         SandboxFileSource.GENERATED_IMAGE -> generatedImagesRootDir()
+        SandboxFileSource.USER_UPLOAD -> uploadRootDir()
     }
 
     /**

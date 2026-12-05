@@ -155,8 +155,10 @@ fun SettingSandboxFilePage(
     val imageFiles = remember(state.files) {
         state.files.filter { it.category == SandboxFileCategory.IMAGE }
     }
+    // 其他文件 Tab = 沙箱 + upload 来源的所有文件（含沙箱内图片），但生图源（GENERATED_IMAGE）不进——
+    // 生图只在图片 Tab 汇总展示。
     val otherFiles = remember(state.files) {
-        state.files.filter { it.category == SandboxFileCategory.OTHER }
+        state.files.filter { it.source != SandboxFileSource.GENERATED_IMAGE }
     }
 
     // 按第一级子目录分组（新沙箱布局=助手目录，旧布局=会话目录，生图=整源一组）；

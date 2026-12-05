@@ -283,34 +283,73 @@ Progress Update 不能替代 Harness 真实事件；Thought Summary 与 Reasonin
 
 ---
 
-## 5. Python 沙箱文件导入与 WebP 兼容转换（2026-11-29）
+## 5. Python 沙箱文件与分层存储（2026-12-05 修订）
 
-> 核心文件：`app/.../data/ai/tools/PythonSandbox.kt`（导入 + 转换实现）、
-> `app/.../data/ai/tools/WebpConvertRules.kt`（纯判定函数，单测
-> `WebpConvertRulesTest`）、instrumented `WebpImportInstrumentedTest`。
+> 核心文件：`app/.../data/ai/tools/PythonSandbox.kt`（沙箱目录/导入/迁移）、
+> `app/.../data/ai/tools/LocalTools.kt`（附件命名、生图落盘、list_sandbox_files）、
+> `app/.../data/ai/tools/sandbox/`（convert 子命令）、
+> `app/.../data/sandboxfile/`（文件管理仓库与分组）。
 
-### 5.1 唯一导入入口
+### 5.1 沙箱目录命名：助手 id 前 4 位短哈希
 
-- 外部文件进入沙箱只走 `PythonSandbox.importFile`，现有两个调用点：
-  1. `LocalTools.getPythonTools` 附件预加载（`attachment_N.png` 固定命名）；
-  2. `import_attachment` 工具。
-- 新增导入入口时必须复用该方法，不得绕过（否则 WebP 兼容转换失效）。
-- 沙箱内其余写入（executor.py、Agent 生成的文件）不经过导入链路，不做格式转换。
+- 沙箱工作目录 = `python_sandbox/<assistantId.take(4).lowercase()>/`（如 `a1b2/`）。
+  所有按助手定位沙箱的入口（importFile / saveOutputFile / getFileUri / SandboxCommandTool /
+  LocalTools）都经 `PythonSandbox.getWorkDir(assistantId)`，不要另造路径拼接。
+- 升级迁移（`versionCode 42→43`，见 `checkVersionAndMigrate`）把旧完整 UUID 目录
+  **各自归位**到 `take(4)` 短哈希目录（不再平铺主助手）。迁移纯函数
+  `migrateLegacyDirsToOwnHash` 有单测。幂等、同名追加序号、单目录失败跳过不阻断。
 
-### 5.2 WebP → PNG 兼容转换约定
+### 5.2 三类目录各管各（无副本）
 
-- 触发条件：扩展名为 `.webp` 或文件头为 `RIFF....WEBP` 任一命中
-  （内容判定覆盖预加载「.png 命名装 WebP 内容」的场景）；判定逻辑在
-  `WebpConvertRules`（纯 JVM 单测）。
-- 行为：原始文件原样保留；`BitmapFactory` 全量解码（不缩采样、不改分辨率）→
-  PNG 副本写入同目录，命名 `{stem}_webp_converted.png`，与已有文件冲突时追加
-  序号（不覆盖任何已有文件）；PNG 先写 `.tmp` 再 rename，中途失败不露半成品。
-- 失败处理：解码/压缩/写盘失败（含 OOM 兜底）只记日志并返回 null，不阻断导入、
-  不删除原始文件；调用方拿到 `ImportResult.convertedRelativePath == null` 时回退原始路径。
-- 调用方约定：`import_attachment` 结果 JSON 透出 `converted_path` / `converted_uri`，
-  引导 Pillow 使用 PNG 副本；预加载清单指向转换副本（失败回退原始）。
-- 转换出的 PNG 不会再次触发转换（PNG 扩展名 + PNG 文件头均不命中）。
-- 仅 WebP 做导入转换；PNG/JPEG/GIF/SVG/HEIC 等保持原样，不做动画/矢量转换。
+最终形态：附件、生图、agent 产物各自落一个目录，**不再自动复制沙箱副本**。
+
+| 类型 | 目录 | 命名 | 说明 |
+|---|---|---|---|
+| 用户发的图片 | `upload/` | `user_img_<时间戳>_N.webp` | 压缩 webp，消息引用它；文件管理「我的附件」组可见 |
+| 用户发的非图片 | `upload/` | `user_file_<时间戳>_N.<ext>` | 按 MIME 推断扩展名；消息引用 |
+| agent 生图 | `images/` 根（平铺） | `<timestamp>_<model>_N.png` | **保留原 png，不再转 webp、不再分 UUID 子目录、无双写** |
+| agent 自己产出 | `python_sandbox/<hash>/` | 自由 | eval_python / sandbox_command 直接写 |
+
+- **附件不再预加载进沙箱**：`getPythonTools` 不再复制附件副本。agent 要用附件时，
+  通过 `import_attachment` 按需导入沙箱（导入历史消息引用的文件）。
+- **发送消息时拼 md 链接**：`ChatVM.sendMessageInternal` 把本轮附件的
+  `![](file://...)` / `[文件名](file://...)` 拼进消息文本末尾，作为 agent 上下文
+  可读取的引用链接；UI 气泡按原 part 渲染，不受拼接影响。
+
+### 5.3 WebP 处理：导入不自动转换，agent 主动 convert
+
+- `PythonSandbox.importFile` **不再自动做 WebP→PNG 转换**（原 `convertWebpToPng` 链路下线）。
+- Chaquopy 的 Pillow 11.0.0 **未编译 libwebp**（`features.check('webp')=False`，真机实测），
+  Pillow 打不开 webp。需要 PNG 时由 agent 调 `sandbox_command convert <file>`：
+  Kotlin 侧 `BitmapFactory` 解码 → 写 `<stem>_converted.png`（原件保留、重名追加序号、
+  `.tmp` 再 rename、OOM 兜底）。转换能力从「导入自动」改为「按需主动」。
+- `import_attachment` 结果 JSON 不再透出 `converted_path/converted_uri`，描述提示改用 convert。
+
+### 5.4 生图目录平铺 + DB 同步迁移
+
+- **新生成**：生图直接落 `images/` 根平铺（不分 UUID 子目录），GenMedia `path` =
+  `images/<filename>`，图片页签按 path 拼路径正常显示。
+- **历史迁移**：`flattenLegacyImagesToRoot()` 把 `images/<旧UUID>/xxx` 平铺到 `images/` 根，
+  返回旧→新 path 映射；升级（`checkVersionAndMigrate`）与 WebDAV 恢复（`restoreFromBackupFile`）
+  两个入口都会调用，并在同事务内批量 `updateMediaPath` 同步 GenMedia DB，避免裂图。
+- **list_sandbox_files type=image**：扫 `images/` 根（平铺 + `walkTopDown` 兼容旧子目录），
+  描述明确「仅返回生图工具创建的图，不含用户上传/沙箱其他图」。
+
+### 5.5 文件管理分组展示
+
+- 数据源三类：`python_sandbox/`（PYTHON_SANDBOX）、`images/`（GENERATED_IMAGE）、
+  `upload/`（USER_UPLOAD，新增）。
+- **图片 Tab**：按文件内容类型（`category == IMAGE`）聚合所有图片，含生图。
+- **其他文件 Tab**：沙箱 + upload 来源的所有文件（含沙箱内图片，按普通文件行显示），
+  **排除生图源**（生图只在图片 Tab）。
+- **分组标签**：新布局短哈希目录显示 `3e21(楼西)`（短哈希 + 括号助手名，纯展示、路径不变）；
+  upload 组标签「我的附件」（`sandbox_file_group_upload`，需同步 6 语言目录）。
+
+### 5.6 清理缓存语义
+
+- `clearCache` 清理：你发送的文件与图片（`deleteAllChatFiles` 删 upload/）+ 未永久保存的
+  通话录音 + Coil 内存/磁盘缓存。**沙箱、生图 images/、GenMedia 不受影响**，归「文件管理」。
+- 文案走 `setting_page_clear_cache_*`，面向用户写「你发送的文件与图片」，不暴露 upload 等路径。
 
 ---
 
@@ -345,6 +384,7 @@ Progress Update 不能替代 Harness 真实事件；Thought Summary 与 Reasonin
 | `rm` | `rm <文件>` | 仅删除文件，拒绝目录与沙盒根 |
 | `write` | `write <文件> --content=正文` | 覆盖写入，自动建父目录 |
 | `append` | `append <文件> --content=正文` | 追加写入，文件不存在则创建 |
+| `convert` | `convert <源文件> [--format png]` | 图片格式转换（当前仅 webp→png）；输出 `<stem>_converted.png`，重名追加序号，源文件保留。Chaquopy Pillow 不支持 webp，agent 需要 PNG 时主动调此命令 |
 
 ### 6.3 解析器与安全层原则（修改前必读）
 

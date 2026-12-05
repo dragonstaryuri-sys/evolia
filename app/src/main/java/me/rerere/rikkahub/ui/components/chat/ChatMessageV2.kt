@@ -1001,6 +1001,25 @@ private fun UserMessageTurn(
                 }
             }
 
+            // 用户发送的附件（Document part）——按现有 Image 的同款模式在文字气泡之上铺一行，
+            // 用现成 DocumentChip 只读展示（不传 onRemove），让用户能在对话列表里看到自己刚发的文件。
+            val allDocuments = group.nodes.flatMap { node ->
+                node.currentMessage.parts.filterIsInstance<UIMessagePart.Document>()
+            }
+            if (allDocuments.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    allDocuments.fastForEach { doc ->
+                        me.rerere.rikkahub.ui.components.ui.DocumentChip(
+                            fileName = doc.fileName,
+                            mimeType = doc.mime
+                        )
+                    }
+                }
+            }
+
             // ✨ 混合渲染：按 node 顺序 + part 原始顺序，把 Text 和 Audio 展平成统一的渲染条目列表
             val renderItems = remember(group.filteredNodes, assistant) {
                 val flat = mutableListOf<UserRenderItem>()

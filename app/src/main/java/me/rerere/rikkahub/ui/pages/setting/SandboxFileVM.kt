@@ -141,8 +141,11 @@ class SandboxFileVM(
         withContext(Dispatchers.IO) {
             val keys = files.map { SandboxFileRules.groupKeyOf(it) }.toSet() +
                 dirs.map { SandboxFileRules.groupKeyOfDir(it) }.toSet()
-            val assistantNames = settingsStore.settingsFlow.value.assistants
+            // 助手名映射：同时建「完整 UUID → 名」和「前 4 位短哈希 → 名」两套 key，
+            // 因为新沙箱布局目录名是 assistantId.take(4) 短哈希。
+            val fullNames = settingsStore.settingsFlow.value.assistants
                 .associate { it.id.toString() to it.name }
+            val shortNames = fullNames.mapKeys { (uuid, _) -> uuid.take(4).lowercase() }
             val titleCache = mutableMapOf<String, String?>()
             keys.associate { key ->
                 val label = when {
@@ -151,15 +154,21 @@ class SandboxFileVM(
                     key.startsWith("genimg:") -> {
                         val dirName = key.removePrefix("genimg:")
                         // 助手已删除时回退通用生图组标签，避免再暴露裸 id
-                        assistantNames[dirName]
-                            ?.let { context.getString(R.string.sandbox_file_group_generated_images_assistant, it) }
+                        shortNames[dirName]
+                            ?: fullNames[dirName]
                             ?: context.getString(R.string.sandbox_file_group_generated_images)
                     }
                     key == SandboxFileRules.GROUP_KEY_SANDBOX_ROOT ->
                         context.getString(R.string.sandbox_file_group_root)
+                    key == SandboxFileRules.GROUP_KEY_UPLOAD_ROOT ->
+                        context.getString(R.string.sandbox_file_group_upload)
                     else -> {
                         val dirName = key.removePrefix("sandbox:")
-                        assistantNames[dirName]
+                        // 新布局：dirName 是短哈希，命中助手名 → 显示「短哈希(助手名)」；
+                        // 旧布局：dirName 是完整 UUID，命中助手名 → 显示助手名；
+                        // 查不到助手时回退会话标题或未知目录。
+                        shortNames[dirName]?.let { "$dirName($it)" }
+                            ?: fullNames[dirName]
                             ?: resolveConversationTitle(dirName, titleCache)
                             ?: context.getString(R.string.sandbox_file_group_unknown_dir, dirName.take(8))
                     }
