@@ -150,13 +150,17 @@ object SandboxFileRules {
     // 文本编辑（md/markdown/txt）
     // ------------------------------------------------------------------
 
-    /** 可在应用内编辑的文本扩展名白名单（小写比对） */
-    private val EDITABLE_TEXT_EXTENSIONS = setOf("md", "markdown", "txt")
+    /** 可在应用内编辑/预览的文本扩展名白名单（小写比对） */
+    private val EDITABLE_TEXT_EXTENSIONS = setOf(
+        "md", "markdown", "txt",
+        "py", "csv", "json", "log", "xml", "yaml", "yml",
+        "js", "ts", "java", "kt", "css", "sql", "sh"
+    )
 
     /** 可编辑文本文件的大小上限（1 MB）：超限不整读，避免大文件拖垮编辑器 */
     const val MAX_EDITABLE_TEXT_BYTES: Long = 1L shl 20
 
-    /** 扩展名是否属于可编辑的文本文件白名单（md/markdown/txt） */
+    /** 扩展名是否属于可编辑的文本文件白名单 */
     fun isEditableTextFile(extension: String?): Boolean {
         if (extension.isNullOrBlank()) return false
         return extension.trimStart('.').lowercase() in EDITABLE_TEXT_EXTENSIONS

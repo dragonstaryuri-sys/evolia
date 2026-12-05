@@ -216,16 +216,21 @@ fun SettingSandboxFilePage(
         }
     }
 
-    // md/txt 进编辑页（支持编辑与保存），html 走 WebView 预览页，其余仍交给系统查看器
+    // 图片进沉浸式图预览；md/txt/py/csv/json 等文本进编辑页（内置预览），html 走 WebView，其余交给系统查看器
     val openOtherFile: (SandboxFileInfo) -> Unit = { file ->
-        val previewKind = sandboxTextPreviewKindOf(file)
-        val previewUri = previewKind?.let { repository.contentUriFor(file) }
-        when {
-            previewKind == null || previewUri == null -> vm.openWithViewer(file)
-            previewKind == SandboxTextPreviewKind.HTML ->
-                navController.navigate(Screen.WebView(url = previewUri.toString(), title = file.name))
-            else ->
-                navController.navigate(Screen.SandboxFileEditor(fileId = file.id))
+        // 其他文件 Tab 里若出现图片（沙箱内图片按普通文件行显示），点击直接进图预览
+        if (file.category == SandboxFileCategory.IMAGE) {
+            vm.openPreview(file)
+        } else {
+            val previewKind = sandboxTextPreviewKindOf(file)
+            val previewUri = previewKind?.let { repository.contentUriFor(file) }
+            when {
+                previewKind == null || previewUri == null -> vm.openWithViewer(file)
+                previewKind == SandboxTextPreviewKind.HTML ->
+                    navController.navigate(Screen.WebView(url = previewUri.toString(), title = file.name))
+                else ->
+                    navController.navigate(Screen.SandboxFileEditor(fileId = file.id))
+            }
         }
     }
 
@@ -342,6 +347,7 @@ fun SettingSandboxFilePage(
                             pendingExportFile = file
                             createDocumentLauncher.launch(file.name)
                         },
+                        onMenuOpenWith = { file -> vm.openWithViewer(file) },
                         onMenuDelete = { file -> pendingDeleteFiles = listOf(file) }
                     )
                 }
@@ -638,6 +644,7 @@ private fun SandboxOtherFileList(
     onItemLongClick: (SandboxFileInfo) -> Unit,
     onMenuCopyPath: (SandboxFileInfo) -> Unit,
     onMenuSave: (SandboxFileInfo) -> Unit,
+    onMenuOpenWith: (SandboxFileInfo) -> Unit,
     onMenuDelete: (SandboxFileInfo) -> Unit
 ) {
     val totalItems = groups.sumOf { it.files.size + it.dirs.size }
@@ -698,6 +705,7 @@ private fun SandboxOtherFileList(
                             onLongClick = { onItemLongClick(row.file) },
                             onMenuCopyPath = { onMenuCopyPath(row.file) },
                             onMenuSave = { onMenuSave(row.file) },
+                            onMenuOpenWith = { onMenuOpenWith(row.file) },
                             onMenuDelete = { onMenuDelete(row.file) }
                         )
                     }
@@ -843,6 +851,7 @@ private fun SandboxOtherFileItem(
     onLongClick: () -> Unit,
     onMenuCopyPath: () -> Unit,
     onMenuSave: () -> Unit,
+    onMenuOpenWith: () -> Unit,
     onMenuDelete: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -941,6 +950,14 @@ private fun SandboxOtherFileItem(
                     onClick = {
                         menuExpanded = false
                         onMenuSave()
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.sandbox_file_menu_open_with)) },
+                    leadingIcon = { Icon(Icons.Rounded.FolderOpen, contentDescription = null) },
+                    onClick = {
+                        menuExpanded = false
+                        onMenuOpenWith()
                     }
                 )
                 DropdownMenuItem(
@@ -1113,7 +1130,9 @@ private enum class SandboxTextPreviewKind { MARKDOWN, HTML }
 
 private fun sandboxTextPreviewKindOf(file: SandboxFileInfo): SandboxTextPreviewKind? {
     return when (file.extension?.lowercase()) {
-        "md", "markdown", "txt" -> SandboxTextPreviewKind.MARKDOWN
+        "md", "markdown", "txt",
+        "py", "csv", "json", "log", "xml", "yaml", "yml",
+        "js", "ts", "java", "kt", "css", "sql", "sh" -> SandboxTextPreviewKind.MARKDOWN
         "html", "htm" -> SandboxTextPreviewKind.HTML
         else -> null
     }

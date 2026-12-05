@@ -521,6 +521,7 @@
   <string name="sandbox_file_path_copied">路径已复制</string>
   <string name="sandbox_file_copy_path_failed">复制路径失败</string>
   <string name="sandbox_file_menu_save">保存到本地</string>
+  <string name="sandbox_file_menu_open_with">用其他应用打开</string>
   <string name="sandbox_file_menu_delete">删除</string>
   <string name="sandbox_file_group_generated_images">Agent 生图</string>
   <string name="sandbox_file_group_generated_images_assistant">Agent 生图 · %1$s</string>

@@ -549,6 +549,7 @@
   <string name="sandbox_file_path_copied">Path copied</string>
   <string name="sandbox_file_copy_path_failed">Failed to copy path</string>
   <string name="sandbox_file_menu_save">Save to device</string>
+  <string name="sandbox_file_menu_open_with">Open with another app</string>
   <string name="sandbox_file_menu_delete">Delete</string>
   <string name="sandbox_file_group_generated_images">Generated Images</string>
   <string name="sandbox_file_group_generated_images_assistant">Generated Images · %1$s</string>
