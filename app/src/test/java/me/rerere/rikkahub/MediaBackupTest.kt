@@ -77,12 +77,23 @@ class MediaBackupTest {
     }
 
     @Test
-    fun `radio audio entry is the asset relative path`() {
+    fun `radio audio entry normalizes relative path`() {
         val asset = RadioAudioAssetEntity(
             id = "a1", episodeId = "e1", filePath = "radio_audio/a1.m4a",
             providerId = "p", voiceId = "v", status = "CURRENT",
             contentHash = "h", createdAt = 0L
         )
+        assertEquals("radio_audio/a1.m4a", MediaBackup.radioAudioZipEntryName(asset))
+    }
+
+    @Test
+    fun `radio audio entry normalizes absolute legacy path`() {
+        val asset = RadioAudioAssetEntity(
+            id = "a1", episodeId = "e1", filePath = "/data/user/0/me.evolia/files/radio_audio/a1.m4a",
+            providerId = "p", voiceId = "v", status = "CURRENT",
+            contentHash = "h", createdAt = 0L
+        )
+        // 历史遗留绝对路径也必须规范成 radio_audio/<basename>，否则恢复时命中不到专用分支
         assertEquals("radio_audio/a1.m4a", MediaBackup.radioAudioZipEntryName(asset))
     }
 
@@ -126,5 +137,31 @@ class MediaBackupTest {
     fun `radio asset kept iff file exists`() {
         assertTrue(MediaBackup.decideRadioAssetRepair(fileExists = true))
         assertFalse(MediaBackup.decideRadioAssetRepair(fileExists = false))
+    }
+
+    @Test
+    fun `radio asset kept when stored path resolves`() {
+        assertEquals(
+            MediaBackup.RadioAssetRepair.Keep,
+            MediaBackup.decideRadioAssetRepair("radio_audio/a1.m4a", true, null)
+        )
+    }
+
+    @Test
+    fun `radio asset rewritten to restored relative copy`() {
+        val repair = MediaBackup.decideRadioAssetRepair(
+            storedFilePath = "/data/user/0/me.evolia/files/radio_audio/a1.m4a",
+            storedFileExists = false,
+            restoredRelativePath = "radio_audio/a1.m4a"
+        )
+        assertEquals(MediaBackup.RadioAssetRepair.RewriteToRelative("radio_audio/a1.m4a"), repair)
+    }
+
+    @Test
+    fun `radio asset dropped when nothing on disk`() {
+        assertEquals(
+            MediaBackup.RadioAssetRepair.Drop,
+            MediaBackup.decideRadioAssetRepair("radio_audio/gone.m4a", false, null)
+        )
     }
 }

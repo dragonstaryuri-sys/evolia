@@ -764,15 +764,58 @@ class WebdavSync(
             }
         }.onFailure { LogUtil.e(TAG, "call audio repair failed", it) }
 
+        // 电台资产对账：必须用独立裸 SQLite 连接读最终 DB，禁止走 Room——
+        // 与 repairDiaryImagePaths 同一坑：cleanDb.copyTo(finalDb) 覆盖 DB 文件期间，
+        // Room 旧连接页缓存仍指向恢复前状态，走 Room 读会读到旧资产、写也不落盘。
+        // DB 的 file_path 可能是相对路径（同机）或历史遗留绝对路径（跨设备）；导出条目名已规范化为
+        // radio_audio/<basename>、恢复侧把文件统一写回 filesDir/radio_audio/。因此这里以「磁盘同名文件」
+        // 为判据：原路径失效但磁盘同名文件已就位 → 改写 DB 为规范化相对路径；两者皆无 → 删除资产。
         runCatching {
-            val assets = radioRepository.getAllAssets()
-            assets.forEach { asset ->
-                val exists = RadioAudioGenerator.resolveAudioFile(context, asset.filePath).exists()
-                if (!MediaBackup.decideRadioAssetRepair(exists)) {
-                    runCatching { radioRepository.deleteAsset(asset.id) }
-                        .onFailure { LogUtil.w(TAG, "drop missing radio asset failed: ${asset.id}") }
+            val dbFile = context.getDatabasePath("rikka_hub")
+            if (!dbFile.exists()) return@runCatching
+            val audioDir = RadioAudioGenerator.audioDir(context)
+            val onDiskNames = (audioDir.listFiles()?.filter { it.isFile }?.map { it.name }?.toSet())
+                ?: emptySet()
+            var scanned = 0
+            var rewritten = 0
+            var dropped = 0
+            SQLiteDatabase.openDatabase(dbFile.absolutePath, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+                db.rawQuery("SELECT id, file_path FROM radio_audio_assets", null).use { cursor ->
+                    val rows = mutableListOf<Pair<String, String>>()
+                    while (cursor.moveToNext()) {
+                        scanned++
+                        rows += cursor.getString(0) to (cursor.getString(1) ?: "")
+                    }
+                    rows.forEach { (id, filePath) ->
+                        val storedExists = filePath.isNotBlank() &&
+                            RadioAudioGenerator.resolveAudioFile(context, filePath).exists()
+                        // 磁盘同名文件（以 basename 匹配）→ 规范化相对路径
+                        val baseName = filePath.substringAfterLast('/')
+                        val restoredRelative = onDiskNames.firstOrNull { it == baseName }
+                            ?.let { "radio_audio/$it" }
+                        when (MediaBackup.decideRadioAssetRepair(filePath, storedExists, restoredRelative)) {
+                            is MediaBackup.RadioAssetRepair.Keep -> {}
+                            is MediaBackup.RadioAssetRepair.Drop -> {
+                                runCatching {
+                                    db.execSQL("DELETE FROM radio_audio_assets WHERE id = ?", arrayOf<Any>(id))
+                                    dropped++
+                                }.onFailure { LogUtil.w(TAG, "drop missing radio asset failed: $id") }
+                            }
+                            is MediaBackup.RadioAssetRepair.RewriteToRelative -> {
+                                val newPath = restoredRelative ?: return@forEach
+                                runCatching {
+                                    db.execSQL(
+                                        "UPDATE radio_audio_assets SET file_path = ? WHERE id = ?",
+                                        arrayOf<Any>(newPath, id)
+                                    )
+                                    rewritten++
+                                }.onFailure { LogUtil.w(TAG, "rewrite radio asset path failed: $id") }
+                            }
+                        }
+                    }
                 }
             }
+            LogUtil.i(TAG, "Radio audio repair: scanned=$scanned, rewritten=$rewritten, droppedMissing=$dropped")
         }.onFailure { LogUtil.e(TAG, "radio audio repair failed", it) }
     }
 
