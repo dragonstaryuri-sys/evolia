@@ -43,13 +43,25 @@ class SandboxPathSecurityTest {
     }
 
     @Test
-    fun `absolute path is rejected`() {
+    fun `chroot-style slash prefix is interpreted as sandbox root`() {
+        val root = tmp.newFolder("assistant_1")
+        // 模型按 Unix 直觉写的 /a/b.md → root/a/b.md（chroot 语义）
+        val resolved = SandboxPathSecurity.resolve(root, "/chapters/chapter_001.md")
+        assertTrue(resolved.canonicalPath.startsWith(root.canonicalPath))
+        assertEquals("chapter_001.md", resolved.name)
+        // 纯 "/" 直接回到沙盒根
+        val rootOnly = SandboxPathSecurity.resolve(root, "/")
+        assertEquals(root.canonicalFile, rootOnly.canonicalFile)
+    }
+
+    @Test
+    fun `real-system absolute paths are still rejected`() {
         val root = tmp.newFolder("assistant_1")
         val outside = tmp.newFolder("assistant_2")
+        // 跨沙盒的真实文件系统绝对路径仍越界拒绝（canonical 边界校验兜底）
         runCatching { SandboxPathSecurity.resolve(root, outside.canonicalPath) }
-            .onSuccess { throw AssertionError("应拒绝绝对路径") }
-        runCatching { SandboxPathSecurity.resolve(root, "/etc/passwd") }
-            .onSuccess { throw AssertionError("应拒绝绝对路径") }
+            .onSuccess { throw AssertionError("应拒绝越界绝对路径") }
+        // Windows 盘符 / UNC 显式拒绝（这些不是 chroot 语义下的 / 开头）
         runCatching { SandboxPathSecurity.resolve(root, "C:\\Users\\x\\a.md") }
             .onSuccess { throw AssertionError("应拒绝盘符路径") }
     }

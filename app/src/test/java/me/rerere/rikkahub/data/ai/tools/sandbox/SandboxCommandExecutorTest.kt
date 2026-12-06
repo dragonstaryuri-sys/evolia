@@ -646,20 +646,66 @@ class SandboxCommandExecutorTest {
     }
 
     @Test
-    fun `all commands reject absolute paths`() {
-        val outside = tmp.newFolder("outside_sandbox")
-        val abs = outside.canonicalPath.replace('\\', '/')
+    fun `chroot slash paths resolve to sandbox root without escaping`() {
+        // 模型按 Unix 直觉写 find / / cat /a/b.md / ls /，应等价于 . / a/b.md / .，
+        // 且绝不越出沙盒（即使 /tmp/... 真实存在于文件系统，chroot 会把它解释成沙盒内的相对路径）
+        writeSandboxFile("chapters/intro.md", "hi")
+        val r1 = run("find / -name \"*.md\"")
+        assertTrue(r1.success)
+        assertTrue(r1.output.contains("chapters/intro.md"))
+
+        val r2 = run("ls /")
+        assertTrue(r2.success)
+        assertTrue(r2.output.contains("[DIR]  chapters/"))
+
+        val r3 = run("cat /chapters/intro.md")
+        assertTrue(r3.success)
+        assertTrue(r3.output.contains("hi"))
+
+        // 越出沙盒的 /tmp/... 不会被当成真实系统 /tmp，而是沙盒内 tmp/...
+        val r4 = run("ls /tmp/nonexistent_dir_xxx")
+        assertFalse(r4.success)
+        assertTrue(r4.output.contains("目录不存在"))
+    }
+
+    @Test
+    fun `windows drive letters and unc paths are still rejected`() {
         listOf(
-            "cat $abs/secret.md",
-            "rm $abs/secret.md",
-            "mkdir $abs/evil",
-            "ls $abs",
-            "write $abs/evil.md --content=x",
-            """rg "x" $abs""",
+            "cat C:/Windows/x.md",
+            "ls C:/Windows",
+            "write C:/evil.md --content=x",
         ).forEach { cmd ->
             val r = run(cmd)
-            assertFalse("应拒绝绝对路径：$cmd", r.success)
+            assertFalse("应拒绝盘符路径：$cmd", r.success)
         }
+    }
+
+    @Test
+    fun `find supports -o multi-name OR groups`() {
+        writeSandboxFile("radio_topics.md", "x")
+        writeSandboxFile("other_topics.md", "x")
+        writeSandboxFile("notes/台账.md", "x")
+        writeSandboxFile("notes/普通.md", "x")
+        val r = run("""find . -name "*radio*" -o -name "*台账*" -o -name "*topics*"""")
+        assertTrue(r.success)
+        assertTrue(r.output.contains("radio_topics.md"))
+        assertTrue(r.output.contains("other_topics.md"))
+        assertTrue(r.output.contains("notes/台账.md"))
+        assertFalse(r.output.contains("notes/普通.md"))
+    }
+
+    @Test
+    fun `rg -l lists only matching files`() {
+        writeSandboxFile("a.md", "苹果")
+        writeSandboxFile("b.md", "香蕉")
+        writeSandboxFile("c.md", "苹果和香蕉")
+        val r = run("""rg -l "苹果" .""")
+        assertTrue(r.success)
+        assertTrue(r.output.contains("a.md"))
+        assertTrue(r.output.contains("c.md"))
+        assertFalse(r.output.contains("b.md"))
+        // -l 模式不应包含行内容
+        assertFalse(r.output.contains("苹果"))
     }
 
     @Test
@@ -702,6 +748,207 @@ class SandboxCommandExecutorTest {
     @Test
     fun `empty command gives clear error`() {
         val r = run("")
+        assertFalse(r.success)
+    }
+
+    // --------------------------------------------------------------- stat
+
+    @Test
+    fun `stat shows file info`() {
+        writeSandboxFile("a.md", "hello")
+        val r = run("stat a.md")
+        assertTrue(r.success)
+        assertTrue(r.output.contains("a.md"))
+        assertTrue(r.output.contains("文件"))
+        assertTrue(r.output.contains("大小"))
+        assertTrue(r.output.contains("修改时间"))
+    }
+
+    @Test
+    fun `stat on directory`() {
+        File(root, "chapters").mkdirs()
+        val r = run("stat chapters")
+        assertTrue(r.success)
+        assertTrue(r.output.contains("目录"))
+    }
+
+    @Test
+    fun `stat on missing path fails`() {
+        val r = run("stat no_such.md")
+        assertFalse(r.success)
+        assertTrue(r.output.contains("不存在"))
+    }
+
+    @Test
+    fun `stat chroot path works`() {
+        writeSandboxFile("chapters/intro.md", "x")
+        val r = run("stat /chapters/intro.md")
+        assertTrue(r.success)
+        assertTrue(r.output.contains("chapters/intro.md"))
+    }
+
+    // --------------------------------------------------------------- tree
+
+    @Test
+    fun `tree shows directory structure`() {
+        File(root, "chapters/arc1").mkdirs()
+        writeSandboxFile("chapters/a.md", "x")
+        writeSandboxFile("b.md", "x")
+        val r = run("tree")
+        assertTrue(r.success)
+        assertTrue(r.output.contains("chapters/"))
+        assertTrue(r.output.contains("a.md"))
+        assertTrue(r.output.contains("b.md"))
+    }
+
+    @Test
+    fun `tree respects max depth`() {
+        File(root, "a/b/c").mkdirs()
+        val r = run("tree -L 1")
+        assertTrue(r.success)
+        assertTrue(r.output.contains("a/"))
+        // -L 1 不应显示 b / c
+        assertFalse(r.output.contains("b/"))
+    }
+
+    @Test
+    fun `tree dirs only skips files`() {
+        File(root, "chapters").mkdirs()
+        writeSandboxFile("chapters/a.md", "x")
+        val r = run("tree --dirs-only")
+        assertTrue(r.success)
+        assertTrue(r.output.contains("chapters/"))
+        assertFalse(r.output.contains("a.md"))
+    }
+
+    // --------------------------------------------------------------- cp
+
+    @Test
+    fun `cp copies file to new destination`() {
+        writeSandboxFile("src.md", "content")
+        val r = run("cp src.md dst.md")
+        assertTrue(r.success)
+        assertEquals("content", readSandboxFile("dst.md"))
+    }
+
+    @Test
+    fun `cp refuses to overwrite existing file`() {
+        writeSandboxFile("src.md", "a")
+        writeSandboxFile("dst.md", "b")
+        val r = run("cp src.md dst.md")
+        assertFalse(r.success)
+        assertTrue(r.output.contains("拒绝覆盖"))
+    }
+
+    @Test
+    fun `cp into existing directory merges`() {
+        writeSandboxFile("src.md", "a")
+        File(root, "target_dir").mkdirs()
+        val r = run("cp src.md target_dir/")
+        assertTrue(r.success)
+        assertEquals("a", readSandboxFile("target_dir/src.md"))
+    }
+
+    @Test
+    fun `cp refuses directory source`() {
+        File(root, "dir_a").mkdirs()
+        val r = run("cp dir_a dir_b")
+        assertFalse(r.success)
+        assertTrue(r.output.contains("不支持目录复制"))
+    }
+
+    // --------------------------------------------------------------- replace
+
+    @Test
+    fun `replace unique match succeeds`() {
+        writeSandboxFile("a.md", "老内容 和别的")
+        val r = run("replace a.md --old=老内容 --new=新内容")
+        assertTrue(r.success)
+        assertTrue(r.output.contains("已替换"))
+        assertEquals("新内容 和别的", readSandboxFile("a.md"))
+    }
+
+    @Test
+    fun `replace no match is a soft error`() {
+        writeSandboxFile("a.md", "内容")
+        val r = run("replace a.md --old=不存在的词 --new=x")
+        assertTrue(r.success)
+        assertTrue(r.output.contains("未找到"))
+    }
+
+    @Test
+    fun `replace multiple matches is a hard error`() {
+        writeSandboxFile("a.md", "苹果 苹果")
+        val r = run("replace a.md --old=苹果 --new=梨")
+        assertFalse(r.success)
+        assertTrue(r.output.contains("匹配到 2 处"))
+    }
+
+    // --------------------------------------------------------------- cat fuzzy
+
+    @Test
+    fun `cat fuzzy matches unique basename`() {
+        writeSandboxFile("chapters/story.md", "正文")
+        val r = run("cat story.md")
+        assertTrue(r.success)
+        assertTrue(r.output.contains("正文"))
+        assertTrue(r.output.contains("chapters/story.md"))
+    }
+
+    @Test
+    fun `cat fuzzy lists multiple candidates`() {
+        writeSandboxFile("a/story.md", "x")
+        writeSandboxFile("b/story.md", "y")
+        val r = run("cat story.md")
+        assertFalse(r.success)
+        assertTrue(r.output.contains("a/story.md"))
+        assertTrue(r.output.contains("b/story.md"))
+    }
+
+    @Test
+    fun `cat fuzzy no match returns not found`() {
+        val r = run("cat definitely_not_exist.md")
+        assertFalse(r.success)
+        assertTrue(r.output.contains("文件不存在"))
+    }
+
+    // --------------------------------------------------------------- batch
+
+    @Test
+    fun `batch runs multiple commands in order`() {
+        val script = "batch\n  mkdir novel/chapters\n  mkdir novel/characters"
+        val r = run(script)
+        assertTrue(r.success)
+        assertTrue(File(root, "novel/chapters").isDirectory)
+        assertTrue(File(root, "novel/characters").isDirectory)
+    }
+
+    @Test
+    fun `batch stops on first failure`() {
+        writeSandboxFile("existing.md", "x")
+        val script = "batch\n  mkdir ok_dir\n  rm existing.md\n  cp src.md dst.md\n  mkdir after_fail"
+        val r = run(script)
+        assertFalse(r.success)
+        // 成功的操作保留
+        assertTrue(File(root, "ok_dir").isDirectory)
+        assertFalse(File(root, "existing.md").exists())
+        // 失败后的命令没执行
+        assertFalse(File(root, "dst.md").exists())
+        assertFalse(File(root, "after_fail").exists())
+    }
+
+    @Test
+    fun `batch rejects non-whitelist command`() {
+        val script = "batch\n  write x.md --content=正文"
+        val r = run(script)
+        assertFalse(r.success)
+        assertTrue(r.output.contains("不在 batch 白名单"))
+    }
+
+    @Test
+    fun `batch rejects nested batch`() {
+        val script = "batch\n  batch\n    mkdir x"
+        val r = run(script)
         assertFalse(r.success)
     }
 }

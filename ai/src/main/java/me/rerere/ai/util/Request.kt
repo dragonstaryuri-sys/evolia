@@ -3,6 +3,10 @@ package me.rerere.ai.util
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
 import me.rerere.ai.provider.CustomBody
 import me.rerere.ai.provider.CustomHeader
 import okhttp3.Headers
@@ -118,5 +122,34 @@ fun JsonElement.removeElements(keys: List<String>, keepOnly: Boolean = false): J
         }
 
         else -> this // 基本类型直接返回
+    }
+}
+
+/**
+ * Gemini 兼容兜底：递归修复缺失 items 的 array schema。
+ *
+ * Gemini function calling 强制要求 `type: "array"` 的节点必须带 `items` 字段，
+ * 否则请求直接 400（"...properties[xxx].items: missing field"）。OpenAI / 标准
+ * JSON Schema 对省略 items 的 array（不限定元素类型）是放行的，所以来自 MCP /
+ * 扩展的第三方 schema 经常会踩中。
+ *
+ * 仅在「显式声明 type=array 且没有 items」时补一个宽松的 `{"type": "string"}`，
+ * 已带 items 的节点、以及嵌套在 items 内部的节点都不会被二次改写。
+ */
+fun JsonElement.fixGeminiArraySchema(): JsonElement {
+    return when (this) {
+        is JsonObject -> {
+            val map = toMap().mapValues { (_, value) -> value.fixGeminiArraySchema() }
+            val isArray = (map["type"] as? JsonPrimitive)?.contentOrNull == "array"
+            if (isArray && map["items"] == null) {
+                JsonObject(map + ("items" to buildJsonObject { put("type", "string") }))
+            } else {
+                JsonObject(map)
+            }
+        }
+
+        is JsonArray -> JsonArray(map { it.fixGeminiArraySchema() })
+
+        else -> this
     }
 }

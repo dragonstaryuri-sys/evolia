@@ -10,13 +10,18 @@ class SandboxCommandException(message: String) : Exception(message)
  *
  * @param name 命令名（白名单命令，小写）
  * @param args 位置参数（引号已展开、转义已还原）
- * @param options 选项表：选项名（如 "-n" / "--lines"）→ 值；布尔选项值为空字符串
+ * @param options 选项表：选项名（如 "-n" / "--lines"）→ 值；布尔选项值为空字符串。
+ *   同一个选项多次出现时只保留最后一次（兼容单写选项用例）；需要区分顺序或重复
+ *   出现的语义（如 find -o 多组 -name）请使用 [optionTokens]。
+ * @param optionTokens 按出现顺序记录所有选项（名 → 值，布尔选项值为 null）。
+ *   解析器不做去重，让执行器按教科书 CLI 语义自行解释（例如 find 的 `-name A -o -name B`）。
  * @param contentRest `--content=` 之后的原始剩余文本（write/append 专用，未做任何拆分）
  */
 data class ParsedCommand(
     val name: String,
     val args: List<String>,
     val options: Map<String, String>,
+    val optionTokens: List<Pair<String, String?>> = emptyList(),
     val contentRest: String? = null,
 )
 
@@ -43,10 +48,12 @@ object SandboxCommandParser {
         "find" to mapOf(
             "-name" to OptionSpec(true),
             "-type" to OptionSpec(true),
+            "-o" to OptionSpec(false),
         ),
         "rg" to mapOf(
             "-n" to OptionSpec(false),
             "-i" to OptionSpec(false),
+            "-l" to OptionSpec(false),
             "-A" to OptionSpec(true),
             "-B" to OptionSpec(true),
             "-C" to OptionSpec(true),
@@ -59,9 +66,20 @@ object SandboxCommandParser {
         "mkdir" to emptyMap(),
         "mv" to emptyMap(),
         "rm" to emptyMap(),
+        "stat" to emptyMap(),
+        "tree" to mapOf(
+            "-L" to OptionSpec(true),
+            "--dirs-only" to OptionSpec(false),
+        ),
+        "cp" to emptyMap(),
+        "replace" to mapOf(
+            "--old" to OptionSpec(true),
+            "--new" to OptionSpec(true),
+        ),
         "write" to mapOf("--content" to OptionSpec(true)),
         "append" to mapOf("--content" to OptionSpec(true)),
         "convert" to mapOf("--format" to OptionSpec(true)),
+        "batch" to emptyMap(),
     )
 
     /** 保留命令集合（供执行器 / help 校验）。 */
@@ -106,6 +124,24 @@ object SandboxCommandParser {
             trimmed
         }
 
+        // batch 特殊处理：首行是命令名，换行之后的所有内容作为子命令正文。
+        // 不走 --content= 边界；多行子命令按行分隔，由执行器自行解析。
+        if (name == "batch") {
+            val newlineIdx = trimmed.indexOf('\n')
+            val body = if (newlineIdx >= 0) {
+                trimmed.substring(newlineIdx + 1).trim()
+            } else {
+                ""
+            }
+            return ParsedCommand(
+                name = "batch",
+                args = emptyList(),
+                options = emptyMap(),
+                optionTokens = emptyList(),
+                contentRest = body.ifEmpty { null },
+            )
+        }
+
         val tokens = tokenize(head)
         if (tokens.isEmpty() || tokens[0].lowercase() != name) {
             // tokenize 后首 token 理论上与 name 一致；防御性校验（例如命令名本身含引号）
@@ -114,6 +150,7 @@ object SandboxCommandParser {
 
         val args = mutableListOf<String>()
         val options = mutableMapOf<String, String>()
+        val optionTokens = mutableListOf<Pair<String, String?>>()
         var index = 1
         while (index < tokens.size) {
             val token = tokens[index]
@@ -122,15 +159,18 @@ object SandboxCommandParser {
                 if (optionSpec.takesValue) {
                     if (token == "--content" && contentRest != null) {
                         // `--content=` 边界模式：值已在 contentRest，不消费后续 token
+                        optionTokens += token to contentRest
                         index++
                         continue
                     }
                     val value = tokens.getOrNull(index + 1)
                         ?: throw SandboxCommandException("选项 $token 缺少参数值。输入 help ${name} 查看用法。")
                     options[token] = value
+                    optionTokens += token to value
                     index += 2
                 } else {
                     options[token] = ""
+                    optionTokens += token to null
                     index++
                 }
             } else if (token.startsWith("-") && token.length > 1) {
@@ -139,7 +179,9 @@ object SandboxCommandParser {
                     val inlineName = token.substringBefore("=")
                     val inlineSpec = spec[inlineName]
                     if (inlineSpec != null && inlineSpec.takesValue) {
-                        options[inlineName] = token.substringAfter("=")
+                        val value = token.substringAfter("=")
+                        options[inlineName] = value
+                        optionTokens += inlineName to value
                         index++
                     } else {
                         throw unknownOption(token, name)
@@ -148,7 +190,10 @@ object SandboxCommandParser {
                     // 未声明的选项：检查是否为组合短旗标（如 rg 的 -ni）
                     val combined = token.drop(1)
                     if (combined.length > 1 && combined.all { spec.containsKey("-$it") && !spec["-$it"]!!.takesValue }) {
-                        combined.forEach { options["-$it"] = "" }
+                        combined.forEach {
+                            options["-$it"] = ""
+                            optionTokens += "-$it" to null
+                        }
                         index++
                     } else {
                         throw unknownOption(token, name)
@@ -164,6 +209,7 @@ object SandboxCommandParser {
             name = name,
             args = args,
             options = options,
+            optionTokens = optionTokens,
             contentRest = contentRest,
         )
     }

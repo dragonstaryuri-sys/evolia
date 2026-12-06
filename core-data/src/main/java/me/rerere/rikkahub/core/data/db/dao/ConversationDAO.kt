@@ -32,26 +32,37 @@ interface ConversationDAO {
 
     /**
      * ✨ 高效查询：精准获取每个智能体“排序最靠前会话”的“最后一条消息”
-     * 排序逻辑：会话置顶状态优先 -> 会话更新时间倒序 -> 消息创建时间倒序
+     *
+     * 取数逻辑（2026-12-06 修复）：
+     * 1. 先按「节点」定位最新一条：会话置顶优先 -> 会话更新时间倒序 -> 节点创建时间倒序（节点 created_at 不可变）。
+     *    不能直接对 chat_messages 按 created_at 排序，因为编辑/重新生成历史消息会在旧节点下追加
+     *    一个「当前时间戳」的新版本行，会把旧节点误判为「最新消息」（见 getLatestSelectedMessageCursor 的同款约束）。
+     * 2. 再 JOIN 节点表，取该最新节点下 m.order_index = n.select_index 的「当前选中版本」消息内容与时间。
      */
     @Query("""
         SELECT assistant_id as assistantId,
         (
             SELECT m.content_json
-            FROM chat_messages m
-            INNER JOIN ConversationEntity conv ON m.conversation_id = conv.id
-            WHERE conv.assistant_id = c.assistant_id AND m.is_deleted = 0
-            AND m.content_json NOT LIKE '%"skipContext":true%'
-            ORDER BY conv.is_pinned DESC, conv.update_at DESC, m.created_at DESC, m.order_index DESC
+            FROM chat_message_nodes n
+            INNER JOIN chat_messages m ON m.node_id = n.id
+            INNER JOIN ConversationEntity conv ON n.conversation_id = conv.id
+            WHERE conv.assistant_id = c.assistant_id
+              AND m.is_deleted = 0
+              AND m.order_index = n.select_index
+              AND m.content_json NOT LIKE '%"skipContext":true%'
+            ORDER BY conv.is_pinned DESC, conv.update_at DESC, n.created_at DESC, n.id DESC
             LIMIT 1
         ) as content,
         (
             SELECT m.created_at
-            FROM chat_messages m
-            INNER JOIN ConversationEntity conv ON m.conversation_id = conv.id
-            WHERE conv.assistant_id = c.assistant_id AND m.is_deleted = 0
-            AND m.content_json NOT LIKE '%"skipContext":true%'
-            ORDER BY conv.is_pinned DESC, conv.update_at DESC, m.created_at DESC, m.order_index DESC
+            FROM chat_message_nodes n
+            INNER JOIN chat_messages m ON m.node_id = n.id
+            INNER JOIN ConversationEntity conv ON n.conversation_id = conv.id
+            WHERE conv.assistant_id = c.assistant_id
+              AND m.is_deleted = 0
+              AND m.order_index = n.select_index
+              AND m.content_json NOT LIKE '%"skipContext":true%'
+            ORDER BY conv.is_pinned DESC, conv.update_at DESC, n.created_at DESC, n.id DESC
             LIMIT 1
         ) as createdAt
         FROM ConversationEntity c

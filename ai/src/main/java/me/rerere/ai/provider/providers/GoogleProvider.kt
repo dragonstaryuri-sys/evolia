@@ -47,6 +47,7 @@ import me.rerere.ai.ui.UIMessagePart
 import me.rerere.ai.util.KeyRoulette
 import me.rerere.ai.util.configureClientWithProxy
 import me.rerere.ai.util.configureReferHeaders
+import me.rerere.ai.util.fixGeminiArraySchema
 import me.rerere.ai.util.audioMime
 import me.rerere.ai.util.encodeBase64
 import me.rerere.ai.util.extractBase64DataFromDataUri
@@ -450,6 +451,9 @@ class GoogleProvider(private val client: OkHttpClient) : Provider<ProviderSettin
                                                 "enum",
                                             )
                                         )
+                                        // Gemini 强制要求 array 必须带 items，否则 400；
+                                        // 第三方（MCP/扩展）schema 常省略，这里兜底补全
+                                        .fixGeminiArraySchema()
                                 )
                             })
                         }

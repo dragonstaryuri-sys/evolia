@@ -74,6 +74,18 @@ class SandboxCommandExecutor(rawRootDir: File, private val imageConverter: Image
 
         /** 二进制嗅探字节数。 */
         const val BINARY_SNIFF_BYTES = 8192
+
+        /** batch 单次最多子命令数。 */
+        const val BATCH_MAX_SUBCOMMANDS = 20
+
+        /** batch 每条子命令输出截断字符数。 */
+        const val BATCH_LINE_OUTPUT_LIMIT = 500
+
+        /** batch 允许的子命令白名单（不允许 write/append/replace/convert，因 --content= 含换行会被按行切碎）。 */
+        val BATCH_ALLOWED = setOf("mkdir", "cp", "mv", "rm", "find", "stat")
+
+        /** cat 唯一文件名匹配的 walk 节点上限。 */
+        const val CAT_FUZZY_WALK_LIMIT = 2000
     }
 
     /** 入口：解析并执行一条命令。 */
@@ -99,6 +111,11 @@ class SandboxCommandExecutor(rawRootDir: File, private val imageConverter: Image
         "mkdir" -> execMkdir(cmd)
         "mv" -> execMv(cmd)
         "rm" -> execRm(cmd)
+        "stat" -> execStat(cmd)
+        "tree" -> execTree(cmd)
+        "cp" -> execCp(cmd)
+        "replace" -> execReplace(cmd)
+        "batch" -> execBatch(cmd)
         "write" -> execWrite(cmd, append = false)
         "append" -> execWrite(cmd, append = true)
         "convert" -> execConvert(cmd)
@@ -177,30 +194,66 @@ class SandboxCommandExecutor(rawRootDir: File, private val imageConverter: Image
     // ------------------------------------------------------------------ find
 
     private fun execFind(cmd: ParsedCommand): CommandResult {
-        val nameGlob = cmd.options["-name"]
         val type = cmd.options["-type"]
         if (type != null && type !in setOf("f", "d")) {
             return CommandResult(success = false, output = "错误：-type 仅支持 f（文件）或 d（目录）。")
         }
         val positional = cmd.args
         if (positional.size > 1) {
-            return CommandResult(success = false, output = "错误：find 最多接受 1 个路径参数。用法：find [路径] [-name 模式] [-type f|d]")
+            return CommandResult(success = false, output = "错误：find 最多接受 1 个路径参数。用法：find [路径] [-name 模式] [-type f|d] [-o ...]")
         }
         val start = SandboxPathSecurity.resolve(rootDir, positional.firstOrNull() ?: ".")
         if (!start.exists() || !start.isDirectory) {
             return CommandResult(success = false, output = "错误：目录不存在：${rel(start)}")
         }
-        val nameRegex = nameGlob?.let { globToRegex(it) }
+
+        // 解析教科书写法 `find [path] [-name A] [-o -name B] [-type f|d]`：
+        // - 顺序扫描 optionTokens，按 -o 切分成多个 name 组；
+        // - 同一组内多个 -name 视为 AND（虽然 find 实际是 AND），跨组是 OR；
+        // - -type 作用于整组（最后出现者生效）；简单实现够用，模型常见写法是
+        //   `-name A -o -name B`，不需要括号语义。
+        val nameGroups = mutableListOf<MutableList<String>>()
+        var currentGroup = mutableListOf<String>()
+        cmd.optionTokens.forEach { (name, value) ->
+            when (name) {
+                "-name" -> {
+                    val v = value
+                    if (!v.isNullOrEmpty()) currentGroup += v
+                }
+                "-o" -> {
+                    if (currentGroup.isNotEmpty()) {
+                        nameGroups += currentGroup
+                        currentGroup = mutableListOf()
+                    }
+                }
+                "-type" -> Unit // 已在上方统一校验
+            }
+        }
+        if (currentGroup.isNotEmpty()) nameGroups += currentGroup
+        val groupRegexes = nameGroups.map { patterns ->
+            patterns.map { globToRegex(it) }
+        }
+        val anyNameFilter = groupRegexes.isNotEmpty()
 
         val matches = mutableListOf<File>()
         start.walkTopDown().filter { it != start }.forEach { file ->
             if (type == "f" && !file.isFile) return@forEach
             if (type == "d" && !file.isDirectory) return@forEach
-            if (nameRegex != null && !nameRegex.matches(file.name)) return@forEach
+            if (anyNameFilter) {
+                val matched = groupRegexes.any { group ->
+                    group.all { it.matches(file.name) }
+                }
+                if (!matched) return@forEach
+            }
             matches.add(file)
         }
         if (matches.isEmpty()) {
-            return CommandResult(success = true, output = "未找到匹配项（路径：${rel(start)}${nameGlob?.let { "，-name \"$it\"" } ?: ""}${type?.let { "，-type $it" } ?: ""}）。")
+            val nameDesc = if (anyNameFilter) {
+                val flat = groupRegexes.flatten().map { it.toString() }.distinct().joinToString(" | ")
+                "，-name 模式：$flat"
+            } else ""
+            val typeDesc = type?.let { "，-type $it" } ?: ""
+            return CommandResult(success = true, output = "未找到匹配项（路径：${rel(start)}$nameDesc$typeDesc）。")
         }
 
         val sorted = matches.sortedBy { it.relativeTo(rootDir).path }
@@ -236,6 +289,7 @@ class SandboxCommandExecutor(rawRootDir: File, private val imageConverter: Image
         val pattern = cmd.args[0]
         val pathArg = cmd.args.getOrElse(1) { "." }
         val ignoreCase = cmd.options.containsKey("-i")
+        val onlyFiles = cmd.options.containsKey("-l")
         val glob = cmd.options["-g"]
         if (pattern.length > 500) {
             return CommandResult(success = false, output = "错误：搜索模式过长（>500 字符），请缩短模式或改用更具体的路径。")
@@ -317,6 +371,23 @@ class SandboxCommandExecutor(rawRootDir: File, private val imageConverter: Image
             return CommandResult(success = true, output = hint)
         }
 
+        // `-l` (files-with-matches)：只输出命中的文件路径，不展示行内容/上下文，
+        // 与 ripgrep 真实 flag 对齐。上下文参数在 -l 模式下无意义，直接忽略。
+        if (onlyFiles) {
+            val files = matches.map { it.file }.distinctBy { it.canonicalPath }
+            val truncated = timedOut || files.size >= RG_MAX_MATCHES
+            val output = buildString {
+                appendLine("${files.size} files match${if (truncated) " (已截断)" else ""}")
+                files.forEach { f ->
+                    appendLine(f.relativeTo(rootDir).path.replace('\\', '/'))
+                }
+                if (truncated) {
+                    appendLine("…（达到上限 $RG_MAX_MATCHES 个文件，可缩小路径或用 -g 过滤）")
+                }
+            }
+            return CommandResult(success = true, output = output.trimEnd())
+        }
+
         val truncated = timedOut || matches.size >= RG_MAX_MATCHES
         val output = buildString {
             appendLine("Search results: ${matches.size} matches${if (truncated) " (已截断)" else ""}")
@@ -354,12 +425,40 @@ class SandboxCommandExecutor(rawRootDir: File, private val imageConverter: Image
         }
         val pathArg = cmd.args.singleOrNull()
             ?: return CommandResult(success = false, output = "错误：cat 需要 1 个文件路径参数。用法：cat <文件> [--lines a:b] [--section \"标题\"]")
-        val file = SandboxPathSecurity.resolve(rootDir, pathArg)
+        var file = SandboxPathSecurity.resolve(rootDir, pathArg)
+        var resolvedViaFuzzy = false
         if (!file.exists()) {
-            return CommandResult(success = false, output = "错误：文件不存在：${rel(file)}。可用 find / ls 确认路径。")
+            // 唯一文件名匹配：basename 精确相等，仅 1 个结果时自动读取
+            val candidates = fuzzyBasenameSearch(file.name)
+                ?: return CommandResult(success = false, output = "错误：路径不存在且搜索超限（> $CAT_FUZZY_WALK_LIMIT 节点）：${rel(file)}。请用 find 定位。")
+            return when (candidates.size) {
+                0 -> CommandResult(success = false, output = "错误：文件不存在：${rel(file)}。可用 find / ls 确认路径。")
+                1 -> {
+                    file = candidates[0]
+                    resolvedViaFuzzy = true
+                    // 继续走下面的常规读取流程
+                    catDispatch(file, linesOpt, sectionOpt, resolvedViaFuzzy = true)
+                }
+                else -> {
+                    val list = candidates.joinToString("\n") { "  - ${rel(it)}" }
+                    CommandResult(
+                        success = false,
+                        output = "路径不存在：${rel(file)}。找到 ${candidates.size} 个同名文件，请指定完整路径：\n$list",
+                    )
+                }
+            }
         }
+        return catDispatch(file, linesOpt, sectionOpt, resolvedViaFuzzy = resolvedViaFuzzy)
+    }
+
+    private fun catDispatch(
+        file: File,
+        linesOpt: String?,
+        sectionOpt: String?,
+        resolvedViaFuzzy: Boolean,
+    ): CommandResult {
         if (!file.isFile) {
-            return CommandResult(success = false, output = "错误：${rel(file)} 是目录，cat 只能读取文件。列出目录请用 ls。")
+            return CommandResult(success = false, output = "错误：${rel(file)} 是目录，cat 只能读取文件。列出目录请用 ls 或 tree。")
         }
         if (file.length() > CAT_MAX_FILE_BYTES) {
             return CommandResult(
@@ -370,13 +469,36 @@ class SandboxCommandExecutor(rawRootDir: File, private val imageConverter: Image
         if (isBinary(file)) {
             return CommandResult(success = false, output = "错误：${rel(file)} 是二进制文件，仅支持文本读取。")
         }
-
         val lines = readTextLines(file)
-        return when {
+        val result = when {
             sectionOpt != null -> catSection(file, lines, sectionOpt)
             linesOpt != null -> catLineRange(file, lines, linesOpt)
             else -> catFull(file, lines)
         }
+        // 唯一匹配自动读取时，在结果首行追加「实际读取路径」标注，避免模型误以为它给的路径生效了
+        return if (resolvedViaFuzzy) {
+            result.copy(output = "（通过文件名匹配读取）实际路径：${rel(file)}\n${result.output}")
+        } else {
+            result
+        }
+    }
+
+    /** basename 精确相等搜索（不递归超过 [CAT_FUZZY_WALK_LIMIT] 节点）。 */
+    private fun fuzzyBasenameSearch(basename: String): List<File>? {
+        val matches = mutableListOf<File>()
+        var nodes = 0
+        var truncated = false
+        rootDir.walkTopDown().forEach { f ->
+            if (truncated) return@forEach
+            nodes++
+            if (nodes > CAT_FUZZY_WALK_LIMIT) {
+                truncated = true
+                return@forEach
+            }
+            if (f.isFile && f.name == basename) matches += f
+        }
+        if (truncated) return null
+        return matches
     }
 
     private fun catFull(file: File, lines: List<String>): CommandResult {
@@ -816,6 +938,254 @@ class SandboxCommandExecutor(rawRootDir: File, private val imageConverter: Image
             output = "已转换：${rel(src)} → ${rel(target)}（${humanizeSize(target.length())}）",
             writtenPath = rel(target),
         )
+    }
+
+    // ------------------------------------------------------------------ stat
+
+    private fun execStat(cmd: ParsedCommand): CommandResult {
+        val pathArg = cmd.args.singleOrNull()
+            ?: return CommandResult(success = false, output = "错误：stat 需要 1 个路径参数。用法：stat [路径]")
+        val file = SandboxPathSecurity.resolve(rootDir, pathArg)
+        if (!file.exists()) {
+            return CommandResult(success = false, output = "错误：路径不存在：${rel(file)}")
+        }
+        val type = if (file.isDirectory) "目录" else if (file.isFile) "文件" else "其他"
+        val sizeLine = if (file.isFile) "大小：${humanizeSize(file.length())}（${file.length()} 字节）" else "大小：（目录，未递归统计）"
+        val modified = java.time.Instant.ofEpochMilli(file.lastModified())
+            .atZone(java.time.ZoneId.systemDefault())
+            .toLocalDateTime()
+            .toString()
+        val output = buildString {
+            appendLine("路径：${rel(file)}")
+            appendLine("类型：$type")
+            appendLine(sizeLine)
+            appendLine("修改时间：$modified")
+        }
+        return CommandResult(success = true, output = output.trimEnd())
+    }
+
+    // ------------------------------------------------------------------ tree
+
+    private fun execTree(cmd: ParsedCommand): CommandResult {
+        val pathArg = cmd.args.singleOrNull() ?: "."
+        val maxDepth = cmd.options["-L"]?.toIntOrNull()
+            ?: 0
+        if (cmd.args.size > 1) {
+            return CommandResult(success = false, output = "错误：tree 最多接受 1 个路径参数。用法：tree [路径] [-L N] [--dirs-only]")
+        }
+        if (maxDepth < 0) {
+            return CommandResult(success = false, output = "错误：-L 必须为非负整数。")
+        }
+        val dirsOnly = cmd.options.containsKey("--dirs-only")
+        val root = SandboxPathSecurity.resolve(rootDir, pathArg)
+        if (!root.exists()) {
+            return CommandResult(success = false, output = "错误：路径不存在：${rel(root)}")
+        }
+        if (!root.isDirectory) {
+            return CommandResult(success = false, output = "错误：${rel(root)} 不是目录。查看文件信息请用 stat。")
+        }
+
+        val lines = mutableListOf<String>()
+        var nodeCount = 0
+        var truncated = false
+        val MAX_NODES = 500
+
+        fun walk(dir: File, prefix: String, depth: Int) {
+            if (truncated) return
+            if (maxDepth > 0 && depth > maxDepth) return
+            val entries = dir.listFiles()?.toList() ?: return
+            val sorted = entries.sortedWith(
+                compareByDescending<File> { it.isDirectory }.thenBy { it.name.lowercase() }
+            ).filter { !dirsOnly || it.isDirectory }
+            sorted.forEachIndexed { idx, child ->
+                if (nodeCount >= MAX_NODES) {
+                    truncated = true
+                    return
+                }
+                val isLast = idx == sorted.size - 1
+                val connector = if (isLast) "└── " else "├── "
+                val suffix = if (child.isDirectory) "/" else ""
+                lines.add("$prefix$connector${child.name}$suffix")
+                nodeCount++
+                if (child.isDirectory) {
+                    val newPrefix = prefix + if (isLast) "    " else "│   "
+                    walk(child, newPrefix, depth + 1)
+                }
+            }
+        }
+
+        val rootLabel = rel(root) + "/"
+        lines.add(rootLabel)
+        nodeCount++
+        walk(root, "", 1)
+
+        val output = buildString {
+            appendLine("目录结构（${if (maxDepth > 0) "深度 ≤ $maxDepth" else "全深度"}${if (dirsOnly) "，仅目录" else ""}）：")
+            lines.forEach { appendLine(it) }
+            if (truncated) {
+                appendLine("…（节点数达到上限 $MAX_NODES，已截断；请用 -L 限制深度或更具体路径）")
+            }
+        }
+        return CommandResult(success = true, output = output.trimEnd())
+    }
+
+    // ------------------------------------------------------------------- cp
+
+    private fun execCp(cmd: ParsedCommand): CommandResult {
+        if (cmd.args.size != 2) {
+            return CommandResult(
+                success = false,
+                output = "错误：cp 需要源与目标 2 个参数。用法：cp <源文件> <目标路径>",
+            )
+        }
+        val srcRaw = cmd.args[0]
+        val dstRaw = cmd.args[1]
+        val src = SandboxPathSecurity.resolve(rootDir, srcRaw)
+        val dst = SandboxPathSecurity.resolve(rootDir, dstRaw)
+        if (!src.exists()) {
+            return CommandResult(success = false, output = "错误：源文件不存在：${rel(src)}")
+        }
+        if (src.isDirectory) {
+            return CommandResult(success = false, output = "错误：cp 第一版只支持普通文件，不支持目录复制：${rel(src)}")
+        }
+        // 目标是已存在目录 → 并入 dst/src.name（与 mv 语义一致）
+        val finalDst = if (dst.isDirectory) File(dst, src.name) else dst
+        if (finalDst.exists() && finalDst.isFile) {
+            return CommandResult(
+                success = false,
+                output = "错误：目标已存在，拒绝覆盖：${rel(finalDst)}。请先确认或改用其他目标名。",
+            )
+        }
+        finalDst.parentFile?.let { parent ->
+            SandboxPathSecurity.ensureInside(rootDir, parent)
+            parent.mkdirs()
+        }
+        return try {
+            src.copyTo(finalDst, overwrite = false)
+            CommandResult(
+                success = true,
+                output = "已复制：${rel(src)} → ${rel(finalDst)}（${humanizeSize(finalDst.length())}）",
+                writtenPath = rel(finalDst),
+            )
+        } catch (e: Exception) {
+            finalDst.delete()
+            CommandResult(success = false, output = "错误：复制失败（${errDetail(e)}）：${rel(src)}")
+        }
+    }
+
+    // --------------------------------------------------------------- replace
+
+    private fun execReplace(cmd: ParsedCommand): CommandResult {
+        val pathArg = cmd.args.singleOrNull()
+            ?: return CommandResult(
+                success = false,
+                output = "错误：replace 需要 1 个文件路径参数。用法：replace <文件> --old=旧内容 --new=新内容",
+            )
+        val old = cmd.options["--old"]
+            ?: return CommandResult(success = false, output = "错误：replace 缺少 --old= 旧内容。用法：replace <文件> --old=旧内容 --new=新内容")
+        val new = cmd.options["--new"]
+            ?: return CommandResult(success = false, output = "错误：replace 缺少 --new= 新内容。用法：replace <文件> --old=旧内容 --new=新内容")
+        if (old.isEmpty()) {
+            return CommandResult(success = false, output = "错误：--old 内容不能为空。")
+        }
+        val file = SandboxPathSecurity.resolve(rootDir, pathArg)
+        if (!file.exists()) {
+            return CommandResult(success = false, output = "错误：文件不存在：${rel(file)}")
+        }
+        if (file.isDirectory) {
+            return CommandResult(success = false, output = "错误：${rel(file)} 是目录，replace 只能操作文件。")
+        }
+        if (file.length() > CAT_MAX_FILE_BYTES) {
+            return CommandResult(success = false, output = "错误：文件过大（${humanizeSize(file.length())}），请用 --lines 分段读取后再 replace。")
+        }
+        if (isBinary(file)) {
+            return CommandResult(success = false, output = "错误：${rel(file)} 是二进制文件，仅支持文本替换。")
+        }
+        val text = file.readText(Charsets.UTF_8)
+        val occurrences = Regex.escape(old).toRegex().findAll(text).count()
+        when {
+            occurrences == 0 -> {
+                return CommandResult(success = true, output = "未找到匹配内容（${rel(file)}）。请确认旧内容拼写，或用 rg 先定位。")
+            }
+            occurrences > 1 -> {
+                return CommandResult(
+                    success = false,
+                    output = "错误：匹配到 $occurrences 处，默认只允许唯一替换。请缩小 --old 范围使其唯一，或先 rg 定位。",
+                )
+            }
+        }
+        val newText = text.replaceFirst(old, new)
+        return try {
+            file.writeText(newText, Charsets.UTF_8)
+            CommandResult(
+                success = true,
+                output = "已替换 1 处：${rel(file)}（${old.length} 字符 → ${new.length} 字符）",
+                writtenPath = rel(file),
+            )
+        } catch (e: Exception) {
+            CommandResult(success = false, output = "错误：写入失败（${errDetail(e)}）：${rel(file)}")
+        }
+    }
+
+    // --------------------------------------------------------------- batch
+
+    private fun execBatch(cmd: ParsedCommand): CommandResult {
+        // batch 正文：args 是按行切分的子命令；边界规则复用 --content= 机制，
+        // 但 parser 未把 batch 加入 contentRest 列表，所以我们从原始 head + 整行参数读取。
+        val body = cmd.contentRest
+            ?: return CommandResult(
+                success = false,
+                output = "错误：batch 需要正文。用法：batch\\n  mkdir <目录>\\n  cp <源> <目标>\\n（白名单：${BATCH_ALLOWED.joinToString(" / ")}）",
+            )
+        val lines = body.lines()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("#") }
+        if (lines.isEmpty()) {
+            return CommandResult(success = false, output = "错误：batch 正文为空。白名单：${BATCH_ALLOWED.joinToString(" / ")}")
+        }
+        if (lines.size > BATCH_MAX_SUBCOMMANDS) {
+            return CommandResult(
+                success = false,
+                output = "错误：batch 子命令数 ${lines.size} 超过上限 $BATCH_MAX_SUBCOMMANDS，请分批执行。",
+            )
+        }
+
+        val results = mutableListOf<String>()
+        var failed = false
+        lines.forEachIndexed { idx, line ->
+            if (failed) {
+                results.add("…  未执行（前序失败）：$line")
+                return@forEachIndexed
+            }
+            val subCmdName = line.split(Regex("\\s+")).firstOrNull()?.lowercase()
+            if (subCmdName == "batch") {
+                failed = true
+                results.add("✗  [${idx + 1}] 错误：不允许嵌套 batch。")
+                return@forEachIndexed
+            }
+            if (subCmdName == null || subCmdName !in BATCH_ALLOWED) {
+                failed = true
+                results.add("✗  [${idx + 1}] 错误：不在 batch 白名单：${subCmdName ?: "(空)"}。允许：${BATCH_ALLOWED.joinToString(" / ")}")
+                return@forEachIndexed
+            }
+            val subResult = runCatching { this.execute(line) }.getOrElse { e ->
+                failed = true
+                results.add("✗  [${idx + 1}] 错误：${e.message?.take(160)}")
+                return@forEachIndexed
+            }
+            val tag = if (subResult.success) "✓" else "✗"
+            val truncatedOutput = subResult.output.take(BATCH_LINE_OUTPUT_LIMIT)
+                .let { if (subResult.output.length > BATCH_LINE_OUTPUT_LIMIT) "$it…（已截断，单独执行该命令查看完整输出）" else it }
+            results.add("$tag [${idx + 1}] $line → $truncatedOutput")
+            if (!subResult.success) failed = true
+        }
+
+        val summary = when {
+            !failed -> "全部 ${lines.size} 条子命令执行成功。"
+            results.count { it.startsWith("✓") } == 0 -> "全部失败。"
+            else -> "执行中断：${results.count { it.startsWith("✓") }} 条成功，${results.count { it.startsWith("✗") }} 条失败，${results.count { it.startsWith("…") }} 条未执行。已成功的操作保留，未自动回滚。"
+        }
+        return CommandResult(success = !failed, output = "$summary\n${results.joinToString("\n")}")
     }
 
     // --------------------------------------------------------------- helpers

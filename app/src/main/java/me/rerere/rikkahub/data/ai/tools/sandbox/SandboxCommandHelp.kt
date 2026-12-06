@@ -29,27 +29,39 @@ object SandboxCommandHelp {
         CommandHelp(
             name = "find",
             purpose = "按文件名模式 / 类型递归查找文件或目录。",
-            usage = "find [路径] [-name 模式] [-type f|d]",
-            options = "-name 文件名 Glob 模式（如 *.md）；-type f 只找文件，-type d 只找目录",
-            examples = listOf("find .", "find . -name \"*.md\"", "find chapters/ -name \"chapter_*.md\" -type f"),
-            notes = listOf("结果最多 200 条，超出会截断提示。"),
+            usage = "find [路径] [-name 模式] [-type f|d] [-o ...]",
+            options = "-name 文件名 Glob 模式（如 *.md）；-type f 只找文件，-type d 只找目录；" +
+                "-o 分隔多个 -name 模式（逻辑或）",
+            examples = listOf(
+                "find .",
+                "find . -name \"*.md\"",
+                "find / -name \"*.md\"",
+                "find . -name \"chapter_*.md\" -type f",
+                "find . -name \"*radio*\" -o -name \"*topics*\"",
+            ),
+            notes = listOf(
+                "结果最多 200 条，超出会截断提示。",
+                "路径遵循 chroot 语义：/ 即沙盒根（等价于 .），/a/b.md 等价于 a/b.md。",
+            ),
         ),
         CommandHelp(
             name = "rg",
             purpose = "在沙盒文本文件中做关键词 / 正则全文搜索（定位用，非语义搜索）。",
             usage = "rg [选项] <模式> [路径]",
-            options = "-n 显示行号；-i 忽略英文大小写；-C N 显示前后各 N 行上下文；" +
-                "-A N 后文；-B N 前文；-g \"Glob\" 过滤文件名",
+            options = "-n 显示行号；-i 忽略英文大小写；-l 只列出命中的文件名（不列行内容）；" +
+                "-C N 显示前后各 N 行上下文；-A N 后文；-B N 前文；-g \"Glob\" 过滤文件名",
             examples = listOf(
                 "rg \"关键词\" .",
                 "rg -n -C 3 \"隐瞒身份\" chapters/",
                 "rg -i \"keyword\" . -g \"*.md\"",
+                "rg -l \"关键词\" .",
                 "rg \"关键词1|关键词2\" .",
             ),
             notes = listOf(
                 "模式为 Java 正则；中文直接匹配。",
                 "默认跳过二进制文件；命中数与输出总量有上限，超出会提示缩小范围。",
                 "搜索结果只是定位信息，修改原文或理解完整情节前应再用 cat 精读。",
+                "路径遵循 chroot 语义：/ 即沙盒根（等价于 .）。",
             ),
         ),
         CommandHelp(
@@ -138,6 +150,82 @@ object SandboxCommandHelp {
                 "转换由内置图像解码器完成，失败只报错、不产生半成品文件。",
             ),
         ),
+        CommandHelp(
+            name = "stat",
+            purpose = "查看文件或目录的元信息（类型、大小、修改时间）。",
+            usage = "stat [路径]",
+            options = "无",
+            examples = listOf("stat story_summary.md", "stat chapters/"),
+            notes = listOf(
+                "目录不递归统计总大小（第一版）。",
+                "修改时间以本地时区显示。",
+                "路径遵循 chroot 语义：/ 即沙盒根。",
+            ),
+        ),
+        CommandHelp(
+            name = "tree",
+            purpose = "以树状结构展示沙箱目录（├── / └── 缩进）。",
+            usage = "tree [路径] [-L N] [--dirs-only]",
+            options = "-L N 限制最大深度；--dirs-only 仅展示目录",
+            examples = listOf(
+                "tree",
+                "tree novel/ -L 2",
+                "tree --dirs-only",
+            ),
+            notes = listOf(
+                "默认递归展示，节点数超过 500 时截断并提示。",
+                "tree 用于整体结构浏览；find 用于按名检索；ls -R 用于平铺列表。",
+                "路径遵循 chroot 语义：/ 即沙盒根。",
+            ),
+        ),
+        CommandHelp(
+            name = "cp",
+            purpose = "复制普通文件（不支持目录递归复制）。",
+            usage = "cp <源文件> <目标路径>",
+            options = "无",
+            examples = listOf(
+                "cp template.md chapter_001.md",
+                "cp template.md chapters/",
+            ),
+            notes = listOf(
+                "目标是已存在目录时并入 dst/src.name（与 mv 一致）。",
+                "目标是已存在文件时拒绝覆盖。",
+                "自动创建目标父目录；源文件保留不删除。",
+                "路径遵循 chroot 语义：/ 即沙盒根。",
+            ),
+        ),
+        CommandHelp(
+            name = "replace",
+            purpose = "精确替换文件中唯一匹配的文本。",
+            usage = "replace <文件> --old=旧内容 --new=新内容",
+            options = "--old= 旧文本（字面匹配，支持多行、空格、特殊字符）；--new= 新文本",
+            examples = listOf(
+                "replace a.md --old=苹果 --new=梨",
+                "replace a.md --old=旧段落第一行\n第二行 --new=新段落",
+            ),
+            notes = listOf(
+                "默认只允许唯一匹配：0 次返回未找到，多次匹配不修改并提示。",
+                "不修改二进制文件；过大文件请先 --lines 分段读取。",
+                "路径遵循 chroot 语义：/ 即沙盒根。",
+            ),
+        ),
+        CommandHelp(
+            name = "batch",
+            purpose = "顺序执行多条白名单子命令（受约束批处理，非真实 Shell）。",
+            usage = "batch\\n  <子命令1>\\n  <子命令2>\\n...",
+            options = "无",
+            examples = listOf(
+                """batch
+  mkdir novel/chapters
+  cp template.md novel/chapters/chapter_001.md""",
+            ),
+            notes = listOf(
+                "白名单：mkdir / cp / mv / rm / find / stat（不允许 write/append/replace/convert）。",
+                "最多 20 条子命令；任一条失败立即停止后续，已成功操作保留不回滚。",
+                "每条子命令输出截断到 500 字符，超长提示单独执行查看。",
+                "不支持管道、重定向、&&、||、嵌套 batch。",
+            ),
+        ),
     )
 
     private val byName = commands.associateBy { it.name }
@@ -148,7 +236,8 @@ object SandboxCommandHelp {
         commands.forEach { appendLine("  ${it.usage.padEnd(42)} # ${it.purpose}") }
         appendLine()
         appendLine("通用规则：")
-        appendLine("  - 所有路径均为沙盒内相对路径，不允许绝对路径与 ..")
+        appendLine("  - 路径遵循 chroot 语义：/ 即沙盒根（等价于 .），/a/b.md 等价于 a/b.md；")
+        appendLine("  - 不允许 Windows 盘符、UNC 路径与 .. 段")
         appendLine("  - 不支持管道 | 、重定向 > < 、命令串联 ; && 、反引号、$()")
         appendLine("  - write/append 正文用 --content= 传递，边界后的文本原样作为内容")
         appendLine("  - 输入 help <命令名> 查看该命令的详细用法")

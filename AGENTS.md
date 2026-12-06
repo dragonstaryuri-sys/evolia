@@ -385,6 +385,11 @@ Progress Update 不能替代 Harness 真实事件；Thought Summary 与 Reasonin
 | `write` | `write <文件> --content=正文` | 覆盖写入，自动建父目录 |
 | `append` | `append <文件> --content=正文` | 追加写入，文件不存在则创建 |
 | `convert` | `convert <源文件> [--format png]` | 图片格式转换（当前仅 webp→png）；输出 `<stem>_converted.png`，重名追加序号，源文件保留。Chaquopy Pillow 不支持 webp，agent 需要 PNG 时主动调此命令 |
+| `stat` | `stat [路径]` | 文件/目录元信息（类型、大小、修改时间）；目录不递归统计 |
+| `tree` | `tree [路径] [-L N] [--dirs-only]` | 树状目录浏览（├──/└── 缩进），节点上限 500 |
+| `cp` | `cp <源文件> <目标路径>` | 普通文件复制；目标为已存在目录时并入 `dst/src.name`；拒绝覆盖 |
+| `replace` | `replace <文件> --old=旧文本 --new=新文本` | 唯一匹配替换；0 次返回未找到，多次不修改并提示 |
+| `batch` | `batch\n  <子命令1>\n  <子命令2>\n...` | 顺序执行多条白名单子命令（mkdir/cp/mv/rm/find/stat），最多 20 条；任一失败立即停止后续，已成功保留不回滚 |
 
 ### 6.3 解析器与安全层原则（修改前必读）
 
@@ -396,13 +401,22 @@ Progress Update 不能替代 Harness 真实事件；Thought Summary 与 Reasonin
   `$( )`、`|` 等字符是合法正文，不算 Shell 语法。
 - 解析器明确拒绝：未知命令/选项、未闭合引号、管道 `|`、重定向 `> <`、串联 `; &&`、
   反引号、`$( )`。
-- 路径一律经 `SandboxPathSecurity.resolve`：只接受沙盒内相对路径；拒绝绝对路径、
-  盘符与任何 `..` 段（沙盒内无合法场景，直接拒绝优于规范化）；以 canonicalPath +
+- 路径一律经 `SandboxPathSecurity.resolve`，按 chroot 语义解析：`/` 即沙盒根（等价于 `.`），
+  `/a/b.md` 等价于沙盒内 `a/b.md`——模型按 Unix 直觉写 `find /`、`cat /a/b.md` 都能直接用，
+  不依赖 prompt 教它「用 `.` 不要用 `/`」。拒绝 Windows 盘符（`C:\…` / `C:/…`）、UNC 路径
+  （`\\server\…`）与任何 `..` 段（沙盒内无合法场景，直接拒绝优于规范化）；以 canonicalPath +
   `root + File.separator` 边界判断（防 assistant_1 vs assistant_10 前缀混淆），
   同时解析已存在符号链接，逃逸一律拒绝。**禁止**新增绕过该层的文件操作路径。
 - 输出限制：ls 2000 条 / find 200 条 / rg 60 命中 + 单侧上下文 ≤5 行 + 5s 时间预算 /
   cat 20000 字符（截断均明确标注并给出继续定位方式，不静默截断）；write/append
   内容上限 300k 字符（超限报错不截断）。
+- cat 唯一文件名匹配：当指定路径不存在时，在沙盒内按 **basename 精确相等**搜索，
+  walk 节点上限 2000；1 个匹配自动读取（输出标注「实际路径：xxx」），多个返回候选列表
+  不自动选，0 个正常返回文件不存在。
+- batch 白名单：mkdir / cp / mv / rm / find / stat；**不允许 write/append/replace/convert**
+  （原因：write 的 `--content=正文` 含换行会被按行切碎）。最多 20 条；任一失败立即停止
+  后续，已成功操作保留不回滚；每条子命令输出截断到 500 字符；不支持嵌套 batch、管道、
+  重定向、&&、||。
 
 ### 6.4 文件组织策略注入
 

@@ -127,10 +127,27 @@ internal fun activityToolRunningLabel(toolName: String, param: String? = null): 
         // 统一沙盒命令：param 为子命令名（ls/find/rg/...），命中时用参数化句式区分
         "sandbox_command" -> {
             val subject = param?.takeIf { it.isNotBlank() }
-            if (subject != null) {
-                stringResource(R.string.chat_activity_tool_sandbox_command_named, subject)
-            } else {
-                stringResource(R.string.chat_activity_tool_sandbox_command)
+            when (subject) {
+                "ls" -> stringResource(R.string.chat_activity_tool_sandbox_ls)
+                "tree" -> stringResource(R.string.chat_activity_tool_sandbox_tree)
+                "find" -> stringResource(R.string.chat_activity_tool_sandbox_find)
+                "rg" -> stringResource(R.string.chat_activity_tool_sandbox_rg)
+                "cat" -> stringResource(R.string.chat_activity_tool_sandbox_cat)
+                "mkdir" -> stringResource(R.string.chat_activity_tool_sandbox_mkdir)
+                "mv" -> stringResource(R.string.chat_activity_tool_sandbox_mv)
+                "cp" -> stringResource(R.string.chat_activity_tool_sandbox_cp)
+                "rm" -> stringResource(R.string.chat_activity_tool_sandbox_rm)
+                "stat" -> stringResource(R.string.chat_activity_tool_sandbox_stat)
+                "write" -> stringResource(R.string.chat_activity_tool_sandbox_write)
+                "append" -> stringResource(R.string.chat_activity_tool_sandbox_append)
+                "replace" -> stringResource(R.string.chat_activity_tool_sandbox_replace)
+                "convert" -> stringResource(R.string.chat_activity_tool_sandbox_convert)
+                "batch" -> stringResource(R.string.chat_activity_tool_sandbox_batch)
+                else -> if (subject != null) {
+                    stringResource(R.string.chat_activity_tool_sandbox_command_named, subject)
+                } else {
+                    stringResource(R.string.chat_activity_tool_sandbox_command)
+                }
             }
         }
         "import_attachment" -> stringResource(R.string.chat_activity_tool_import_attachment)
@@ -184,10 +201,27 @@ internal fun toolActionLabel(toolName: String, param: String? = null): String {
     "delete_sandbox_file" -> stringResource(R.string.chat_tool_label_delete_file)
     "sandbox_command" -> {
         val subject = param?.takeIf { it.isNotBlank() }
-        if (subject != null) {
-            stringResource(R.string.chat_tool_label_sandbox_command_named, subject)
-        } else {
-            stringResource(R.string.chat_tool_label_sandbox_command)
+        when (subject) {
+            "ls" -> stringResource(R.string.chat_tool_label_sandbox_ls)
+            "tree" -> stringResource(R.string.chat_tool_label_sandbox_tree)
+            "find" -> stringResource(R.string.chat_tool_label_sandbox_find)
+            "rg" -> stringResource(R.string.chat_tool_label_sandbox_rg)
+            "cat" -> stringResource(R.string.chat_tool_label_sandbox_cat)
+            "mkdir" -> stringResource(R.string.chat_tool_label_sandbox_mkdir)
+            "mv" -> stringResource(R.string.chat_tool_label_sandbox_mv)
+            "cp" -> stringResource(R.string.chat_tool_label_sandbox_cp)
+            "rm" -> stringResource(R.string.chat_tool_label_sandbox_rm)
+            "stat" -> stringResource(R.string.chat_tool_label_sandbox_stat)
+            "write" -> stringResource(R.string.chat_tool_label_sandbox_write)
+            "append" -> stringResource(R.string.chat_tool_label_sandbox_append)
+            "replace" -> stringResource(R.string.chat_tool_label_sandbox_replace)
+            "convert" -> stringResource(R.string.chat_tool_label_sandbox_convert)
+            "batch" -> stringResource(R.string.chat_tool_label_sandbox_batch)
+            else -> if (subject != null) {
+                stringResource(R.string.chat_tool_label_sandbox_command_named, subject)
+            } else {
+                stringResource(R.string.chat_tool_label_sandbox_command)
+            }
         }
     }
     "import_attachment" -> stringResource(R.string.chat_tool_label_import_attachment)

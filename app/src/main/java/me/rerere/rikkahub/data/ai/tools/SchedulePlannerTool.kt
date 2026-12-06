@@ -101,6 +101,11 @@ internal fun getSchedulePlannerTool(plannerFacade: PlannerFacade): Tool = Tool(
                         "draft：排程条目数组。新增日程每项 {task_id, date(yyyy-MM-dd), start_time(HH:mm), end_time(HH:mm)}；" +
                             "修改已有日程的时间每项 {event_id, date, start_time, end_time}（event_id 来自 query，不支持更换关联待办）"
                     )
+                    // Gemini function calling 强制要求 array 必须声明 items 的元素类型，
+                    // 省略会直接 400（missing field items）。元素结构只描述性提示，不强制校验。
+                    put("items", buildJsonObject {
+                        put("type", "object")
+                    })
                 })
                 put("draft_id", buildJsonObject {
                     put("type", "string")
