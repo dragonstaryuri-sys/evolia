@@ -61,6 +61,7 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -107,6 +108,7 @@ import me.rerere.rikkahub.data.backgroundtask.BackgroundTaskRules
 import me.rerere.rikkahub.data.ai.transformers.AudioToTextTransformer
 import me.rerere.rikkahub.service.removeVoiceMessageMarkerForDisplay
 import me.rerere.rikkahub.ui.components.message.ChatMessageCopySheet
+import me.rerere.rikkahub.ui.components.richtext.LocalMarkdownImageMaxWidth
 import me.rerere.rikkahub.ui.components.richtext.MarkdownBlock
 import me.rerere.rikkahub.ui.components.richtext.ZoomableAsyncImage
 import me.rerere.rikkahub.ui.components.ui.UIAvatar
@@ -980,26 +982,8 @@ private fun UserMessageTurn(
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(if (wechatMode) 12.dp else 2.dp)
         ) {
-            val allImages = group.nodes.flatMap { node ->
-                node.currentMessage.parts.filterIsInstance<UIMessagePart.Image>()
-            }
-
-            if (allImages.isNotEmpty()) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    allImages.fastForEach { image ->
-                        ZoomableAsyncImage(
-                            model = image.url,
-                            contentDescription = null,
-                            modifier = Modifier
-                                .clip(MaterialTheme.shapes.medium)
-                                .height(72.dp)
-                        )
-                    }
-                }
-            }
+            // 用户发的图片不再单独铺 FlowRow：附件 md 链接（![image](file://...)）已拼进 Text part，
+            // 由下方 MarkdownBlock 统一渲染成气泡内大图。用户消息通过 LocalMarkdownImageMaxWidth 约束宽度。
 
             // 用户发送的附件（Document part）——按现有 Image 的同款模式在文字气泡之上铺一行，
             // 用现成 DocumentChip 只读展示（不传 onRemove），让用户能在对话列表里看到自己刚发的文件。
@@ -1137,14 +1121,18 @@ private fun UserMessageTurn(
                                             .padding(bottom = 4.dp)
                                     )
                                 }
-                                MarkdownBlock(
-                                    content = item.part.text.replaceRegexes(
-                                        assistant = assistant,
-                                        scope = AssistantAffectScope.USER,
-                                        visual = true,
-                                    ),
-                                    onClickCitation = {}
-                                )
+                                // 用户消息里拼接的附件 md 图（![image](file://...)）按微信发图宽度约束，
+                                // 与 wechatMode 无关——普通模式同样要避免撑满气泡的超大图。
+                                CompositionLocalProvider(LocalMarkdownImageMaxWidth provides 200.dp) {
+                                    MarkdownBlock(
+                                        content = item.part.text.replaceRegexes(
+                                            assistant = assistant,
+                                            scope = AssistantAffectScope.USER,
+                                            visual = true,
+                                        ),
+                                        onClickCitation = {}
+                                    )
+                                }
                             }
                         }
 

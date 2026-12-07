@@ -109,6 +109,13 @@ private val parser by lazy {
     MarkdownParser(flavour)
 }
 
+/**
+ * 约束 Markdown 内联图片（`![]()`）的最大显示宽度。null 表示不约束（默认，agent 回复图片走此路径）。
+ * 用户消息气泡里拼接的 `![image](file://...)` 通过 CompositionLocalProvider 传入较小值（如 200.dp），
+ * 让用户自拍图在气泡里呈现微信发图大小，而 agent 生图不受影响。
+ */
+val LocalMarkdownImageMaxWidth = compositionLocalOf<androidx.compose.ui.unit.Dp?> { null }
+
 private val INLINE_LATEX_REGEX = Regex("\\\\\\((.+?)\\\\\\)")
 private val BLOCK_LATEX_REGEX = Regex("\\\\\\[(.+?)\\\\\\]", RegexOption.DOT_MATCHES_ALL)
 // Matches <think>...</think> or <thinking>...</thinking> with optional closing tag
@@ -634,6 +641,7 @@ private fun MarkdownNode(
             val altText = node.findChildOfTypeRecursive(MarkdownElementTypes.LINK_TEXT)?.getTextInNode(content) ?: ""
             val imageUrl =
                 node.findChildOfTypeRecursive(MarkdownElementTypes.LINK_DESTINATION)?.getTextInNode(content) ?: ""
+            val maxImageWidth = LocalMarkdownImageMaxWidth.current
             Column(
                 modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -643,7 +651,10 @@ private fun MarkdownNode(
                     contentDescription = altText,
                     modifier = Modifier
                         .clip(AppShapes.Indicator)
-                        .widthIn(min = 120.dp)
+                        .then(
+                            if (maxImageWidth != null) Modifier.widthIn(max = maxImageWidth)
+                            else Modifier.widthIn(min = 120.dp)
+                        )
                         .heightIn(min = 120.dp),
                 )
             }
