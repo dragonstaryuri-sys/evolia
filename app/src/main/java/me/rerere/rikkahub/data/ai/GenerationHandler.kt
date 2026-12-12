@@ -2302,8 +2302,8 @@ class GenerationHandler(
             append("以下是可供参考的记忆片段.若记忆信息不足，需要获取更多记忆或详细记忆原文，请调用`retrieve_memory`工具.\n")
 
             if (boostedMemories.isNotEmpty()) {
-                append("### 今日会话梗概\n")
-                val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+                append("### 近期会话梗概\n")
+                val timeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm")
                     .withZone(ZoneId.systemDefault())
                 boostedMemories.forEach { memory ->
                     val timeStr = timeFormatter.format(Instant.ofEpochMilli(memory.timestamp))
