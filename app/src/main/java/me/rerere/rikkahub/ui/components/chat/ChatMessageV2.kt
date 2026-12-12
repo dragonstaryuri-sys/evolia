@@ -1302,6 +1302,8 @@ private sealed class AssistantRenderItem {
         override val isFirstInTurn: Boolean,
         override val isLastInTurn: Boolean,
         override val totalInTurn: Int,
+        // B 方案：true 表示这是工具循环之后产生的补充思考，展平时保留在原位（不提到队首）
+        var isPostToolReasoning: Boolean = false,
     ) : AssistantRenderItem()
 
     data class AudioItem(
@@ -1422,11 +1424,15 @@ private fun AssistantMessageTurn(
         wechatMode,
         effectiveDisplay.autoCloseThinking
     ) {
-        val flat = mutableListOf<AssistantRenderItem>()
+        var flat = mutableListOf<AssistantRenderItem>()
         // 后台任务卡片按 taskId 去重（turn 内）：任务创建返回与后续 get_background_task 查询结果
         // 都携带 task_id，卡片本身订阅 DB 实时状态，同一任务只保留首张（即创建时那张）即可，
         // 避免多次查询渲染出重复卡片。
         val seenBackgroundTaskIds = mutableSetOf<String>()
+        // B 方案：标记「已出现过工具」。工具循环之后模型产生的补充思考属于真实执行时间线，
+        // 保留在原位（下方）；只有「工具之前的开头思考」才在展平后统一提到队首，
+        // 修正 <think> 落在文本中后段被挤到正文下方的情况。
+        var seenToolCallOrResult = false
         group.filteredNodes.forEach { node ->
             node.currentMessage.parts.forEach { part ->
                 when (part) {
@@ -1443,7 +1449,10 @@ private fun AssistantMessageTurn(
                             flat += AssistantRenderItem.ReasoningItem(
                                 node = node, part = part,
                                 isFirstInTurn = false, isLastInTurn = false, totalInTurn = 0
-                            )
+                            ).also {
+                                // 工具之后才出现的思考属于补充思考，展平时不提到队首（保留真实时间线）
+                                it.isPostToolReasoning = seenToolCallOrResult
+                            }
                         }
                     }
                     is UIMessagePart.Audio -> {
@@ -1453,6 +1462,7 @@ private fun AssistantMessageTurn(
                         )
                     }
                     is UIMessagePart.ToolCall -> {
+                        seenToolCallOrResult = true
                         // share_episode 工具：电台分享卡片挂在 AI 消息的 ToolCall 上（assistant 消息必然渲染，
                         // 不依赖 TOOL 结果消息的可见性）；卡片自行校验节目与音频可用性。
                         // Radio 工具经 call_radio_tool 二段式执行（见 RadioAgentTools.kt），需同时识别两种挂载形式
@@ -1466,6 +1476,7 @@ private fun AssistantMessageTurn(
                         }
                     }
                     is UIMessagePart.ToolResult -> {
+                        seenToolCallOrResult = true
                         // camera_capture 工具：把拍下来的照片直接渲染在 AI 回复气泡里
                         if (part.toolName == "camera_capture") {
                             val contentObj = part.content as? JsonObject
@@ -1526,6 +1537,14 @@ private fun AssistantMessageTurn(
                     isFirstInTurn = false, isLastInTurn = false, totalInTurn = 0
                 )
             }
+        }
+        // B 方案：把「开头思考」（非补充思考）统一提到队首，修正 <think> 落在正文之后被挤到下方的情况；
+        // 补充思考（isPostToolReasoning）保持在原位，保留工具循环的真实执行时间线。
+        val leadingReasoning =
+            flat.filterIsInstance<AssistantRenderItem.ReasoningItem>().filter { !it.isPostToolReasoning }
+        if (leadingReasoning.isNotEmpty()) {
+            val rest = flat.filter { it !is AssistantRenderItem.ReasoningItem || it.isPostToolReasoning }
+            flat = (leadingReasoning + rest).toMutableList()
         }
         val total = flat.size
         flat.mapIndexed { index, item ->

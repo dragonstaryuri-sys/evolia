@@ -44,7 +44,7 @@ android {
         minSdk = 28
         targetSdk = 36
         versionCode = 43
-        versionName = "4.9.0"
+        versionName = "4.9.0.2"
         buildConfigField("String", "GITHUB_REPO", "\"dragonstaryuri-sys/evolia\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
