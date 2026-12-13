@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 浮岛底部阴影占位：岛体下方的一枚椭圆，表示浮岛悬浮 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <solid android:color="#26000000" />
+</shape>

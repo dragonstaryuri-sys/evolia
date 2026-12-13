@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 浮岛小组件文案配色（深色模式，与 IslandWidgetContent 中的夜间值保持一致） -->
+<resources>
+    <color name="widget_island_text_primary">#EEF0FF</color>
+    <color name="widget_island_text_secondary">#B4B8D9</color>
+    <color name="widget_island_text_accent">#CBBEFF</color>
+    <!-- 寄语中号便签专用（夜间，与 IslandWidgetContent 的 Note* ColorProvider 一致） -->
+    <color name="widget_quote_note_paper">#4A4436</color>
+    <color name="widget_quote_note_body">#E8E2CC</color>
+    <color name="widget_quote_note_brand">#C4CDA8</color>
+    <color name="widget_quote_note_caption">#B5B29A</color>
+    <color name="widget_quote_note_divider">#5A5444</color>
+    <color name="widget_quote_note_tape">#998FAA7A</color>
+</resources>

@@ -1083,4 +1083,124 @@ Agent 保存的未發佈節目會出現在這裡</string>
   <string name="extension_type_tool_extension">拓展工具</string>
   <string name="extension_kind_mini_apps">小應用</string>
   <string name="extension_kind_tools">工具</string>
+
+  <!-- ===== 桌面小工具（浮島）===== -->
+  <string name="widget_island_anniversary_small_name">紀念日（小號）</string>
+  <string name="widget_island_anniversary_medium_name">紀念日（中號）</string>
+  <string name="widget_island_quote_medium_name">每日寄語（中號）</string>
+  <string name="widget_island_quote_large_name">每日寄語（大號）</string>
+  <string name="widget_island_anniversary_description">相伴天數與最近的紀念日倒數</string>
+  <string name="widget_island_quote_description">顯示 Evolia 為你準備的每日寄語</string>
+  <string name="widget_island_companion_days_unset">設定相伴日期</string>
+  <string name="widget_island_next_anniversary_fmt">下一紀念日：%1$s</string>
+  <string name="widget_island_default_quote">我們不是生來完整，而是在與世界的碰撞中，不斷成長為更好的自己。</string>
+  <string name="widget_island_quote_author_fmt">—— %1$s</string>
+  <string name="widget_island_anniversary_name_separator">、</string>
+  <string name="widget_island_figure_cd">浮島形象</string>
+  <string name="widget_island_preview_days">相伴 365 天</string>
+  <string name="widget_island_preview_next_anniversary">下一紀念日：初次相遇</string>
+  <string name="widget_island_preview_countdown">還有 12 天</string>
+  <string name="widget_island_preview_author">—— Evolia</string>
+  <string name="widget_island_note_subtitle">給你的一張小便籤</string>
+  <plurals name="widget_island_companion_days">
+    <item quantity="other">相伴 %1$d 天</item>
+  </plurals>
+  <plurals name="widget_island_countdown">
+    <item quantity="other">還有 %1$d 天</item>
+  </plurals>
+  <string name="widget_island_journey_label">我們的旅程</string>
+  <string name="widget_island_companion_caption">相伴天數</string>
+  <string name="widget_island_companion_time_caption">相伴時光</string>
+  <string name="widget_island_companion_days_unit">天</string>
+  <string name="widget_island_countdown_caption_fmt">距離%1$s</string>
+  <string name="widget_island_countdown_hint">期待下一次慶祝 ♡</string>
+
+  <!-- ===== 桌面小工具管理頁（設定 → 擴充服務）===== -->
+  <string name="setting_widget_page_entry">桌面小工具</string>
+  <string name="setting_widget_page_entry_desc">紀念日與每日寄語小工具、浮島形象</string>
+  <string name="setting_widget_page_title">桌面小工具</string>
+  <string name="setting_widget_hint_add">在桌面長按空白處 →「小工具」→ Evolia，可新增「紀念日」與「每日寄語」小工具，每種可以有多個。</string>
+  <string name="setting_widget_group_anniversary">紀念日小工具</string>
+  <string name="setting_widget_companion_date">相伴日期</string>
+  <string name="setting_widget_companion_date_manual_fmt">%1$s · %2$s</string>
+  <string name="setting_widget_companion_date_auto_fmt">%1$s · %2$s（%3$s）</string>
+  <string name="setting_widget_companion_date_auto_note">自動：主 Agent 第一條對話</string>
+  <string name="setting_widget_companion_date_unset">還沒有取得到與主 Agent 的第一條對話，請手動設定相伴日期</string>
+  <string name="setting_widget_companion_date_reset_auto">恢復自動</string>
+  <string name="setting_widget_countdown">紀念日倒數</string>
+  <string name="setting_widget_countdown_desc">在中號紀念日小工具上顯示下一紀念日與倒數，不影響相伴天數</string>
+  <string name="setting_widget_next_anniversary">下一紀念日</string>
+  <string name="setting_widget_next_anniversary_fmt">%1$s · %2$s · %3$s</string>
+  <string name="setting_widget_next_anniversary_none">尚無紀念日，可在里程碑管理中把需要每年紀念的事件標記為紀念日</string>
+  <string name="setting_widget_milestone_manage">里程碑管理</string>
+  <string name="setting_widget_milestone_manage_desc">管理里程碑與紀念日標記</string>
+  <string name="setting_widget_group_figure">浮島形象</string>
+  <string name="setting_widget_figure_desc">上傳一張透明 PNG，顯示在小工具的浮島上。正式浮島形象完成後會自動替換佔位背景。</string>
+  <string name="setting_widget_figure_upload">上傳形象</string>
+  <string name="setting_widget_figure_replace">替換形象</string>
+  <string name="setting_widget_figure_offset_label">形象上下位置</string>
+  <string name="setting_widget_figure_offset_value">偏移：%1$d dp</string>
+  <string name="setting_widget_figure_clear">清除形象</string>
+  <string name="setting_widget_figure_none">尚未上傳形象</string>
+  <string name="setting_widget_figure_import_success">浮島形象已更新</string>
+  <string name="setting_widget_figure_import_too_large">圖片超過 25 MB，請換一張</string>
+  <string name="setting_widget_figure_import_unreadable">無法讀取這張圖片，請換一張 PNG</string>
+  <string name="setting_widget_figure_import_failed">圖片匯入失敗，請重試</string>
+  <string name="setting_widget_save_failed">儲存失敗，請重試</string>
+  <plurals name="setting_widget_days_together">
+    <item quantity="other">已相伴 %1$d 天</item>
+  </plurals>
+  <plurals name="setting_widget_countdown_days">
+    <item quantity="other">還有 %1$d 天</item>
+  </plurals>
+
+  <!-- ===== 里程碑管理 ===== -->
+  <string name="assistant_milestone_page_title">里程碑管理</string>
+  <string name="assistant_milestone_edit_title_new">新增里程碑</string>
+  <string name="assistant_milestone_edit_title_edit">編輯里程碑</string>
+  <string name="assistant_milestone_empty">還沒有里程碑</string>
+  <string name="assistant_milestone_add">新增里程碑</string>
+  <string name="assistant_milestone_anniversary_badge">紀念日</string>
+  <string name="assistant_milestone_delete_cd">刪除里程碑</string>
+  <string name="assistant_milestone_delete_confirm_title">刪除這條里程碑？</string>
+  <string name="assistant_milestone_delete_confirm_text">刪除後無法恢復。</string>
+  <string name="assistant_milestone_delete_confirm_text_agent">這條是我記錄的里程碑，刪除後無法恢復。</string>
+  <string name="assistant_milestone_delete_failed">刪除失敗，請重試</string>
+  <string name="assistant_milestone_footer">這些里程碑是我們共同記錄的經歷，點擊右側按鈕即可刪除，刪除前會再次確認</string>
+  <string name="assistant_milestone_not_found">這條里程碑已不存在</string>
+  <string name="assistant_milestone_field_title">標題</string>
+  <string name="assistant_milestone_field_title_placeholder">如：第一次旅行 / 確立關係</string>
+  <string name="assistant_milestone_field_date">日期</string>
+  <string name="assistant_milestone_field_date_unset">請選擇日期</string>
+  <string name="assistant_milestone_field_content">內容</string>
+  <string name="assistant_milestone_field_anniversary">紀念日</string>
+  <string name="assistant_milestone_field_anniversary_desc">每年重複，顯示在桌面小工具的紀念日倒數中</string>
+  <string name="assistant_milestone_action_save">儲存</string>
+  <string name="assistant_milestone_action_cancel">取消</string>
+  <string name="assistant_milestone_validate_title_required">請填寫標題</string>
+  <string name="assistant_milestone_validate_content_required">請填寫內容</string>
+  <string name="assistant_milestone_validate_date_required">請選擇日期</string>
+  <string name="assistant_milestone_save_failed">儲存失敗，內容已保留，請重試</string>
+  <string name="assistant_milestone_discard_title">放棄修改？</string>
+  <string name="assistant_milestone_discard_text">目前內容尚未儲存，離開後將遺失本次修改。</string>
+  <string name="assistant_milestone_discard_stay">繼續編輯</string>
+  <string name="assistant_milestone_discard_leave">放棄修改</string>
+
+  <!-- ===== 詳細頁「關係與記憶」分類 ===== -->
+  <string name="assistant_detail_group_relation_memory">關係與記憶</string>
+  <string name="assistant_detail_milestone_manage_title">里程碑管理</string>
+  <string name="assistant_detail_milestone_manage_desc">記錄重要經歷，標記每年紀念的日子</string>
+  <string name="assistant_detail_master_memory_title">關係檔案管理</string>
+  <string name="assistant_detail_master_memory_desc">查看與更新 TA 維護的關係檔案</string>
+  <string name="assistant_detail_memory_manage_title">記憶管理</string>
+  <string name="assistant_detail_memory_manage_desc">查看、新增與整理已儲存的記憶</string>
+  <string name="assistant_detail_memory_settings_title">記憶設定</string>
+  <string name="assistant_detail_memory_settings_desc">設定記憶規則與檢索參數</string>
+  <string name="assistant_memory_section_master_disabled">記憶功能未開啟，開啟後即可查看與更新關係檔案</string>
+  <string name="assistant_memory_section_manage_disabled">記憶功能未開啟，開啟後即可管理已儲存的記憶</string>
+  <string name="assistant_memory_section_go_settings">前往記憶設定</string>
+
+  <!-- ===== 每日寄語定時任務預設 ===== -->
+  <string name="agent_task_preset_daily_quote">每日寄語</string>
+  <string name="agent_task_instruction_daily_quote">生成一條適合顯示在 Evolia 桌面小工具中的每日寄語（建議 30~60 字，溫暖、簡潔），並透過 device_control 的 UPDATE_DAILY_QUOTE 操作（參數 quote 為寄語正文，signature 為署名，預設 Evolia）更新。更新成功後只需簡短確認，不必重複寄語全文。</string>
 </resources>

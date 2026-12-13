@@ -41,6 +41,8 @@ import me.rerere.rikkahub.ui.components.ai.ModelSelector
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.nav.OneUITopAppBar
 import me.rerere.rikkahub.ui.theme.AppShapes
+import me.rerere.rikkahub.data.widget.DailyQuoteRules
+import java.time.ZoneId
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 import org.koin.core.parameter.parametersOf
@@ -129,6 +131,14 @@ fun AssistantAgentTaskPage(assistantId: String) {
     }
 }
 
+/** 新建任务弹窗里的快捷预置项：点击后填入名称 / 重复间隔 / 指令，可选的建议首次执行时间 */
+private data class TaskPreset(
+    val name: String,
+    val interval: Long,
+    val instruction: String,
+    val scheduledTime: Long? = null
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CreateTaskDialog(
@@ -186,28 +196,39 @@ private fun CreateTaskDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     val presets = mutableListOf(
-                        Triple(stringResource(R.string.agent_task_preset_good_night), 86400000L, "提醒用户该睡觉了"),
-                        Triple(stringResource(R.string.agent_task_preset_good_morning), 86400000L, "给用户发一个早安问候"),
-                        Triple(stringResource(R.string.agent_task_preset_weekly_report), 604800000L, "总结用户本周作息情况")
+                        TaskPreset(stringResource(R.string.agent_task_preset_good_night), 86400000L, "提醒用户该睡觉了"),
+                        TaskPreset(stringResource(R.string.agent_task_preset_good_morning), 86400000L, "给用户发一个早安问候"),
+                        TaskPreset(stringResource(R.string.agent_task_preset_weekly_report), 604800000L, "总结用户本周作息情况")
                     )
 
-                    // 仅为主智能体添加记忆整理预置
+                    // 仅为主智能体添加记忆整理 / 每日寄语预置
                     if (isMainAgent) {
-                        presets.add(0, Triple(
+                        presets.add(0, TaskPreset(
+                            stringResource(R.string.agent_task_preset_daily_quote),
+                            86400000L,
+                            stringResource(R.string.agent_task_instruction_daily_quote),
+                            // 建议每天 23:59 生成，寄语在第二天展示
+                            DailyQuoteRules.nextDailyQuoteRunTime(
+                                System.currentTimeMillis(),
+                                ZoneId.systemDefault()
+                            )
+                        ))
+                        presets.add(0, TaskPreset(
                             stringResource(R.string.agent_task_preset_memory_consolidation),
                             86400000L,
                             stringResource(R.string.agent_task_instruction_memory_consolidation)
                         ))
                     }
 
-                    presets.forEach { (name, interval, desc) ->
+                    presets.forEach { preset ->
                         SuggestionChip(
                             onClick = {
-                                taskName = name
-                                repeatInterval = interval
-                                instruction = desc
+                                taskName = preset.name
+                                repeatInterval = preset.interval
+                                instruction = preset.instruction
+                                preset.scheduledTime?.let { scheduledTime = it }
                             },
-                            label = { Text(name, maxLines = 1) }
+                            label = { Text(preset.name, maxLines = 1) }
                         )
                     }
                 }

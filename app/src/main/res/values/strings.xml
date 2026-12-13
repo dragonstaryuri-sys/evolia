@@ -1429,7 +1429,7 @@
   <string name="setting_page_email_service">Email Service</string>
 <!-- Extension services & printer -->
   <string name="setting_page_extension_service">Extension Services</string>
-  <string name="setting_page_extension_service_desc">Search, email and printer services</string>
+  <string name="setting_page_extension_service_desc">Configure various extension services, such as email, search, widgets, etc.</string>
   <string name="setting_extensions_title">Extension Services</string>
   <string name="setting_extensions_group">Services</string>
   <string name="setting_extensions_search_status_fmt">Current: %1$s</string>
@@ -2652,4 +2652,131 @@ It will show here once you play an episode</string>
   <string name="extension_type_tool_extension">Tool Extension</string>
   <string name="extension_kind_mini_apps">Mini Apps</string>
   <string name="extension_kind_tools">Tools</string>
+
+  <!-- ===== Home screen widgets (island) ===== -->
+  <string name="widget_island_anniversary_small_name">Anniversary (Small)</string>
+  <string name="widget_island_anniversary_medium_name">Anniversary (Medium)</string>
+  <string name="widget_island_quote_medium_name">Daily Quote (Medium)</string>
+  <string name="widget_island_quote_large_name">Daily Quote (Large)</string>
+  <string name="widget_island_anniversary_description">Days together and the countdown to your next anniversary</string>
+  <string name="widget_island_quote_description">Shows the daily quote from Evolia</string>
+  <string name="widget_island_companion_days_unset">Set your companion date</string>
+  <string name="widget_island_next_anniversary_fmt">Next anniversary: %1$s</string>
+  <string name="widget_island_default_quote">We are not born whole; through our collisions with the world, we keep growing into better versions of ourselves.</string>
+  <string name="widget_island_quote_author_fmt">— %1$s</string>
+  <string name="widget_island_anniversary_name_separator">,\u0020</string>
+  <string name="widget_island_figure_cd">Island figure</string>
+  <string name="widget_island_preview_days">365 days together</string>
+  <string name="widget_island_preview_next_anniversary">Next anniversary: First meeting</string>
+  <string name="widget_island_preview_countdown">12 days to go</string>
+  <string name="widget_island_preview_author">— Evolia</string>
+  <string name="widget_island_note_subtitle">A LITTLE NOTE FOR YOU</string>
+  <plurals name="widget_island_companion_days">
+    <item quantity="one">%1$d day together</item>
+    <item quantity="other">%1$d days together</item>
+  </plurals>
+  <plurals name="widget_island_countdown">
+    <item quantity="one">%1$d day to go</item>
+    <item quantity="other">%1$d days to go</item>
+  </plurals>
+  <!-- Medium anniversary: big number + small caption layout -->
+  <string name="widget_island_journey_label">OUR JOURNEY</string>
+  <string name="widget_island_companion_caption">days together</string>
+  <!-- Small widget: 数字下方辅助小字 -->
+  <string name="widget_island_companion_time_caption">Our time together</string>
+  <!-- 小号组件：数字后紧跟的「天」单位小字 -->
+  <string name="widget_island_companion_days_unit">days</string>
+  <string name="widget_island_countdown_caption_fmt">Until %1$s</string>
+  <string name="widget_island_countdown_hint">Looking forward to the next celebration ♡</string>
+
+  <!-- ===== Home screen widget settings (Settings → Services) ===== -->
+  <string name="setting_widget_page_entry">Home screen widgets</string>
+  <string name="setting_widget_page_entry_desc">Anniversary &amp; daily quote widgets, island figure</string>
+  <string name="setting_widget_page_title">Home screen widgets</string>
+  <string name="setting_widget_hint_add">Long-press an empty spot on your home screen → Widgets → Evolia to add the Anniversary and Daily Quote widgets. You can add more than one of each.</string>
+  <string name="setting_widget_group_anniversary">Anniversary widget</string>
+  <string name="setting_widget_companion_date">Companion date</string>
+  <string name="setting_widget_companion_date_manual_fmt">%1$s · %2$s</string>
+  <string name="setting_widget_companion_date_auto_fmt">%1$s · %2$s (%3$s)</string>
+  <string name="setting_widget_companion_date_auto_note">automatic: first chat with the main Agent</string>
+  <string name="setting_widget_companion_date_unset">No first chat with the main Agent yet. Set the companion date manually.</string>
+  <string name="setting_widget_companion_date_reset_auto">Reset to automatic</string>
+  <string name="setting_widget_countdown">Anniversary countdown</string>
+  <string name="setting_widget_countdown_desc">Shows the next anniversary and countdown on the medium Anniversary widget. Days together are always shown.</string>
+  <string name="setting_widget_next_anniversary">Next anniversary</string>
+  <string name="setting_widget_next_anniversary_fmt">%1$s · %2$s · %3$s</string>
+  <string name="setting_widget_next_anniversary_none">No anniversaries yet. Mark the events worth celebrating every year in Milestones.</string>
+  <string name="setting_widget_milestone_manage">Milestones</string>
+  <string name="setting_widget_milestone_manage_desc">Manage milestones and anniversary marks</string>
+  <string name="setting_widget_group_figure">Island figure</string>
+  <string name="setting_widget_figure_desc">Upload a transparent PNG to display on the widget\'s island. The placeholder background will be replaced once the final island art is ready.</string>
+  <string name="setting_widget_figure_upload">Upload</string>
+  <string name="setting_widget_figure_replace">Replace</string>
+  <string name="setting_widget_figure_offset_label">Figure vertical position</string>
+  <string name="setting_widget_figure_offset_value">Offset: %1$d dp</string>
+  <string name="setting_widget_figure_clear">Remove</string>
+  <string name="setting_widget_figure_none">No figure yet</string>
+  <string name="setting_widget_figure_import_success">Island figure updated</string>
+  <string name="setting_widget_figure_import_too_large">This image is larger than 25 MB. Please choose another one.</string>
+  <string name="setting_widget_figure_import_unreadable">This image can\'t be read. Please choose a PNG.</string>
+  <string name="setting_widget_figure_import_failed">Couldn\'t import the image. Please try again.</string>
+  <string name="setting_widget_save_failed">Couldn\'t save. Please try again.</string>
+  <plurals name="setting_widget_days_together">
+    <item quantity="one">%1$d day together</item>
+    <item quantity="other">%1$d days together</item>
+  </plurals>
+  <plurals name="setting_widget_countdown_days">
+    <item quantity="one">%1$d day to go</item>
+    <item quantity="other">%1$d days to go</item>
+  </plurals>
+
+  <!-- ===== Milestone management ===== -->
+  <string name="assistant_milestone_page_title">Milestones</string>
+  <string name="assistant_milestone_edit_title_new">New milestone</string>
+  <string name="assistant_milestone_edit_title_edit">Edit milestone</string>
+  <string name="assistant_milestone_empty">No milestones yet</string>
+  <string name="assistant_milestone_add">New milestone</string>
+  <string name="assistant_milestone_anniversary_badge">Anniversary</string>
+  <string name="assistant_milestone_delete_cd">Delete milestone</string>
+  <string name="assistant_milestone_delete_confirm_title">Delete this milestone?</string>
+  <string name="assistant_milestone_delete_confirm_text">This can\'t be undone.</string>
+  <string name="assistant_milestone_delete_confirm_text_agent">This was recorded by me. Deleting it can\'t be undone.</string>
+  <string name="assistant_milestone_delete_failed">Couldn\'t delete. Please try again.</string>
+  <string name="assistant_milestone_footer">These milestones are the story we have recorded together. Tap the delete button to remove any of them — you\'ll be asked to confirm first.</string>
+  <string name="assistant_milestone_not_found">This milestone no longer exists</string>
+  <string name="assistant_milestone_field_title">Title</string>
+  <string name="assistant_milestone_field_title_placeholder">e.g. First trip / Getting together</string>
+  <string name="assistant_milestone_field_date">Date</string>
+  <string name="assistant_milestone_field_date_unset">Pick a date</string>
+  <string name="assistant_milestone_field_content">Description</string>
+  <string name="assistant_milestone_field_anniversary">Anniversary</string>
+  <string name="assistant_milestone_field_anniversary_desc">Repeats every year and appears in the widget\'s anniversary countdown</string>
+  <string name="assistant_milestone_action_save">Save</string>
+  <string name="assistant_milestone_action_cancel">Cancel</string>
+  <string name="assistant_milestone_validate_title_required">Please enter a title</string>
+  <string name="assistant_milestone_validate_content_required">Please enter a description</string>
+  <string name="assistant_milestone_validate_date_required">Please pick a date</string>
+  <string name="assistant_milestone_save_failed">Couldn\'t save. Your edits are kept — please try again.</string>
+  <string name="assistant_milestone_discard_title">Discard changes?</string>
+  <string name="assistant_milestone_discard_text">Your changes aren\'t saved yet. If you leave, they\'ll be lost.</string>
+  <string name="assistant_milestone_discard_stay">Keep editing</string>
+  <string name="assistant_milestone_discard_leave">Discard changes</string>
+
+  <!-- ===== Assistant detail: "Relationship & Memory" group ===== -->
+  <string name="assistant_detail_group_relation_memory">Relationship &amp; Memory</string>
+  <string name="assistant_detail_milestone_manage_title">Milestones</string>
+  <string name="assistant_detail_milestone_manage_desc">Record the moments that matter and mark yearly anniversaries</string>
+  <string name="assistant_detail_master_memory_title">Relationship Profile</string>
+  <string name="assistant_detail_master_memory_desc">View and update the relationship profile</string>
+  <string name="assistant_detail_memory_manage_title">Memories</string>
+  <string name="assistant_detail_memory_manage_desc">View, add and tidy the memories that are stored</string>
+  <string name="assistant_detail_memory_settings_title">Memory Settings</string>
+  <string name="assistant_detail_memory_settings_desc">Configure memory rules and retrieval settings</string>
+  <string name="assistant_memory_section_master_disabled">Memory is off. Turn it on to view and update the relationship profile.</string>
+  <string name="assistant_memory_section_manage_disabled">Memory is off. Turn it on to manage stored memories.</string>
+  <string name="assistant_memory_section_go_settings">Go to memory settings</string>
+
+  <!-- ===== Daily quote scheduled task preset ===== -->
+  <string name="agent_task_preset_daily_quote">Daily quote</string>
+  <string name="agent_task_instruction_daily_quote">Write a daily quote suitable for the Evolia home screen widget (around 30–60 characters, warm and concise), then update it with the UPDATE_DAILY_QUOTE action of device_control (quote = the quote text, signature = the attribution, defaults to Evolia). After a successful update, just confirm briefly — do not repeat the whole quote.</string>
 </resources>

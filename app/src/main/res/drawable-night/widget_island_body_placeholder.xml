@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 浮岛主体占位（深色模式配色） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp"
+    android:height="56dp"
+    android:viewportWidth="120"
+    android:viewportHeight="56">
+    <path
+        android:fillColor="#4B4670"
+        android:pathData="M60,56 C44,50 30,38 20,22 L100,22 C90,38 76,50 60,56 Z" />
+    <path
+        android:fillColor="#3F7A5C"
+        android:pathData="M8,22 A52,13 0 1 0 112,22 A52,13 0 1 0 8,22 Z" />
+</vector>

@@ -61,6 +61,9 @@ import me.rerere.ai.provider.ProviderManager
 import me.rerere.rikkahub.core.data.db.repository.GenMediaRepository
 import me.rerere.rikkahub.data.datastore.findModelById
 import me.rerere.rikkahub.data.datastore.findProvider
+import me.rerere.rikkahub.data.widget.CompanionDateRules
+import me.rerere.rikkahub.data.widget.DailyQuoteRules
+import me.rerere.rikkahub.data.widget.IslandWidgetController
 import me.rerere.ai.provider.ImageGenerationParams
 import me.rerere.ai.ui.ImageAspectRatio
 import me.rerere.ai.ui.ImageGenerationItem
@@ -302,6 +305,7 @@ fun rememberLocalTools(): LocalTools {
     val appLockRepository = koinInject<AppLockRepository>()
     val plannerFacade = koinInject<PlannerFacade>()
     val printTaskManager = koinInject<PrintTaskManager>()
+    val islandWidgetController = koinInject<IslandWidgetController>()
 
     return remember {
         LocalTools(
@@ -321,7 +325,8 @@ fun rememberLocalTools(): LocalTools {
             profileHistoryRepo,
             appLockRepository,
             plannerFacade,
-            printTaskManager
+            printTaskManager,
+            islandWidgetController
         )
     }
 }
@@ -343,7 +348,8 @@ class LocalTools(
     private val profileHistoryRepo: ProfileHistoryRepository,
     private val appLockRepository: AppLockRepository,
     private val plannerFacade: PlannerFacade,
-    private val printTaskManager: PrintTaskManager
+    private val printTaskManager: PrintTaskManager,
+    private val islandWidgetController: IslandWidgetController
 ) {
     val javascriptTool by lazy {
         Tool(
@@ -756,7 +762,7 @@ class LocalTools(
             ),
             Tool(
                 name = "device_control",
-                description = "在用户的手机上执行系统级全局操作。当需要主动干预时（例如：为睡眠管理锁定屏幕、返回主屏幕以停止使用、打开特定 App、锁定某个应用让用户暂时无法使用）使用。部分操作需要开启无障碍服务。支持的命令：LOCK_SCREEN（锁屏）, GO_HOME（回主页）, BACK（返回）, OPEN_APP（打开应用）, APP_LOCK（锁定应用，时间范围内打开会显示遮罩）, APP_UNLOCK（解锁应用，删除整条锁记录）, APP_LOCK_PAUSE（临时暂停某应用的锁 N 分钟，到期自动恢复，不删除锁）, APP_LOCK_UPDATE_TIME（仅修改锁定时间窗口，不动 prompt_message/emoji/遮罩图/解锁条件）。",
+                description = "在用户的手机上执行系统级全局操作。当需要主动干预时（例如：为睡眠管理锁定屏幕、返回主屏幕以停止使用、打开特定 App、锁定某个应用让用户暂时无法使用）使用，也可用于更新 Evolia 桌面小组件的每日寄语。部分操作需要开启无障碍服务。支持的命令：LOCK_SCREEN（锁屏）, GO_HOME（回主页）, BACK（返回）, OPEN_APP（打开应用）, APP_LOCK（锁定应用，时间范围内打开会显示遮罩）, APP_UNLOCK（解锁应用，删除整条锁记录）, APP_LOCK_PAUSE（临时暂停某应用的锁 N 分钟，到期自动恢复，不删除锁）, APP_LOCK_UPDATE_TIME（仅修改锁定时间窗口，不动 prompt_message/emoji/遮罩图/解锁条件）, UPDATE_DAILY_QUOTE（更新桌面小组件的每日寄语，不依赖无障碍服务）。",
                 parameters = {
                     InputSchema.Obj(
                         properties = buildJsonObject {
@@ -773,7 +779,8 @@ class LocalTools(
                                             JsonPrimitive("APP_LOCK"),
                                             JsonPrimitive("APP_UNLOCK"),
                                             JsonPrimitive("APP_LOCK_PAUSE"),
-                                            JsonPrimitive("APP_LOCK_UPDATE_TIME")
+                                            JsonPrimitive("APP_LOCK_UPDATE_TIME"),
+                                            JsonPrimitive("UPDATE_DAILY_QUOTE")
                                         )
                                     )
                                 )
@@ -815,6 +822,14 @@ class LocalTools(
                                 put("type", "string")
                                 put("description", "仅在 command=APP_LOCK 时可选。显示在遮罩上的一个 emoji 或颜文字（只能放一个）。不填则不显示。")
                             })
+                            put("quote", buildJsonObject {
+                                put("type", "string")
+                                put("description", "仅在 command=UPDATE_DAILY_QUOTE 时必填。展示在桌面便签小组件上的每日寄语正文，建议 50~80 字；超过 120 字会被直接拒绝（不写入，旧寄语保持不变）。")
+                            })
+                            put("signature", buildJsonObject {
+                                put("type", "string")
+                                put("description", "仅在 command=UPDATE_DAILY_QUOTE 时可选。寄语的署名，不填默认为 Evolia。")
+                            })
                         },
                         required = listOf("command")
                     )
@@ -835,6 +850,10 @@ class LocalTools(
                     }
                     if (command == "APP_LOCK_UPDATE_TIME") {
                         return@Tool handleAppLockUpdateTime(it.jsonObject)
+                    }
+                    // 每日寄语只写应用内数据，不依赖无障碍服务
+                    if (command == "UPDATE_DAILY_QUOTE") {
+                        return@Tool handleUpdateDailyQuote(it.jsonObject)
                     }
 
                     // 对于简单的打开 App，如果不在无障碍服务中也能尝试直接执行
@@ -873,6 +892,36 @@ class LocalTools(
                 }
             )
         )
+    }
+
+    /**
+     * 处理 UPDATE_DAILY_QUOTE：校验并写入最新每日寄语（应用级数据，只保留最新一条，不保留历史），
+     * 成功后刷新所有每日寄语小组件；校验失败时不写入，旧寄语保持不变。
+     */
+    private suspend fun handleUpdateDailyQuote(args: JsonObject): JsonObject {
+        val validation = islandWidgetController.updateDailyQuote(
+            quote = args["quote"]?.jsonPrimitive?.contentOrNull,
+            author = args["signature"]?.jsonPrimitive?.contentOrNull
+        )
+        return when (validation) {
+            is DailyQuoteRules.Validation.Valid -> buildJsonObject {
+                put("success", true)
+                put("message", "每日寄语已更新，桌面小组件会显示最新内容。")
+            }
+
+            is DailyQuoteRules.Validation.Invalid -> buildJsonObject {
+                put(
+                    "error",
+                    when (validation.reason) {
+                        DailyQuoteRules.Reason.EMPTY -> "寄语内容不能为空"
+                        DailyQuoteRules.Reason.QUOTE_TOO_LONG ->
+                            "寄语过长，最多 ${DailyQuoteRules.MAX_QUOTE_LENGTH} 字，请精简后再试"
+                        DailyQuoteRules.Reason.AUTHOR_TOO_LONG ->
+                            "署名过长，最多 ${DailyQuoteRules.MAX_AUTHOR_LENGTH} 字"
+                    }
+                )
+            }
+        }
     }
 
     /**
@@ -2345,11 +2394,19 @@ class LocalTools(
         )
     }
 
+    /**
+     * milestone_manager：记录并管理关系里程碑。
+     *
+     * 作用域是「主 Agent 视角」：Agent 自己创建的记录 + 用户在里程碑管理页创建的记录
+     * （assistant_id = MilestoneEntity.USER_SOURCE_ID）。list / update / delete 都只作用于这个范围，
+     * 其他 Agent 的记录一律视为不存在；list 不返回 assistantId、createdAt 等内部字段。
+     */
     fun getMilestoneTools(assistantId: Uuid): List<Tool> {
+        val assistantIdStr = assistantId.toString()
         return listOf(
             Tool(
                 name = "milestone_manager",
-                description = "记录并管理关系发展中的重大里程碑。里程碑指重塑“我们”定义或轨迹的事件或永久性的约定，包括：关系定位（你和用户的关系定位发生变化，如：朋友->恋人，助手->家人）、认知（认知发生重大变化）、承诺（形成新长期约定）、情感（互动方式更加深入、情感更加浓厚）、身份（披露自我身份相关变化）。",
+                description = "记录并管理关系发展中的重大里程碑。里程碑指重塑“我们”定义或轨迹的事件或永久性的约定，包括：关系定位（你和用户的关系定位发生变化，如：朋友->恋人，助手->家人）、认知（认知发生重大变化）、承诺（形成新长期约定）、情感（互动方式更加深入、情感更加浓厚）、身份（披露自我身份相关变化）。其中需要每年记住或庆祝的事件（如初次相遇、确立关系、重要的约定）才设置为纪念日（isAnniversary=true），普通里程碑不要标记。",
                 parameters = {
                     InputSchema.Obj(
                         properties = buildJsonObject {
@@ -2374,7 +2431,7 @@ class LocalTools(
                             })
                             put("time", buildJsonObject {
                                 put("type", "string")
-                                put("description", "事件发生的时间 (YYYY-MM-DD)，在 add 和 update 时必填")
+                                put("description", "事件发生的时间 (YYYY-MM-DD)，在 add 时必填，update 时可选")
                             })
                             put("label", buildJsonObject {
                                 put("type", "string")
@@ -2386,6 +2443,10 @@ class LocalTools(
                             put("description", buildJsonObject {
                                 put("type", "string")
                                 put("description", "事件的详细背景或经过，新增时必填")
+                            })
+                            put("isAnniversary", buildJsonObject {
+                                put("type", "boolean")
+                                put("description", "是否为纪念日。只有需要每年记住或庆祝的事件才设为 true（会显示在桌面小组件的纪念日倒计时里），普通里程碑保持 false。add 时可选（默认 false），update 时传入才会修改该标记。")
                             })
                         },
                         required = listOf("action")
@@ -2403,18 +2464,22 @@ class LocalTools(
                                 if (time.isBlank() || label.isBlank() || description.isBlank()) {
                                     return@Tool buildJsonObject { put("error", "添加记录时缺少核心信息（时间、标签或描述）") }
                                 }
+                                if (CompanionDateRules.parseDate(time) == null) {
+                                    return@Tool buildJsonObject { put("error", "时间格式不正确，请使用 YYYY-MM-DD") }
+                                }
                                 val milestone = MilestoneEntity(
-                                    assistantId = assistantId.toString(),
-                                    time = time,
-                                    label = label,
-                                    description = description
+                                    assistantId = assistantIdStr,
+                                    time = time.trim(),
+                                    label = label.trim(),
+                                    description = description.trim(),
+                                    isAnniversary = json["isAnniversary"]?.jsonPrimitive?.booleanOrNull ?: false
                                 )
                                 milestoneRepo.addMilestone(milestone)
                                 buildJsonObject { put("success", true); put("id", milestone.id) }
                             }
 
                             "list" -> {
-                                val milestones = milestoneRepo.getMilestones(assistantId.toString())
+                                val milestones = milestoneRepo.getMilestonesWithUser(assistantIdStr)
                                 buildJsonObject {
                                     put("milestones", JsonArray(milestones.map { m ->
                                         buildJsonObject {
@@ -2422,6 +2487,7 @@ class LocalTools(
                                             put("time", m.time)
                                             put("label", m.label)
                                             put("description", m.description)
+                                            put("isAnniversary", m.isAnniversary)
                                         }
                                     }))
                                 }
@@ -2432,23 +2498,32 @@ class LocalTools(
                                 val time = json["time"]?.jsonPrimitive?.contentOrNull
                                 val label = json["label"]?.jsonPrimitive?.contentOrNull
                                 val description = json["description"]?.jsonPrimitive?.contentOrNull
-                                val list = milestoneRepo.getMilestones(assistantId.toString())
-                                val existing = list.find { it.id == id }
-                                if (existing != null) {
-                                    val updated = existing.copy(
-                                        time = time ?: existing.time,
-                                        label = label ?: existing.label,
-                                        description = description ?: existing.description
-                                    )
-                                    milestoneRepo.updateMilestone(updated)
-                                    buildJsonObject { put("success", true) }
-                                } else {
-                                    buildJsonObject { put("error", "未找到对应的里程碑记录") }
+                                val isAnniversary = json["isAnniversary"]?.jsonPrimitive?.booleanOrNull
+                                val existing = milestoneRepo.getMilestoneInScope(id, assistantIdStr)
+                                if (existing == null) {
+                                    return@Tool buildJsonObject { put("error", "未找到对应的里程碑记录") }
                                 }
+                                val newTime = time?.trim()
+                                if (newTime != null && CompanionDateRules.parseDate(newTime) == null) {
+                                    return@Tool buildJsonObject { put("error", "时间格式不正确，请使用 YYYY-MM-DD") }
+                                }
+                                milestoneRepo.updateMilestone(
+                                    existing.copy(
+                                        time = newTime ?: existing.time,
+                                        label = label?.trim()?.takeIf { it.isNotEmpty() } ?: existing.label,
+                                        description = description?.trim()?.takeIf { it.isNotEmpty() } ?: existing.description,
+                                        isAnniversary = isAnniversary ?: existing.isAnniversary
+                                    )
+                                )
+                                buildJsonObject { put("success", true) }
                             }
 
                             "delete" -> {
                                 val id = json["id"]?.jsonPrimitive?.contentOrNull ?: ""
+                                val existing = milestoneRepo.getMilestoneInScope(id, assistantIdStr)
+                                if (existing == null) {
+                                    return@Tool buildJsonObject { put("error", "未找到对应的里程碑记录") }
+                                }
                                 milestoneRepo.deleteMilestone(id)
                                 buildJsonObject { put("success", true) }
                             }

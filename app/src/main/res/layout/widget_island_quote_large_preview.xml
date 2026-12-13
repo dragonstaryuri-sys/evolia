@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 每日寄语 · 大号（4×3）桌面选择器预览。内容与 QuoteLargeContent 对应，使用占位视觉 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_island_bg_placeholder"
+    android:padding="14dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:gravity="center_vertical"
+            android:lineSpacingExtra="3dp"
+            android:maxLines="5"
+            android:text="@string/widget_island_default_quote"
+            android:textColor="@color/widget_island_text_primary"
+            android:textSize="15sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="62dp"
+            android:gravity="bottom"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:layout_width="104dp"
+                android:layout_height="match_parent"
+                android:contentDescription="@null"
+                android:scaleType="fitEnd"
+                android:src="@drawable/widget_island_body_placeholder" />
+
+            <!-- 间距用 margin 而不是 <Space>：initialLayout 由宿主按 RemoteViews 白名单 inflated，Space 不在名单内 -->
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:text="@string/widget_island_preview_author"
+                android:textColor="@color/widget_island_text_secondary"
+                android:textSize="12sp" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

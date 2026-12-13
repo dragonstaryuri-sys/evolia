@@ -1161,9 +1161,9 @@
   <string name="assistant_tools_max_tool_rounds_value">%d 轮</string>
   <string name="assistant_tools_max_tool_rounds_desc">单次请求内 AI 连续执行工具调用的最大轮数（10~30），超限后将停止调用工具，直接基于已有信息作答。</string>
   <string name="assistant_tools_device_control_title">设备控制</string>
-  <string name="assistant_tools_device_control_desc">通知、应用、闹钟、提醒事项、摄像头拍照</string>
+  <string name="assistant_tools_device_control_desc">控制evolia之外的手机操作</string>
   <string name="assistant_tools_camera_capture_title">摄像头拍照</string>
-  <string name="assistant_tools_camera_capture_desc">允许 AI 调用设备摄像头拍照（可指定前后摄像头）</string>
+  <string name="assistant_tools_camera_capture_desc">允许小机调用设备摄像头拍照（可指定前后摄像头）</string>
   <string name="assistant_tools_mcp_servers_title">MCP 服务器</string>
   <string name="assistant_tools_mcp_servers_desc">启用外部工具服务器</string>
   <!-- Assistant UI SubPage -->
@@ -1410,7 +1410,7 @@
   <string name="setting_page_email_service">邮件服务</string>
 <!-- 扩展服务与打印机 -->
   <string name="setting_page_extension_service">扩展服务</string>
-  <string name="setting_page_extension_service_desc">搜索、邮件与打印机服务</string>
+  <string name="setting_page_extension_service_desc">配置各种拓展服务，如邮件/搜索/小组件等</string>
   <string name="setting_extensions_title">扩展服务</string>
   <string name="setting_extensions_group">服务</string>
   <string name="setting_extensions_search_status_fmt">当前服务：%1$s</string>
@@ -1480,7 +1480,7 @@
   <string name="printer_energy_dialog_cancel">取消</string>
   <string name="setting_email_page_title">邮件服务设置</string>
   <string name="setting_email_page_enable">启用邮件工具</string>
-  <string name="setting_email_page_enable_desc">允许 AI 助手通过你的 QQ 邮箱收发邮件</string>
+  <string name="setting_email_page_enable_desc">允许小机通过指定的 QQ 邮箱收发邮件</string>
   <string name="setting_email_page_account">QQ 邮箱账号</string>
   <string name="setting_email_page_auth_code">授权码</string>
   <string name="setting_email_page_auth_code_hint">请输入 16 位授权码</string>
@@ -1595,7 +1595,7 @@
   <string name="assistant_advanced_master_desc">evolia拥有完整的本地工具与 MCP 权限，并在智能体列表中始终置顶。注意：全局只能有一个evolia，开启此项会自动关闭其他主智能体。</string>
   <string name="assistant_delete_master_disabled">evolia是核心陪伴 AI，不允许删除</string>
   <string name="assistant_advanced_master_locked_hint">必须保留一个evolia。如需更换，请去往另一个智能体的高级设置中将其设为evolia。</string>
-  <string name="app_slogan">我们并不是生来完整,\n而是在与世界的碰撞中,\n不断成长为更好的自己。</string>
+  <string name="app_slogan">我们不是生来完整,\n而是在与世界的碰撞中,\n不断成长为更好的自己。</string>
   <string name="context_sources_activation_reason">引用原因：%s</string>
   <string name="assistant_reference_variables">引用变量</string>
   <string name="assistant_reference_variables_hint">在此处编写需要引用变量的内容（如:用户当前位置为{{location}}等）</string>
@@ -2636,4 +2636,125 @@ Agent 保存的未发布节目会出现在这里</string>
   <string name="extension_type_tool_extension">拓展工具</string>
   <string name="extension_kind_mini_apps">小应用</string>
   <string name="extension_kind_tools">工具</string>
+
+  <!-- ===== 桌面小组件（浮岛）===== -->
+  <string name="widget_island_anniversary_small_name">纪念日（小号）</string>
+  <string name="widget_island_anniversary_medium_name">纪念日（中号）</string>
+  <string name="widget_island_quote_medium_name">每日寄语（中号）</string>
+  <string name="widget_island_quote_large_name">每日寄语（大号）</string>
+  <string name="widget_island_anniversary_description">相伴天数与最近的纪念日倒计时</string>
+  <string name="widget_island_quote_description">显示 Evolia 为你准备的每日寄语</string>
+  <string name="widget_island_companion_days_unset">设置相伴日期</string>
+  <string name="widget_island_next_anniversary_fmt">下一纪念日：%1$s</string>
+  <string name="widget_island_default_quote">我们不是生来完整，而是在与世界的碰撞中，不断成长为更好的自己。</string>
+  <string name="widget_island_quote_author_fmt">—— %1$s</string>
+  <string name="widget_island_anniversary_name_separator">、</string>
+  <string name="widget_island_figure_cd">浮岛形象</string>
+  <string name="widget_island_preview_days">相伴 365 天</string>
+  <string name="widget_island_preview_next_anniversary">下一纪念日：初次相遇</string>
+  <string name="widget_island_preview_countdown">还有 12 天</string>
+  <string name="widget_island_preview_author">—— Evolia</string>
+  <string name="widget_island_note_subtitle">给你的一张小便签</string>
+  <plurals name="widget_island_companion_days">
+    <item quantity="other">相伴 %1$d 天</item>
+  </plurals>
+  <plurals name="widget_island_countdown">
+    <item quantity="other">还有 %1$d 天</item>
+  </plurals>
+  <!-- 中号纪念日：大数字 + 小字说明 布局 -->
+  <string name="widget_island_journey_label">我们的旅程</string>
+  <string name="widget_island_companion_caption">相伴天数</string>
+  <string name="widget_island_companion_time_caption">相伴时光</string>
+  <string name="widget_island_companion_days_unit">天</string>
+  <string name="widget_island_countdown_caption_fmt">距离「%1$s」</string>
+  <string name="widget_island_countdown_hint">期待下一次庆祝 ♡</string>
+
+  <!-- ===== 桌面小组件管理页（设置 → 扩展服务）===== -->
+  <string name="setting_widget_page_entry">桌面小组件</string>
+  <string name="setting_widget_page_entry_desc">纪念日与每日寄语小组件、浮岛形象</string>
+  <string name="setting_widget_page_title">桌面小组件</string>
+  <string name="setting_widget_hint_add">在桌面长按空白处 →「小组件」→ Evolia，可添加「纪念日」与「每日寄语」小组件，每种可以有多个。</string>
+  <string name="setting_widget_group_anniversary">纪念日小组件</string>
+  <string name="setting_widget_companion_date">相伴日期</string>
+  <string name="setting_widget_companion_date_manual_fmt">%1$s · %2$s</string>
+  <string name="setting_widget_companion_date_auto_fmt">%1$s · %2$s（%3$s）</string>
+  <string name="setting_widget_companion_date_auto_note">自动：主 Agent 第一条对话</string>
+  <string name="setting_widget_companion_date_unset">还没有取到与主 Agent 的第一条对话，请手动设置相伴日期</string>
+  <string name="setting_widget_companion_date_reset_auto">恢复自动</string>
+  <string name="setting_widget_countdown">纪念日倒计时</string>
+  <string name="setting_widget_countdown_desc">在中号纪念日小组件上显示下一纪念日与倒计时，不影响相伴天数</string>
+  <string name="setting_widget_next_anniversary">下一纪念日</string>
+  <string name="setting_widget_next_anniversary_fmt">%1$s · %2$s · %3$s</string>
+  <string name="setting_widget_next_anniversary_none">暂无纪念日，可在里程碑管理中把需要每年纪念的事件标记为纪念日</string>
+  <string name="setting_widget_milestone_manage">里程碑管理</string>
+  <string name="setting_widget_milestone_manage_desc">管理里程碑与纪念日标记</string>
+  <string name="setting_widget_group_figure">浮岛形象</string>
+  <string name="setting_widget_figure_desc">上传一张透明 PNG，显示在小组件的浮岛上。正式浮岛形象完成后会自动替换占位背景。</string>
+  <string name="setting_widget_figure_upload">上传形象</string>
+  <string name="setting_widget_figure_replace">替换形象</string>
+  <string name="setting_widget_figure_offset_label">形象上下位置</string>
+  <string name="setting_widget_figure_offset_value">偏移：%1$d dp</string>
+  <string name="setting_widget_figure_clear">清除形象</string>
+  <string name="setting_widget_figure_none">尚未上传形象</string>
+  <string name="setting_widget_figure_import_success">浮岛形象已更新</string>
+  <string name="setting_widget_figure_import_too_large">图片超过 25 MB，请换一张</string>
+  <string name="setting_widget_figure_import_unreadable">无法读取这张图片，请换一张 PNG</string>
+  <string name="setting_widget_figure_import_failed">图片导入失败，请重试</string>
+  <string name="setting_widget_save_failed">保存失败，请重试</string>
+  <plurals name="setting_widget_days_together">
+    <item quantity="other">已相伴 %1$d 天</item>
+  </plurals>
+  <plurals name="setting_widget_countdown_days">
+    <item quantity="other">还有 %1$d 天</item>
+  </plurals>
+
+  <!-- ===== 里程碑管理 ===== -->
+  <string name="assistant_milestone_page_title">里程碑管理</string>
+  <string name="assistant_milestone_edit_title_new">新增里程碑</string>
+  <string name="assistant_milestone_edit_title_edit">编辑里程碑</string>
+  <string name="assistant_milestone_empty">还没有里程碑</string>
+  <string name="assistant_milestone_add">新增里程碑</string>
+  <string name="assistant_milestone_anniversary_badge">纪念日</string>
+  <string name="assistant_milestone_delete_cd">删除里程碑</string>
+  <string name="assistant_milestone_delete_confirm_title">删除这条里程碑？</string>
+  <string name="assistant_milestone_delete_confirm_text">删除后无法恢复。</string>
+  <string name="assistant_milestone_delete_confirm_text_agent">这条是我记录的里程碑，删除后无法恢复。</string>
+  <string name="assistant_milestone_delete_failed">删除失败，请重试</string>
+  <string name="assistant_milestone_footer">这些里程碑是我们共同记录的经历，长按或点击右侧按钮即可删除，删除前会再次确认</string>
+  <string name="assistant_milestone_not_found">这条里程碑已不存在</string>
+  <string name="assistant_milestone_field_title">标题</string>
+  <string name="assistant_milestone_field_title_placeholder">如：第一次旅行 / 确立关系</string>
+  <string name="assistant_milestone_field_date">日期</string>
+  <string name="assistant_milestone_field_date_unset">请选择日期</string>
+  <string name="assistant_milestone_field_content">内容</string>
+  <string name="assistant_milestone_field_anniversary">纪念日</string>
+  <string name="assistant_milestone_field_anniversary_desc">每年重复，显示在桌面小组件的纪念日倒计时中</string>
+  <string name="assistant_milestone_action_save">保存</string>
+  <string name="assistant_milestone_action_cancel">取消</string>
+  <string name="assistant_milestone_validate_title_required">请填写标题</string>
+  <string name="assistant_milestone_validate_content_required">请填写内容</string>
+  <string name="assistant_milestone_validate_date_required">请选择日期</string>
+  <string name="assistant_milestone_save_failed">保存失败，内容已保留，请重试</string>
+  <string name="assistant_milestone_discard_title">放弃修改？</string>
+  <string name="assistant_milestone_discard_text">当前内容尚未保存，退出后将丢失本次修改。</string>
+  <string name="assistant_milestone_discard_stay">继续编辑</string>
+  <string name="assistant_milestone_discard_leave">放弃修改</string>
+
+  <!-- ===== 详情页「关系与记忆」分类 ===== -->
+  <string name="assistant_detail_group_relation_memory">关系与记忆</string>
+  <string name="assistant_detail_milestone_manage_title">里程碑管理</string>
+  <string name="assistant_detail_milestone_manage_desc">记录重要经历，标记每年纪念的日子</string>
+  <string name="assistant_detail_master_memory_title">关系档案管理</string>
+  <string name="assistant_detail_master_memory_desc">查看与更新 TA 维护的关系档案</string>
+  <string name="assistant_detail_memory_manage_title">记忆管理</string>
+  <string name="assistant_detail_memory_manage_desc">查看、添加与整理已存储的记忆</string>
+  <string name="assistant_detail_memory_settings_title">记忆设置</string>
+  <string name="assistant_detail_memory_settings_desc">配置记忆规则与检索参数</string>
+  <string name="assistant_memory_section_master_disabled">记忆功能未开启，开启后即可查看与更新关系档案</string>
+  <string name="assistant_memory_section_manage_disabled">记忆功能未开启，开启后即可管理已存储的记忆</string>
+  <string name="assistant_memory_section_go_settings">前往记忆设置</string>
+
+  <!-- ===== 每日寄语定时任务预设 ===== -->
+  <string name="agent_task_preset_daily_quote">每日寄语</string>
+  <string name="agent_task_instruction_daily_quote">生成一条适合展示在 Evolia 桌面小组件中的每日寄语（建议 30~60 字，温暖、简洁），并通过 device_control 的 UPDATE_DAILY_QUOTE 操作（参数 quote 为寄语正文，signature 为署名，默认 Evolia）更新。更新成功后只需简短确认，不必重复寄语全文。</string>
 </resources>

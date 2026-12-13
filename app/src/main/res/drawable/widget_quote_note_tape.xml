@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 寄语中号便签右上角纸胶带：半透明鼠尾草绿，轻微倾斜，两端不齐营造真实粘贴感 -->
+<rotate xmlns:android="http://schemas.android.com/apk/res/android"
+    android:fromDegrees="-6"
+    android:toDegrees="-6"
+    android:pivotX="50%"
+    android:pivotY="50%">
+    <shape xmlns:android="http://schemas.android.com/apk/res/android"
+        android:shape="rectangle">
+        <solid android:color="#998FAA7A" />
+        <corners android:radius="2dp" />
+    </shape>
+</rotate>

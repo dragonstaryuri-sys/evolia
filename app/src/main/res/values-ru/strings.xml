@@ -932,4 +932,136 @@
   <string name="extension_type_tool_extension">Инструмент-расширение</string>
   <string name="extension_kind_mini_apps">Мини-приложения</string>
   <string name="extension_kind_tools">Инструменты</string>
+
+  <!-- ===== Виджеты на главном экране (парящий остров) ===== -->
+  <string name="widget_island_anniversary_small_name">Годовщина (малый)</string>
+  <string name="widget_island_anniversary_medium_name">Годовщина (средний)</string>
+  <string name="widget_island_quote_medium_name">Цитата дня (средний)</string>
+  <string name="widget_island_quote_large_name">Цитата дня (большой)</string>
+  <string name="widget_island_anniversary_description">Дней вместе и обратный отсчёт до ближайшей годовщины</string>
+  <string name="widget_island_quote_description">Показывает цитату дня от Evolia</string>
+  <string name="widget_island_companion_days_unset">Укажите дату начала</string>
+  <string name="widget_island_next_anniversary_fmt">Ближайшая годовщина: %1$s</string>
+  <string name="widget_island_default_quote">Мы не рождаемся целостными — мы становимся лучше, сталкиваясь с миром.</string>
+  <string name="widget_island_quote_author_fmt">— %1$s</string>
+  <string name="widget_island_anniversary_name_separator">,\u0020</string>
+  <string name="widget_island_figure_cd">Персонаж на острове</string>
+  <string name="widget_island_preview_days">365 дней вместе</string>
+  <string name="widget_island_preview_next_anniversary">Ближайшая годовщина: первая встреча</string>
+  <string name="widget_island_preview_countdown">Осталось 12 дней</string>
+  <string name="widget_island_preview_author">— Evolia</string>
+  <string name="widget_island_note_subtitle">Маленькая записка для тебя</string>
+  <plurals name="widget_island_companion_days">
+    <item quantity="one">%1$d день вместе</item>
+    <item quantity="few">%1$d дня вместе</item>
+    <item quantity="many">%1$d дней вместе</item>
+    <item quantity="other">%1$d дня вместе</item>
+  </plurals>
+  <plurals name="widget_island_countdown">
+    <item quantity="one">Остался %1$d день</item>
+    <item quantity="few">Осталось %1$d дня</item>
+    <item quantity="many">Осталось %1$d дней</item>
+    <item quantity="other">Осталось %1$d дня</item>
+  </plurals>
+  <string name="widget_island_journey_label">Наше путешествие</string>
+  <string name="widget_island_companion_caption">дней вместе</string>
+  <string name="widget_island_companion_time_caption">Наше время вместе</string>
+  <string name="widget_island_companion_days_unit">дней</string>
+  <string name="widget_island_countdown_caption_fmt">До %1$s</string>
+  <string name="widget_island_countdown_hint">Ждём следующего праздника ♡</string>
+
+  <!-- ===== Настройки виджетов на главном экране (Настройки → Сервисы) ===== -->
+  <string name="setting_widget_page_entry">Виджеты на главном экране</string>
+  <string name="setting_widget_page_entry_desc">Виджеты годовщины и цитаты дня, персонаж на острове</string>
+  <string name="setting_widget_page_title">Виджеты на главном экране</string>
+  <string name="setting_widget_hint_add">Нажмите и удерживайте пустое место на главном экране → Виджеты → Evolia, чтобы добавить виджеты «Годовщина» и «Цитата дня». Каждый можно добавить несколько раз.</string>
+  <string name="setting_widget_group_anniversary">Виджет годовщины</string>
+  <string name="setting_widget_companion_date">Дата начала</string>
+  <string name="setting_widget_companion_date_manual_fmt">%1$s · %2$s</string>
+  <string name="setting_widget_companion_date_auto_fmt">%1$s · %2$s (%3$s)</string>
+  <string name="setting_widget_companion_date_auto_note">автоматически: первый диалог с основным агентом</string>
+  <string name="setting_widget_companion_date_unset">Первого диалога с основным агентом ещё нет. Укажите дату начала вручную.</string>
+  <string name="setting_widget_companion_date_reset_auto">Вернуть автоматически</string>
+  <string name="setting_widget_countdown">Обратный отсчёт до годовщины</string>
+  <string name="setting_widget_countdown_desc">Показывает ближайшую годовщину и отсчёт на среднем виджете годовщины. Количество дней вместе отображается всегда.</string>
+  <string name="setting_widget_next_anniversary">Ближайшая годовщина</string>
+  <string name="setting_widget_next_anniversary_fmt">%1$s · %2$s · %3$s</string>
+  <string name="setting_widget_next_anniversary_none">Годовщин пока нет. Отметьте в «Вехах» события, которые хотите отмечать каждый год.</string>
+  <string name="setting_widget_milestone_manage">Вехи</string>
+  <string name="setting_widget_milestone_manage_desc">Управление вехами и отметками годовщин</string>
+  <string name="setting_widget_group_figure">Персонаж на острове</string>
+  <string name="setting_widget_figure_desc">Загрузите прозрачный PNG — он будет показан на острове в виджете. Когда финальная иллюстрация острова будет готова, фон-заглушка заменится автоматически.</string>
+  <string name="setting_widget_figure_upload">Загрузить</string>
+  <string name="setting_widget_figure_replace">Заменить</string>
+  <string name="setting_widget_figure_offset_label">Вертикальное положение фигурки</string>
+  <string name="setting_widget_figure_offset_value">Смещение: %1$d dp</string>
+  <string name="setting_widget_figure_clear">Удалить</string>
+  <string name="setting_widget_figure_none">Персонаж пока не загружен</string>
+  <string name="setting_widget_figure_import_success">Персонаж на острове обновлён</string>
+  <string name="setting_widget_figure_import_too_large">Изображение больше 25 МБ. Выберите другое.</string>
+  <string name="setting_widget_figure_import_unreadable">Не удалось прочитать изображение. Выберите другой PNG.</string>
+  <string name="setting_widget_figure_import_failed">Не удалось импортировать изображение. Повторите попытку.</string>
+  <string name="setting_widget_save_failed">Не удалось сохранить. Повторите попытку.</string>
+  <plurals name="setting_widget_days_together">
+    <item quantity="one">%1$d день вместе</item>
+    <item quantity="few">%1$d дня вместе</item>
+    <item quantity="many">%1$d дней вместе</item>
+    <item quantity="other">%1$d дня вместе</item>
+  </plurals>
+  <plurals name="setting_widget_countdown_days">
+    <item quantity="one">Остался %1$d день</item>
+    <item quantity="few">Осталось %1$d дня</item>
+    <item quantity="many">Осталось %1$d дней</item>
+    <item quantity="other">Осталось %1$d дня</item>
+  </plurals>
+
+  <!-- ===== Управление вехами ===== -->
+  <string name="assistant_milestone_page_title">Вехи</string>
+  <string name="assistant_milestone_edit_title_new">Новая веха</string>
+  <string name="assistant_milestone_edit_title_edit">Изменение вехи</string>
+  <string name="assistant_milestone_empty">Вех пока нет</string>
+  <string name="assistant_milestone_add">Новая веха</string>
+  <string name="assistant_milestone_anniversary_badge">Годовщина</string>
+  <string name="assistant_milestone_delete_cd">Удалить веху</string>
+  <string name="assistant_milestone_delete_confirm_title">Удалить эту веху?</string>
+  <string name="assistant_milestone_delete_confirm_text">Это действие нельзя отменить.</string>
+  <string name="assistant_milestone_delete_confirm_text_agent">Эту веху записал я. Удаление нельзя отменить.</string>
+  <string name="assistant_milestone_delete_failed">Не удалось удалить. Повторите попытку.</string>
+  <string name="assistant_milestone_footer">Эти вехи — наша общая история. Чтобы удалить любую из них, нажмите кнопку справа. Перед удалением попросим подтверждение.</string>
+  <string name="assistant_milestone_not_found">Эта веха больше не существует</string>
+  <string name="assistant_milestone_field_title">Название</string>
+  <string name="assistant_milestone_field_title_placeholder">Например: первая поездка / начало отношений</string>
+  <string name="assistant_milestone_field_date">Дата</string>
+  <string name="assistant_milestone_field_date_unset">Выберите дату</string>
+  <string name="assistant_milestone_field_content">Описание</string>
+  <string name="assistant_milestone_field_anniversary">Годовщина</string>
+  <string name="assistant_milestone_field_anniversary_desc">Повторяется каждый год и отображается в обратном отсчёте виджета на главном экране</string>
+  <string name="assistant_milestone_action_save">Сохранить</string>
+  <string name="assistant_milestone_action_cancel">Отмена</string>
+  <string name="assistant_milestone_validate_title_required">Введите название</string>
+  <string name="assistant_milestone_validate_content_required">Введите описание</string>
+  <string name="assistant_milestone_validate_date_required">Выберите дату</string>
+  <string name="assistant_milestone_save_failed">Не удалось сохранить. Изменения сохранены в форме — повторите попытку.</string>
+  <string name="assistant_milestone_discard_title">Отменить правки?</string>
+  <string name="assistant_milestone_discard_text">Изменения ещё не сохранены. Если выйти, они будут потеряны.</string>
+  <string name="assistant_milestone_discard_stay">Продолжить редактирование</string>
+  <string name="assistant_milestone_discard_leave">Отменить правки</string>
+
+  <!-- ===== Страница агента: группа «Отношения и память» ===== -->
+  <string name="assistant_detail_group_relation_memory">Отношения и память</string>
+  <string name="assistant_detail_milestone_manage_title">Вехи</string>
+  <string name="assistant_detail_milestone_manage_desc">Записывайте важные события и отмечайте ежегодные годовщины</string>
+  <string name="assistant_detail_master_memory_title">Профиль отношений</string>
+  <string name="assistant_detail_master_memory_desc">Просмотр и обновление профиля отношений</string>
+  <string name="assistant_detail_memory_manage_title">Управление памятью</string>
+  <string name="assistant_detail_memory_manage_desc">Просмотр, добавление и упорядочивание сохранённой памяти</string>
+  <string name="assistant_detail_memory_settings_title">Настройки памяти</string>
+  <string name="assistant_detail_memory_settings_desc">Настройка правил памяти и параметров поиска</string>
+  <string name="assistant_memory_section_master_disabled">Память выключена. Включите её, чтобы просматривать и обновлять профиль отношений.</string>
+  <string name="assistant_memory_section_manage_disabled">Память выключена. Включите её, чтобы управлять сохранённой памятью.</string>
+  <string name="assistant_memory_section_go_settings">Перейти к настройкам памяти</string>
+
+  <!-- ===== Пресет запланированной задачи «Цитата дня» ===== -->
+  <string name="agent_task_preset_daily_quote">Цитата дня</string>
+  <string name="agent_task_instruction_daily_quote">Придумайте цитату дня для виджета Evolia на главном экране (примерно 30–60 знаков, тепло и лаконично) и обновите её действием UPDATE_DAILY_QUOTE инструмента device_control (quote — текст цитаты, signature — подпись, по умолчанию Evolia). После успешного обновления просто коротко подтвердите — не повторяйте цитату целиком.</string>
 </resources>

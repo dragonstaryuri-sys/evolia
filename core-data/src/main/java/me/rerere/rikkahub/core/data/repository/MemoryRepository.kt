@@ -193,7 +193,8 @@ class MemoryRepository(
                 AssistantMemory(
                     -it.id, it.content, it.keywords, MemoryType.EPISODIC,
                     it.embedding != null && !it.embeddingModelId.isNullOrBlank(),
-                    it.embeddingModelId, it.endTime, it.significance
+                    it.embeddingModelId, it.endTime, it.significance,
+                    startTime = it.startTime
                 )
             }
             coreMemories + episodicMemories
@@ -305,7 +306,8 @@ class MemoryRepository(
                 AssistantMemory(
                     -it.id, it.content, it.keywords, MemoryType.EPISODIC,
                     it.embedding != null && !it.embeddingModelId.isNullOrBlank(),
-                    it.embeddingModelId, it.endTime, it.significance
+                    it.embeddingModelId, it.endTime, it.significance,
+                    startTime = it.startTime
                 )
             }
     }
@@ -428,7 +430,7 @@ class MemoryRepository(
         val newEpisode = episode.copy(content = content, keywords = keywords, embedding = null)
         saveEpisode(newEpisode)
         embeddingCacheDAO.deleteByMemoryId(id, MemoryType.EPISODIC)
-        return AssistantMemory(-newEpisode.id, newEpisode.content, newEpisode.keywords, MemoryType.EPISODIC, false, null, newEpisode.endTime, newEpisode.significance)
+        return AssistantMemory(-newEpisode.id, newEpisode.content, newEpisode.keywords, MemoryType.EPISODIC, false, null, newEpisode.endTime, newEpisode.significance, startTime = newEpisode.startTime)
     }
 
     suspend fun updateSegmentContent(id: Int, content: String): AssistantMemory {

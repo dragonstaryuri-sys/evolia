@@ -42,6 +42,7 @@ import me.rerere.rikkahub.service.DiaryOcrService
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
+import org.koin.dsl.bind
 import org.koin.dsl.module
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
@@ -125,7 +126,8 @@ val dataSourceModule = module {
                 AppDatabase.MIGRATION_45_46,
                 AppDatabase.MIGRATION_46_47,
                 AppDatabase.MIGRATION_47_48,
-                AppDatabase.MIGRATION_48_49
+                AppDatabase.MIGRATION_48_49,
+                AppDatabase.MIGRATION_49_50
             )
             .build()
     }
@@ -182,6 +184,25 @@ val dataSourceModule = module {
     }
 
     single { MilestoneRepository(milestoneDAO = get()) }
+
+    // ---------- 桌面小组件（浮岛）：形象存储 / 刷新器 / 业务入口 ----------
+    single { me.rerere.rikkahub.data.widget.IslandFigureStorage(context = get()) }
+    single {
+        me.rerere.rikkahub.widget.island.GlanceIslandWidgetRefresher(
+            context = get(),
+            settingsStore = get(),
+            milestoneRepo = get()
+        )
+    } bind me.rerere.rikkahub.data.widget.IslandWidgetRefresher::class
+    single {
+        me.rerere.rikkahub.data.widget.IslandWidgetController(
+            settingsStore = get(),
+            milestoneRepo = get(),
+            conversationRepo = get(),
+            figureStorage = get(),
+            refresher = get()
+        )
+    }
     single { me.rerere.rikkahub.core.data.repository.ProfileHistoryRepository(profileHistoryDAO = get()) }
     single { DiaryRepository(agentDiaryDao = get()) }
     single { DiaryOcrService(settingsStore = get(), providerManager = get(), diaryRepo = get(), appScope = get()) }

@@ -1647,11 +1647,14 @@ class GenerationHandler(
         }
 
         if (assistant.isMain && assistant.enableMemory) {
-            val milestones = milestoneRepo.getMilestones(assistant.id.toString())
+            // 主 Agent 视角：Agent 自己的记录 + 用户在里程碑管理页创建的记录（assistant_id = "user"），
+            // 与 milestone_manager 工具的作用域保持一致；纪念日带标记，便于对话中提及。
+            val milestones = milestoneRepo.getMilestonesWithUser(assistant.id.toString())
             if (milestones.isNotEmpty()) {
                 staticSystemPromptBuilder.append("## 关系核心里程碑\n")
                 milestones.forEach { m ->
-                    staticSystemPromptBuilder.append("- 【${m.label}: ${m.time}】 ${m.description}\n")
+                    val anniversaryMark = if (m.isAnniversary) "（纪念日）" else ""
+                    staticSystemPromptBuilder.append("- 【${m.label}: ${m.time}】$anniversaryMark ${m.description}\n")
                 }
                 staticSystemPromptBuilder.append("\n")
             }
@@ -2299,15 +2302,22 @@ class GenerationHandler(
         val boostedMemories = memories.filter { it.type == 2 }
 
         return buildString {
-            append("以下是可供参考的记忆片段.若记忆信息不足，需要获取更多记忆或详细记忆原文，请调用`retrieve_memory`工具.\n")
+            append("以下是可供参考的历史记忆片段.若记忆信息不足，需要获取更多记忆或详细记忆原文，请调用`retrieve_memory`工具.\n")
 
             if (boostedMemories.isNotEmpty()) {
                 append("### 近期会话梗概\n")
-                val timeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm")
+                val timeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
                     .withZone(ZoneId.systemDefault())
                 boostedMemories.forEach { memory ->
-                    val timeStr = timeFormatter.format(Instant.ofEpochMilli(memory.timestamp))
-                    append("- [时间: $timeStr] ${memory.content}\n")
+                    val endStr = timeFormatter.format(Instant.ofEpochMilli(memory.timestamp))
+                    // 展示该条梗概覆盖的时间区间：[首条消息时间 ~ 末条消息时间]
+                    val rangeStr = if (memory.startTime > 0L && memory.startTime != memory.timestamp) {
+                        val startStr = timeFormatter.format(Instant.ofEpochMilli(memory.startTime))
+                        "[$startStr ~ $endStr]"
+                    } else {
+                        "[$endStr]"
+                    }
+                    append("$rangeStr ${memory.content}\n")
                 }
             }
 
@@ -2315,12 +2325,11 @@ class GenerationHandler(
                 append("### 核心记忆\n")
                 coreMemories.forEach { memory ->
                     val dateStr = formatMemoryDate(memory.timestamp)
-                    append("- [日期: $dateStr] ${memory.content}\n")
+                    append("- [记忆时间:$dateStr] ${memory.content}\n")
                 }
             }
 
             if (segmentMemories.isNotEmpty()) {
-                append("### 相关的历史记忆片段\n")
                 val now = java.time.LocalDate.now()
                 val yesterday = now.minusDays(1)
                 val lastWeek = now.minusWeeks(1)

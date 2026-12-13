@@ -122,6 +122,15 @@ class EvoliaApp : Application() {
             Log.e(TAG, "Failed to initialize extension install recovery", e)
         }
 
+        // 浮岛小组件自动刷新：冷启动时校正相伴天数与主 Agent 绑定，之后只在
+        // 相伴日期 / 倒计时开关 / 形象 / 寄语 / 纪念日等展示数据变化时重绘（幂等）
+        try {
+            val islandWidgetRefresher: me.rerere.rikkahub.widget.island.GlanceIslandWidgetRefresher = get()
+            islandWidgetRefresher.start(get<AppScope>())
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to start IslandWidgetRefresher", e)
+        }
+
         WorkManager.getInstance(this).enqueueUniquePeriodicWork(
             "spontaneous_notification",
             ExistingPeriodicWorkPolicy.UPDATE,

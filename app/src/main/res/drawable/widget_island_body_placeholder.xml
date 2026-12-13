@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  浮岛主体占位：仅用两个基础形状拼出「草面 + 岩体」的岛体轮廓，
+  不追求接近最终设计稿。正式浮岛插画完成后替换本文件（或改用 PNG 槽位）。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp"
+    android:height="56dp"
+    android:viewportWidth="120"
+    android:viewportHeight="56">
+    <!-- 岩体 -->
+    <path
+        android:fillColor="#9C8FD0"
+        android:pathData="M60,56 C44,50 30,38 20,22 L100,22 C90,38 76,50 60,56 Z" />
+    <!-- 草面 -->
+    <path
+        android:fillColor="#8FD9A8"
+        android:pathData="M8,22 A52,13 0 1 0 112,22 A52,13 0 1 0 8,22 Z" />
+</vector>

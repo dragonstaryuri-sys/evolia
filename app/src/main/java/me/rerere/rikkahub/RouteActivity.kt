@@ -127,6 +127,7 @@ import me.rerere.rikkahub.ui.pages.setting.SettingExtensionPage
 import me.rerere.rikkahub.ui.pages.setting.SettingPrinterPage
 import me.rerere.rikkahub.ui.pages.setting.SettingWakeWordPage
 import me.rerere.rikkahub.ui.pages.setting.SettingUserProfilePage
+import me.rerere.rikkahub.ui.pages.setting.SettingWidgetPage
 import me.rerere.rikkahub.ui.pages.setting.SettingPermissionCheckPage
 import me.rerere.rikkahub.ui.pages.setting.SettingNotificationPage
 import me.rerere.rikkahub.ui.pages.setting.SettingCallRingtonePage
@@ -624,6 +625,7 @@ class RouteActivity : AppCompatActivity() {
                     composable<Screen.SettingEmail> { SettingEmailPage() }
                     composable<Screen.SettingExtensions> { SettingExtensionPage() }
                     composable<Screen.SettingPrinter> { SettingPrinterPage() }
+                    composable<Screen.SettingWidget> { SettingWidgetPage() }
                     composable<Screen.SettingWakeWord> { SettingWakeWordPage() }
                     composable<Screen.SettingUserProfile> { SettingUserProfilePage() }
                     composable<Screen.SettingNotification> { SettingNotificationPage() }

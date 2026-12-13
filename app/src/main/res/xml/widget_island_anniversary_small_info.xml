@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  纪念日 · 小号（2×2）。固定尺寸，不允许拖拽缩放。
+  minWidth 同时兼顾 API 31 以下、以及不认 targetCellWidth 只按 minWidth 换算列数的桌面（Pixel 启动器实测即如此）。
+-->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/widget_island_anniversary_description"
+    android:initialLayout="@layout/widget_island_anniversary_small_preview"
+    android:minHeight="110dp"
+    android:minWidth="110dp"
+    android:resizeMode="none"
+    android:targetCellHeight="2"
+    android:targetCellWidth="2"
+    android:previewLayout="@layout/widget_island_anniversary_small_preview"
+    android:updatePeriodMillis="1800000"
+    android:widgetCategory="home_screen" />

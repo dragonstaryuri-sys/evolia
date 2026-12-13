@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  浮岛小组件占位背景（浅色）：柔和渐变 + 圆角。
+  正式浮岛素材接入时，在 IslandVisualAssets 的清晨 / 午后 / 傍晚槽位替换，不改动业务布局。
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="315"
+        android:centerColor="#ECE6FF"
+        android:endColor="#FBEFF6"
+        android:startColor="#DDEBFF"
+        android:type="linear" />
+    <corners android:radius="28dp" />
+</shape>

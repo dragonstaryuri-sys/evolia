@@ -161,6 +161,10 @@ sealed interface Screen {
     @Serializable
     data object SettingPrinter : Screen
 
+    /** 桌面小组件管理页（纪念日小组件配置 + 浮岛形象管理）。 */
+    @Serializable
+    data object SettingWidget : Screen
+
     // ---------- Evolia Extensions（详设第四/十四/十五章） ----------
 
     /** Mini Apps 管理主页（已安装扩展列表 / 创建 / 导入）。 */

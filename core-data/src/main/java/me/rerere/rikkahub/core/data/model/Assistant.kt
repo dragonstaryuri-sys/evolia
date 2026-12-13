@@ -175,7 +175,12 @@ data class AssistantMemory(
     val timestamp: Long = 0L,
     val significance: Int? = null,
     val score: Float? = null,
-    val recallCount: Int = 0
+    val recallCount: Int = 0,
+    /**
+     * episode（L2）覆盖的第一条消息时间；segment/core 为 0。
+     * 用于展示该条梗概的「时间区间起点」，与 [timestamp]（endTime）成对使用。
+     */
+    val startTime: Long = 0L
 )
 
 @Serializable

@@ -29,6 +29,7 @@ import me.rerere.rikkahub.data.ai.tools.nextUniqueFile
 import me.rerere.rikkahub.core.data.repository.CallRecordRepository
 import me.rerere.rikkahub.data.radio.RadioAudioGenerator
 import me.rerere.rikkahub.data.radio.RadioRepository
+import me.rerere.rikkahub.data.widget.IslandFigureStorage
 import me.rerere.rikkahub.service.voice.CallRecorder
 import me.rerere.rikkahub.core.data.model.Avatar
 import me.rerere.rikkahub.core.data.repository.ConversationRepository
@@ -372,13 +373,14 @@ class WebdavSync(
                 // - upload：聊天附件 + 聊天背景图（BackgroundPicker 经 createChatFilesByContents 落盘到 upload/）
                 // - python_sandbox：Agent 沙盒工作文件（eval_python，按助手子目录组织，旧备份为会话子目录，必须递归）
                 // - images：Agent 生图产物（GenMedia 媒体库与消息 Markdown 引用 images/<uuid>）
+                // - widget：浮岛小组件的用户上传形象透明 PNG（2026-12；只备份本类生成的 PNG，跳过 .tmp 残留）
                 // - extensions/workspaces：拓展开发草稿（2026-11-20；元数据全在文件内，
                 //   恢复即完整可用，无需 DB 对账；已安装 extensions/installed 仍不备份）
                 // zip 条目 = <folder>/<相对路径>；恢复侧通用分支按 FILES 项还原任意目录
                 // 注意：diary_images（扫描日记图片）不在此列，走下方专项打包（统计 + 按日期提示缺失，不阻断）
                 val foldersToBackup = listOf(
                     "upload", "avatars", "lorebook_attachments", "app_locks",
-                    "python_sandbox", "images",
+                    "python_sandbox", "images", "widget",
                     "extensions/workspaces",
                 )
                 foldersToBackup.forEach { folderName ->
@@ -388,10 +390,11 @@ class WebdavSync(
                         LogUtil.i(TAG, "Found ${files.size} files in $folderName folder")
                         files.forEach { file ->
                             val relativePath = file.toRelativeString(folder)
-                            val shouldBackup = if (folderName == "avatars") {
-                                file.name in usedAvatarFiles
-                            } else {
-                                true
+                            val shouldBackup = when {
+                                folderName == "avatars" -> file.name in usedAvatarFiles
+                                // 浮岛形象：只备份合法 PNG，跳过写了一半的 .tmp 与异常文件
+                                folderName == "widget" -> IslandFigureStorage.isBackupableFigure(file.name)
+                                else -> true
                             }
                             if (shouldBackup) {
                                 addFileToZip(zipOut, file, "$folderName/$relativePath")
@@ -568,7 +571,7 @@ class WebdavSync(
                     // 与打包侧 foldersToBackup 保持一致的目录集合
                     listOf(
                         "upload", "avatars", "lorebook_attachments", "app_locks",
-                        "python_sandbox", "images", "extensions/workspaces", "diary_images",
+                        "python_sandbox", "images", "widget", "extensions/workspaces", "diary_images",
                     ).forEach { folderName ->
                         File(context.filesDir, folderName).takeIf { it.exists() }?.deleteRecursively()
                     }

@@ -205,6 +205,14 @@ class ConversationRepository(
     }
 
     /**
+     * 与助手的第一条对话时间（该助手名下最早一条消息节点的创建时间），没有任何对话时返回 null。
+     * 供桌面小组件推导默认相伴日期；只取聚合值，不加载消息内容。
+     */
+    suspend fun getFirstConversationTimeOfAssistant(assistantId: Uuid): Long? = withContext(Dispatchers.IO) {
+        chatMessageDAO.getEarliestNodeTimeOfAssistant(assistantId.toString())
+    }
+
+    /**
      * 助手全部会话的轻量元数据列表（不含任何消息内容、不加载节点行）。
      * 供 MemoryConsolidationWorker 等需要遍历全部会话做计数/排序的批量扫描场景；
      * 需要消息内容时再按会话调用 [getConversationById]，避免一次性把全部会话载入内存。

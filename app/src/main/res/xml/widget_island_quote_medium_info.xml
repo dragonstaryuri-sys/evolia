@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  每日寄语 · 中号（4×2），可缩放。
+  minWidth=286dp：部分桌面（Pixel 启动器实测）不认 targetCellWidth，只按 minWidth ÷ 格宽向上取整决定列数。
+  250dp 在 4 列大格子桌面（约 94dp/格）上只会得到 3 列；286dp 在 94dp 与 72dp 格宽下都是 4 列。
+-->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/widget_island_quote_description"
+    android:initialLayout="@layout/widget_island_quote_medium_preview"
+    android:maxResizeHeight="400dp"
+    android:maxResizeWidth="520dp"
+    android:minHeight="110dp"
+    android:minResizeHeight="110dp"
+    android:minResizeWidth="250dp"
+    android:minWidth="286dp"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellHeight="2"
+    android:targetCellWidth="4"
+    android:previewLayout="@layout/widget_island_quote_medium_preview"
+    android:updatePeriodMillis="1800000"
+    android:widgetCategory="home_screen" />

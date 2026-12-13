@@ -433,3 +433,101 @@ Progress Update 不能替代 Harness 真实事件；Thought Summary 与 Reasonin
   Markdown 定位）；改解析器或安全层后必须跑全量该目录测试。
 - `TemporarySessionToolRulesTest` 的保留工具清单包含 `sandbox_command`
   （临时会话允许沙盒命令），新增沙盒命令不改变临时会话白名单语义。
+
+---
+
+## 7. 桌面浮岛小组件与关系记忆模块（2026-12）
+
+> 核心包：`app/.../data/widget/`（业务入口与纯规则）、
+> `app/.../widget/island/`（Glance 渲染层）。
+
+### 7.1 小组件类型与绑定
+
+- 两种四类，全部基于 Jetpack Glance，注册在 Manifest：
+  - 纪念日：`AnniversarySmallWidget`（2×2）、`AnniversaryMediumWidget`（4×2）；
+  - 每日寄语：`QuoteMediumWidget`（4×2）、`QuoteLargeWidget`（4×3）。
+- **自动绑定主 Agent**：每次渲染取当前主 Agent ID 写入实例 Glance 状态；主 Agent
+  变化后下次刷新自动重绑，**禁止**写死某 Agent ID。点击经
+  `evolia://assistant/{id}` 深链进入主 Agent 对话页。
+- 应用级配置（相伴日期 / 倒计时开关 / 形象 / 寄语）按主 Agent 解析，**不按桌面实例
+  重复保存**；每个实例只存绑定的主 Agent ID。旧 `AssistantWidget` /
+  `WidgetConfigActivity` 已存在，不受本模块影响。
+
+### 7.2 业务入口与数据
+
+- 统一入口：`IslandWidgetController`（Koin single）。渲染快照
+  `IslandWidgetSnapshot` 一次性算好相伴天数、最近纪念日、寄语、形象位图；
+  写入（相伴日期 / 开关 / 寄语 / 形象）后按类型刷新对应小组件。
+- 纯规则（JVM 单测固化）：`CompanionDateRules`（相伴日期/天数）、
+  `AnniversaryRules`（纪念日计算）、`DailyQuoteRules`（寄语校验）。
+  两个待产品确认口径已做成开关：闰日非闰年规则（暂 FEB_28）、
+  相伴首日是否算第 1 天（暂 false），改一处即可生效。
+- 相伴日期默认取主 Agent 第一条对话时间（`ChatMessageDAO.getEarliestNodeTimeOfAssistant`，
+  只取聚合时间不加载消息）；**取不到不猜日期**，小组件显示引导文案。
+- 纪念日只计算 `isAnniversary = true` 的里程碑，按年重复，同日多名聚合，当天为 0。
+- 每日寄语只存最新一条（`dailyQuote/dailyQuoteAuthor/dailyQuoteUpdatedAt`，
+  空串表示未更新、UI 展示默认寄语），不保留历史。
+
+### 7.3 形象存储
+
+- `IslandFigureStorage`：用户上传的透明 PNG 落 `filesDir/widget/island_figure_*.png`，
+  设置里只存相对文件名。URI 不长期可访问，一律复制为应用私有文件；
+  解码限最长边 1024px、源文件 ≤25MB、透明边距裁剪、原子写盘、OOM 兜底。
+- 替换时先提交新文件再删旧文件；清除后 prune 残留。小组件读位图时再按目标尺寸
+  二次降采样（RemoteViews 传输体积受限，单图最长边 ≤320px）。
+- WebDAV 备份：用户勾选「文件」分类时，`filesDir/widget/` 随 FILES 项一起备份
+  （zip 条目 = `widget/<文件名>`）；只打包 `island_figure_*.png` 合法命名，
+  跳过 `.tmp` 残留。恢复侧先清空 `filesDir/widget/` 再解压，`settings.json` 里的
+  `widgetIslandFigure` 与恢复出来的同名 PNG 天然对应，无需额外路径修复。
+
+### 7.4 视觉资源与浮岛背景
+
+- 资源映射单一来源：`IslandVisuals`（业务代码不直接引用具体文件名）。
+  - 岛体：`drawable-nodpi/widget_island_body.png`（正式 3D 浮岛，1536×1024，
+    宽高比 3:2，自带云朵底座，不再叠加独立阴影占位）；
+  - 背景：`widget_island_bg_placeholder`（浅色 / 深色两套），按
+    `IslandTimeStyle`（清晨/午后/傍晚）解析，正式三套素材接入时只需把
+    `IslandVisualAssets` 的 morning/afternoon/evening 槽位填上 drawable，
+    **不改业务逻辑**；
+  - 原矢量占位 `widget_island_body_placeholder` / `widget_island_shadow_placeholder`
+    保留在工程内，便于回退与对照。
+- 形象缩放与位置（`IslandScene` / `figureDisplaySize`）集中在 Glance 层，
+  各小组件只传岛高，不各自拼布局。
+
+### 7.5 寄语更新链路与定时任务
+
+- Agent 更新寄语：`device_control` 新增 `UPDATE_DAILY_QUOTE` 命令（参数 `quote` /
+  可选 `signature`，署名空默认 Evolia）。校验不过不写入、旧寄语保留，
+  成功后只刷新寄语类小组件。
+- 定时任务快捷预设：`AssistantAgentTaskPage` 新建任务弹窗里，仅主 Agent 增加
+  「每日寄语」预设（默认每天、建议时刻下一个 23:59、指令预填生成寄语并经
+  `device_control` 更新）。复用现有 AgentTask 体系，**不新建 WorkManager**。
+
+### 7.6 里程碑数据结构
+
+- `MilestoneEntity` 新增 `is_anniversary`（DEFAULT 0），Migration 49→50 非破坏性加列，
+  schema 已导出 50.json，versionCode 43→44。
+- 用户在里程碑管理页创建的记录 `assistant_id = "user"`（`MilestoneEntity.USER_SOURCE_ID`）。
+  主 Agent 视角统一走 `MilestoneRepository.getMilestonesWithUser*`（Agent 自己的 +
+  user 的）；**禁止**只用 `getMilestones(assistantId)`，否则用户记录对 Agent 不可见。
+- 删除权限（2026-12 调整）：页面允许删除任意来源的记录，删除前有二次确认弹窗兜底；
+  Agent 创建的记录在弹窗里多一句来源提示。数据层按主 Agent 视角作用域
+  （`deleteMilestoneInScope`）删除，防止误删其他 Agent 的记录。
+- `milestone_manager` 已支持 `isAnniversary`（add / update / list），list 不返回
+  assistantId / createdAt 等内部字段；主 Agent 系统提示词注入里程碑时带纪念日标记。
+
+### 7.7 主 Agent 详情页「关系与记忆」
+
+- 新增分组「关系与记忆」：主 Agent 三个入口（里程碑管理 / 关系档案管理 / 记忆管理），
+  普通 Agent 只有后两个。原记忆卡片改名「记忆设置」（配置规则与参数），
+  与「记忆管理」（管理已存储内容）职责分开。
+- 记忆页按 `AssistantMemorySection`（SETTINGS / MASTER / MANAGE）拆区块复用，
+  已有功能不丢失。
+
+### 7.8 文案与刷新
+
+- 新增字符串全部走 `strings.xml` 并同步 6 个语言目录（`values` / `values-zh` /
+  `values-zh-rTW` / `values-ja` / `values-ko-rKR` / `values-ru`）。
+- 自动刷新：`GlanceIslandWidgetRefresher` 在 `EvoliaApp` 启动（幂等），观察设置与
+  主 Agent 纪念日数据签名，debounce 500ms 重绘；Receiver 同时监听
+  `DATE_CHANGED / TIME_SET / TIMEZONE_CHANGED` 跨零点刷新。

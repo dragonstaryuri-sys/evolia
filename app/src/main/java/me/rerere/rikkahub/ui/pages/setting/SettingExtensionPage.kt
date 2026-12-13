@@ -7,6 +7,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.TopAppBarDefaults
@@ -28,7 +29,7 @@ import me.rerere.search.SearchServiceOptions
 import org.koin.androidx.compose.koinViewModel
 
 /**
- * 扩展服务页：聚合搜索服务 / 邮件服务 / 打印机服务入口，
+ * 扩展服务页：聚合搜索服务 / 邮件服务 / 打印机服务 / 桌面小组件入口，
  * 降低"模型与服务"设置主页的信息密度。
  * 各条目展示可读的配置状态，避免只有名称无法判断可用性。
  */
@@ -93,6 +94,12 @@ fun SettingExtensionPage(vm: SettingVM = koinViewModel()) {
                         subtitle = printerStatus,
                         icon = { Icon(Icons.Rounded.Print, null, modifier = Modifier.padding(2.dp)) },
                         onClick = { navController.navigate(Screen.SettingPrinter) }
+                    )
+                    SettingGroupItem(
+                        title = stringResource(R.string.setting_widget_page_entry),
+                        subtitle = stringResource(R.string.setting_widget_page_entry_desc),
+                        icon = { Icon(Icons.Rounded.Widgets, null, modifier = Modifier.padding(2.dp)) },
+                        onClick = { navController.navigate(Screen.SettingWidget) }
                     )
                 }
             }

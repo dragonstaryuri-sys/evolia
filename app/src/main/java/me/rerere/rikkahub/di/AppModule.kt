@@ -58,6 +58,7 @@ val appModule = module {
             appLockRepository = get(),
             plannerFacade = get(),
             printTaskManager = get(),
+            islandWidgetController = get(),
         )
     }
 

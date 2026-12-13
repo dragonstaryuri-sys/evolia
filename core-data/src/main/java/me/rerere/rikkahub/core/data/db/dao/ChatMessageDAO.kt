@@ -61,6 +61,13 @@ interface ChatMessageDAO {
     @Query("SELECT id FROM chat_message_nodes WHERE conversation_id IN (SELECT id FROM conversationentity WHERE assistant_id = :assistantId) ORDER BY created_at DESC, id DESC LIMIT :limit")
     suspend fun getLatestNodeIdsOfAssistant(assistantId: String, limit: Int): List<String>
 
+    /**
+     * 助手名下最早一条消息节点的创建时间（即「与该助手的第一条对话」），无记录时返回 null。
+     * 桌面小组件的默认相伴日期取自主 Agent 的第一条对话，不要为了取一个时间加载任何消息内容。
+     */
+    @Query("SELECT MIN(n.created_at) FROM chat_message_nodes n INNER JOIN conversationentity c ON n.conversation_id = c.id WHERE c.assistant_id = :assistantId")
+    suspend fun getEarliestNodeTimeOfAssistant(assistantId: String): Long?
+
     @Query("SELECT * FROM chat_messages WHERE conversation_id = :conversationId AND created_at >= :startTime AND created_at <= :endTime AND is_deleted = 0 ORDER BY created_at ASC")
     suspend fun getMessagesByTimeRange(conversationId: String, startTime: Long, endTime: Long): List<ChatMessageEntity>
 

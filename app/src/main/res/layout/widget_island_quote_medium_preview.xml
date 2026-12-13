@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 每日寄语 · 中号（4×2）桌面选择器预览。与 QuoteMediumContent 对应：透明画布上一张直角悬浮便签，胶带跨右上角压到透明区 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:padding="10dp">
+
+    <!-- 便签纸面：直角奶油卡，四周留透明边距 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/widget_quote_note_paper"
+        android:orientation="vertical"
+        android:paddingStart="14dp"
+        android:paddingTop="9dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="9dp">
+
+        <!-- 顶部品牌区：钉在纸面上方 -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:letterSpacing="0.08"
+            android:text="Evolia"
+            android:textColor="@color/widget_quote_note_brand"
+            android:textSize="11sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="3dp"
+            android:letterSpacing="0.18"
+            android:text="@string/widget_island_note_subtitle"
+            android:textColor="@color/widget_quote_note_caption"
+            android:textSize="6.5sp" />
+
+        <!-- 正文：弹性填充中间剩余空间，最多 4 行 -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="2dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:gravity="center_vertical|center_horizontal"
+            android:lineSpacingExtra="2dp"
+            android:maxLines="4"
+            android:text="@string/widget_island_default_quote"
+            android:textColor="@color/widget_quote_note_body"
+            android:textSize="13sp" />
+
+        <!-- 署名：右对齐钉底 -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:gravity="end"
+            android:maxLines="1"
+            android:text="@string/widget_island_preview_author"
+            android:textColor="@color/widget_quote_note_caption"
+            android:textSize="10sp" />
+    </LinearLayout>
+
+    <!-- 右上角纸胶带：贴根边缘，越出纸（10dp 边距）约 10dp，悬空段更长 -->
+    <ImageView
+        android:layout_width="54dp"
+        android:layout_height="18dp"
+        android:layout_gravity="top|end"
+        android:contentDescription="@null"
+        android:src="@drawable/widget_quote_note_tape" />
+</FrameLayout>

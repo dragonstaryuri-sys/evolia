@@ -1182,4 +1182,124 @@
   <string name="extension_type_tool_extension">확장 도구</string>
   <string name="extension_kind_mini_apps">미니 앱</string>
   <string name="extension_kind_tools">도구</string>
+
+  <!-- ===== 홈 화면 위젯 (떠 있는 섬) ===== -->
+  <string name="widget_island_anniversary_small_name">기념일 (소)</string>
+  <string name="widget_island_anniversary_medium_name">기념일 (중)</string>
+  <string name="widget_island_quote_medium_name">오늘의 한마디 (중)</string>
+  <string name="widget_island_quote_large_name">오늘의 한마디 (대)</string>
+  <string name="widget_island_anniversary_description">함께한 날과 다음 기념일까지 남은 날</string>
+  <string name="widget_island_quote_description">Evolia가 준비한 오늘의 한마디를 보여 줍니다</string>
+  <string name="widget_island_companion_days_unset">함께 시작한 날을 설정</string>
+  <string name="widget_island_next_anniversary_fmt">다음 기념일: %1$s</string>
+  <string name="widget_island_default_quote">우리는 완전한 채로 태어나지 않는다. 세상과 부딪히며 더 나은 자신으로 자라간다.</string>
+  <string name="widget_island_quote_author_fmt">— %1$s</string>
+  <string name="widget_island_anniversary_name_separator">,\u0020</string>
+  <string name="widget_island_figure_cd">섬 캐릭터</string>
+  <string name="widget_island_preview_days">함께한 지 365일</string>
+  <string name="widget_island_preview_next_anniversary">다음 기념일: 첫 만남</string>
+  <string name="widget_island_preview_countdown">12일 남음</string>
+  <string name="widget_island_preview_author">— Evolia</string>
+  <string name="widget_island_note_subtitle">당신을 위한 작은 메모</string>
+  <plurals name="widget_island_companion_days">
+    <item quantity="other">함께한 지 %1$d일</item>
+  </plurals>
+  <plurals name="widget_island_countdown">
+    <item quantity="other">%1$d일 남음</item>
+  </plurals>
+  <string name="widget_island_journey_label">우리의 여정</string>
+  <string name="widget_island_companion_caption">함께한 날</string>
+  <string name="widget_island_companion_time_caption">함께하는 시간</string>
+  <string name="widget_island_companion_days_unit">일</string>
+  <string name="widget_island_countdown_caption_fmt">%1$s까지</string>
+  <string name="widget_island_countdown_hint">다음 축하를 기대하며 ♡</string>
+
+  <!-- ===== 홈 화면 위젯 관리 (설정 → 확장 서비스) ===== -->
+  <string name="setting_widget_page_entry">홈 화면 위젯</string>
+  <string name="setting_widget_page_entry_desc">기념일·오늘의 한마디 위젯과 섬 캐릭터</string>
+  <string name="setting_widget_page_title">홈 화면 위젯</string>
+  <string name="setting_widget_hint_add">홈 화면의 빈 공간을 길게 누르고 → 위젯 → Evolia에서 \'기념일\'과 \'오늘의 한마디\' 위젯을 추가할 수 있어요. 각각 여러 개 추가할 수 있습니다.</string>
+  <string name="setting_widget_group_anniversary">기념일 위젯</string>
+  <string name="setting_widget_companion_date">함께 시작한 날</string>
+  <string name="setting_widget_companion_date_manual_fmt">%1$s · %2$s</string>
+  <string name="setting_widget_companion_date_auto_fmt">%1$s · %2$s (%3$s)</string>
+  <string name="setting_widget_companion_date_auto_note">자동: 메인 Agent와의 첫 대화</string>
+  <string name="setting_widget_companion_date_unset">메인 Agent와의 첫 대화가 아직 없어요. 함께 시작한 날을 직접 설정해 주세요.</string>
+  <string name="setting_widget_companion_date_reset_auto">자동으로 되돌리기</string>
+  <string name="setting_widget_countdown">기념일 카운트다운</string>
+  <string name="setting_widget_countdown_desc">중간 크기 기념일 위젯에 다음 기념일과 남은 날을 표시합니다. 함께한 날에는 영향이 없습니다.</string>
+  <string name="setting_widget_next_anniversary">다음 기념일</string>
+  <string name="setting_widget_next_anniversary_fmt">%1$s · %2$s · %3$s</string>
+  <string name="setting_widget_next_anniversary_none">아직 기념일이 없어요. 매년 기념하고 싶은 일을 \'마일스톤\'에서 기념일로 표시해 보세요.</string>
+  <string name="setting_widget_milestone_manage">마일스톤 관리</string>
+  <string name="setting_widget_milestone_manage_desc">마일스톤과 기념일 표시를 관리합니다</string>
+  <string name="setting_widget_group_figure">섬 캐릭터</string>
+  <string name="setting_widget_figure_desc">투명 PNG를 업로드하면 위젯의 섬에 표시됩니다. 정식 섬 이미지가 완성되면 배경은 자동으로 교체됩니다.</string>
+  <string name="setting_widget_figure_upload">업로드</string>
+  <string name="setting_widget_figure_replace">교체</string>
+  <string name="setting_widget_figure_offset_label">캐릭터 상하 위치</string>
+  <string name="setting_widget_figure_offset_value">오프셋: %1$d dp</string>
+  <string name="setting_widget_figure_clear">삭제</string>
+  <string name="setting_widget_figure_none">아직 이미지가 없어요</string>
+  <string name="setting_widget_figure_import_success">섬 캐릭터를 업데이트했어요</string>
+  <string name="setting_widget_figure_import_too_large">이미지가 25MB를 초과해요. 다른 이미지를 선택해 주세요</string>
+  <string name="setting_widget_figure_import_unreadable">이 이미지를 읽을 수 없어요. 다른 PNG를 선택해 주세요</string>
+  <string name="setting_widget_figure_import_failed">이미지 가져오기에 실패했어요. 다시 시도해 주세요</string>
+  <string name="setting_widget_save_failed">저장하지 못했어요. 다시 시도해 주세요</string>
+  <plurals name="setting_widget_days_together">
+    <item quantity="other">함께한 지 %1$d일</item>
+  </plurals>
+  <plurals name="setting_widget_countdown_days">
+    <item quantity="other">%1$d일 남음</item>
+  </plurals>
+
+  <!-- ===== 마일스톤 관리 ===== -->
+  <string name="assistant_milestone_page_title">마일스톤 관리</string>
+  <string name="assistant_milestone_edit_title_new">마일스톤 추가</string>
+  <string name="assistant_milestone_edit_title_edit">마일스톤 편집</string>
+  <string name="assistant_milestone_empty">아직 마일스톤이 없어요</string>
+  <string name="assistant_milestone_add">마일스톤 추가</string>
+  <string name="assistant_milestone_anniversary_badge">기념일</string>
+  <string name="assistant_milestone_delete_cd">마일스톤 삭제</string>
+  <string name="assistant_milestone_delete_confirm_title">이 마일스톤을 삭제할까요?</string>
+  <string name="assistant_milestone_delete_confirm_text">삭제하면 되돌릴 수 없어요.</string>
+  <string name="assistant_milestone_delete_confirm_text_agent">이건 제가 기록한 마일스톤이에요. 삭제하면 되돌릴 수 없어요.</string>
+  <string name="assistant_milestone_delete_failed">삭제하지 못했어요. 다시 시도해 주세요</string>
+  <string name="assistant_milestone_footer">이 마일스톤들은 우리가 함께 기록한 추억이에요. 오른쪽 삭제 버튼으로 언제든 지울 수 있어요. 삭제 전에 한 번 더 확인해요.</string>
+  <string name="assistant_milestone_not_found">이 마일스톤은 더 이상 없어요</string>
+  <string name="assistant_milestone_field_title">제목</string>
+  <string name="assistant_milestone_field_title_placeholder">예: 첫 여행 / 연애 시작</string>
+  <string name="assistant_milestone_field_date">날짜</string>
+  <string name="assistant_milestone_field_date_unset">날짜를 선택해 주세요</string>
+  <string name="assistant_milestone_field_content">내용</string>
+  <string name="assistant_milestone_field_anniversary">기념일</string>
+  <string name="assistant_milestone_field_anniversary_desc">매년 반복되며 홈 화면 위젯의 기념일 카운트다운에 표시됩니다</string>
+  <string name="assistant_milestone_action_save">저장</string>
+  <string name="assistant_milestone_action_cancel">취소</string>
+  <string name="assistant_milestone_validate_title_required">제목을 입력해 주세요</string>
+  <string name="assistant_milestone_validate_content_required">내용을 입력해 주세요</string>
+  <string name="assistant_milestone_validate_date_required">날짜를 선택해 주세요</string>
+  <string name="assistant_milestone_save_failed">저장하지 못했어요. 입력한 내용은 유지돼요. 다시 시도해 주세요</string>
+  <string name="assistant_milestone_discard_title">변경을 버릴까요?</string>
+  <string name="assistant_milestone_discard_text">아직 저장하지 않은 내용이에요. 나가면 이번 변경이 사라져요.</string>
+  <string name="assistant_milestone_discard_stay">계속 편집</string>
+  <string name="assistant_milestone_discard_leave">버리기</string>
+
+  <!-- ===== 상세 페이지 '관계와 기억' 그룹 ===== -->
+  <string name="assistant_detail_group_relation_memory">관계와 기억</string>
+  <string name="assistant_detail_milestone_manage_title">마일스톤 관리</string>
+  <string name="assistant_detail_milestone_manage_desc">소중한 순간을 기록하고 매년의 기념일을 표시하세요</string>
+  <string name="assistant_detail_master_memory_title">관계 프로필 관리</string>
+  <string name="assistant_detail_master_memory_desc">TA가 관리하는 관계 프로필을 확인하고 업데이트합니다</string>
+  <string name="assistant_detail_memory_manage_title">기억 관리</string>
+  <string name="assistant_detail_memory_manage_desc">저장된 기억을 확인·추가·정리합니다</string>
+  <string name="assistant_detail_memory_settings_title">기억 설정</string>
+  <string name="assistant_detail_memory_settings_desc">기억 규칙과 검색 매개변수를 설정합니다</string>
+  <string name="assistant_memory_section_master_disabled">기억 기능이 꺼져 있어요. 켜면 관계 프로필을 확인하고 업데이트할 수 있어요</string>
+  <string name="assistant_memory_section_manage_disabled">기억 기능이 꺼져 있어요. 켜면 저장된 기억을 관리할 수 있어요</string>
+  <string name="assistant_memory_section_go_settings">기억 설정으로 이동</string>
+
+  <!-- ===== 오늘의 한마디 정기 작업 프리셋 ===== -->
+  <string name="agent_task_preset_daily_quote">오늘의 한마디</string>
+  <string name="agent_task_instruction_daily_quote">Evolia 홈 화면 위젯에 어울리는 오늘의 한마디를 하나 쓰고(30~60자 정도, 따뜻하고 간결하게), device_control의 UPDATE_DAILY_QUOTE 작업(quote = 한마디 본문, signature = 서명, 기본값 Evolia)으로 업데이트하세요. 업데이트가 끝나면 짧게 확인하기만 하면 되고, 한마디를 전부 반복할 필요는 없습니다.</string>
 </resources>

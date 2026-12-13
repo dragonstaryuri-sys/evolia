@@ -2,6 +2,8 @@ package me.rerere.rikkahub.di
 
 import me.rerere.rikkahub.ui.pages.assistant.AssistantVM
 import me.rerere.rikkahub.ui.pages.assistant.detail.AssistantDetailVM
+import me.rerere.rikkahub.ui.pages.assistant.detail.AssistantMilestoneEditVM
+import me.rerere.rikkahub.ui.pages.assistant.detail.AssistantMilestoneVM
 import me.rerere.rikkahub.ui.pages.assistant.detail.AssistantVoiceVM
 import me.rerere.rikkahub.ui.pages.assistant.AssistantImportVM
 import me.rerere.rikkahub.ui.pages.assistant.AssistantImportMemoryVM
@@ -18,6 +20,7 @@ import me.rerere.rikkahub.ui.pages.chat.ChatHistorySearchVM
 import me.rerere.rikkahub.ui.pages.developer.DeveloperVM
 import me.rerere.rikkahub.ui.pages.imggen.ImgGenVM
 import me.rerere.rikkahub.ui.pages.setting.SettingVM
+import me.rerere.rikkahub.ui.pages.setting.SettingWidgetVM
 import me.rerere.rikkahub.ui.pages.setting.McpToolDescVM
 import me.rerere.rikkahub.ui.pages.setting.PermissionVM
 import me.rerere.rikkahub.ui.pages.setting.PrinterVM
@@ -173,6 +176,25 @@ val viewModelModule = module {
     viewModelOf(::TokenReportVM)
     viewModelOf(::PermissionVM)
     viewModelOf(::PrinterVM)
+    viewModelOf(::SettingWidgetVM)
+
+    // 里程碑管理（列表页）
+    viewModel<AssistantMilestoneVM> { params ->
+        AssistantMilestoneVM(
+            assistantId = params.get(),
+            milestoneRepo = get()
+        )
+    }
+
+    // 里程碑编辑：assistantId 与 milestoneId 都是 String，必须按索引取参
+    // （Koin 按类型取参遇到同类型多参数会错位）
+    viewModel<AssistantMilestoneEditVM> { params ->
+        AssistantMilestoneEditVM(
+            assistantId = params.elementAt(0, String::class),
+            milestoneId = params.elementAt(1, String::class),
+            milestoneRepo = get()
+        )
+    }
     viewModelOf(::FavoritesVM)
     viewModel<CallDetailVM> { params ->
         CallDetailVM(

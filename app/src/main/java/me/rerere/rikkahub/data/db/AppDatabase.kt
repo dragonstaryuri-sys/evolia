@@ -55,7 +55,7 @@ import me.rerere.rikkahub.core.data.model.MessageNode
         MiniAppVersionEntity::class,
         ExtensionInstallOperationEntity::class
     ],
-    version = 49,
+    version = 50,
     exportSchema = true
 )
 @TypeConverters(
@@ -98,6 +98,22 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         const val TAG = "AppDatabase"
+
+        /**
+         * 49 -> 50: MilestoneEntity 新增纪念日标记列 is_anniversary（桌面小组件的纪念日倒计时）。
+         *
+         * 仅加列 + 非空默认 0：历史记录与之后新建的记录默认都不是纪念日，既有数据不受影响；
+         * 只有需要每年记住或庆祝的事件才由用户 / Agent 显式标记。
+         * 旧备份恢复时该列缺失，由 DatabaseSanitizer 的默认值兜底为 0。
+         */
+        val MIGRATION_49_50 = object : Migration(49, 50) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                Log.v(TAG, "开始 49->50 迁移：MilestoneEntity 新增 is_anniversary 列")
+                db.execSQL(
+                    "ALTER TABLE `MilestoneEntity` ADD COLUMN `is_anniversary` INTEGER NOT NULL DEFAULT 0"
+                )
+            }
+        }
 
         /**
          * 48 -> 49: 新建 Evolia Extensions 六张表

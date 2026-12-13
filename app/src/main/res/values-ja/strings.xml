@@ -944,4 +944,124 @@
   <string name="extension_type_tool_extension">拡張ツール</string>
   <string name="extension_kind_mini_apps">ミニアプリ</string>
   <string name="extension_kind_tools">ツール</string>
+
+  <!-- ===== ホーム画面ウィジェット（浮島）===== -->
+  <string name="widget_island_anniversary_small_name">記念日（小）</string>
+  <string name="widget_island_anniversary_medium_name">記念日（中）</string>
+  <string name="widget_island_quote_medium_name">今日のひとこと（中）</string>
+  <string name="widget_island_quote_large_name">今日のひとこと（大）</string>
+  <string name="widget_island_anniversary_description">一緒に過ごした日数と、次の記念日までのカウントダウン</string>
+  <string name="widget_island_quote_description">Evolia からの今日のひとことを表示します</string>
+  <string name="widget_island_companion_days_unset">はじまりの日を設定</string>
+  <string name="widget_island_next_anniversary_fmt">次の記念日：%1$s</string>
+  <string name="widget_island_default_quote">私たちは生まれつき完全なのではなく、世界とぶつかり合いながら、より良い自分へと成長していく。</string>
+  <string name="widget_island_quote_author_fmt">—— %1$s</string>
+  <string name="widget_island_anniversary_name_separator">、</string>
+  <string name="widget_island_figure_cd">浮島の姿</string>
+  <string name="widget_island_preview_days">一緒に過ごして 365 日</string>
+  <string name="widget_island_preview_next_anniversary">次の記念日：初めての出会い</string>
+  <string name="widget_island_preview_countdown">あと 12 日</string>
+  <string name="widget_island_preview_author">—— Evolia</string>
+  <string name="widget_island_note_subtitle">あなたへの小さなメモ</string>
+  <plurals name="widget_island_companion_days">
+    <item quantity="other">一緒に過ごして %1$d 日</item>
+  </plurals>
+  <plurals name="widget_island_countdown">
+    <item quantity="other">あと %1$d 日</item>
+  </plurals>
+  <string name="widget_island_journey_label">私たちの旅</string>
+  <string name="widget_island_companion_caption">一緒に過ごした日数</string>
+  <string name="widget_island_companion_time_caption">一緒にいる時間</string>
+  <string name="widget_island_companion_days_unit">日</string>
+  <string name="widget_island_countdown_caption_fmt">%1$s まで</string>
+  <string name="widget_island_countdown_hint">次のお祝いを楽しみに ♡</string>
+
+  <!-- ===== ホーム画面ウィジェット管理（設定 → 拡張サービス） ===== -->
+  <string name="setting_widget_page_entry">ホーム画面ウィジェット</string>
+  <string name="setting_widget_page_entry_desc">記念日・今日のひとことウィジェットと浮島の姿</string>
+  <string name="setting_widget_page_title">ホーム画面ウィジェット</string>
+  <string name="setting_widget_hint_add">ホーム画面の空き領域を長押し →「ウィジェット」→ Evolia で、「記念日」「今日のひとこと」ウィジェットを追加できます。それぞれ複数追加できます。</string>
+  <string name="setting_widget_group_anniversary">記念日ウィジェット</string>
+  <string name="setting_widget_companion_date">一緒に過ごし始めた日</string>
+  <string name="setting_widget_companion_date_manual_fmt">%1$s · %2$s</string>
+  <string name="setting_widget_companion_date_auto_fmt">%1$s · %2$s（%3$s）</string>
+  <string name="setting_widget_companion_date_auto_note">自動：メイン Agent との最初の会話</string>
+  <string name="setting_widget_companion_date_unset">メイン Agent との最初の会話がまだありません。はじまりの日を手動で設定してください。</string>
+  <string name="setting_widget_companion_date_reset_auto">自動に戻す</string>
+  <string name="setting_widget_countdown">記念日カウントダウン</string>
+  <string name="setting_widget_countdown_desc">中サイズの記念日ウィジェットに、次の記念日とカウントダウンを表示します。一緒に過ごした日数には影響しません。</string>
+  <string name="setting_widget_next_anniversary">次の記念日</string>
+  <string name="setting_widget_next_anniversary_fmt">%1$s · %2$s · %3$s</string>
+  <string name="setting_widget_next_anniversary_none">記念日がまだありません。毎年祝いたい出来事を「マイルストーン」で記念日に設定しましょう。</string>
+  <string name="setting_widget_milestone_manage">マイルストーン管理</string>
+  <string name="setting_widget_milestone_manage_desc">マイルストーンと記念日の設定を管理します</string>
+  <string name="setting_widget_group_figure">浮島の姿</string>
+  <string name="setting_widget_figure_desc">透過 PNG をアップロードすると、ウィジェットの浮島に表示されます。正式な浮島の素材が完成すると、プレースホルダーの背景は自動的に置き換えられます。</string>
+  <string name="setting_widget_figure_upload">アップロード</string>
+  <string name="setting_widget_figure_replace">変更する</string>
+  <string name="setting_widget_figure_offset_label">キャラクターの上下位置</string>
+  <string name="setting_widget_figure_offset_value">オフセット: %1$d dp</string>
+  <string name="setting_widget_figure_clear">削除する</string>
+  <string name="setting_widget_figure_none">まだ画像がありません</string>
+  <string name="setting_widget_figure_import_success">浮島の姿を更新しました</string>
+  <string name="setting_widget_figure_import_too_large">画像が 25 MB を超えています。別の画像を選んでください</string>
+  <string name="setting_widget_figure_import_unreadable">この画像を読み込めません。別の PNG を選んでください</string>
+  <string name="setting_widget_figure_import_failed">画像の取り込みに失敗しました。もう一度お試しください</string>
+  <string name="setting_widget_save_failed">保存できませんでした。もう一度お試しください</string>
+  <plurals name="setting_widget_days_together">
+    <item quantity="other">一緒に過ごして %1$d 日</item>
+  </plurals>
+  <plurals name="setting_widget_countdown_days">
+    <item quantity="other">あと %1$d 日</item>
+  </plurals>
+
+  <!-- ===== マイルストーン管理 ===== -->
+  <string name="assistant_milestone_page_title">マイルストーン管理</string>
+  <string name="assistant_milestone_edit_title_new">マイルストーンを追加</string>
+  <string name="assistant_milestone_edit_title_edit">マイルストーンを編集</string>
+  <string name="assistant_milestone_empty">まだマイルストーンがありません</string>
+  <string name="assistant_milestone_add">マイルストーンを追加</string>
+  <string name="assistant_milestone_anniversary_badge">記念日</string>
+  <string name="assistant_milestone_delete_cd">マイルストーンを削除</string>
+  <string name="assistant_milestone_delete_confirm_title">このマイルストーンを削除しますか？</string>
+  <string name="assistant_milestone_delete_confirm_text">削除すると元に戻せません。</string>
+  <string name="assistant_milestone_delete_confirm_text_agent">これは私が記録したマイルストーンです。削除すると元に戻せません。</string>
+  <string name="assistant_milestone_delete_failed">削除できませんでした。もう一度お試しください</string>
+  <string name="assistant_milestone_footer">これらのマイルストーンは二人で記録してきた思い出です。右側のボタンから削除できます。削除前に確認のダイアログが表示されます。</string>
+  <string name="assistant_milestone_not_found">このマイルストーンはすでに存在しません</string>
+  <string name="assistant_milestone_field_title">タイトル</string>
+  <string name="assistant_milestone_field_title_placeholder">例：初めての旅行 / 交際の始まり</string>
+  <string name="assistant_milestone_field_date">日付</string>
+  <string name="assistant_milestone_field_date_unset">日付を選択してください</string>
+  <string name="assistant_milestone_field_content">内容</string>
+  <string name="assistant_milestone_field_anniversary">記念日</string>
+  <string name="assistant_milestone_field_anniversary_desc">毎年繰り返され、ホーム画面ウィジェットの記念日カウントダウンに表示されます</string>
+  <string name="assistant_milestone_action_save">保存</string>
+  <string name="assistant_milestone_action_cancel">キャンセル</string>
+  <string name="assistant_milestone_validate_title_required">タイトルを入力してください</string>
+  <string name="assistant_milestone_validate_content_required">内容を入力してください</string>
+  <string name="assistant_milestone_validate_date_required">日付を選択してください</string>
+  <string name="assistant_milestone_save_failed">保存できませんでした。入力内容は保持されています。もう一度お試しください</string>
+  <string name="assistant_milestone_discard_title">変更を破棄しますか？</string>
+  <string name="assistant_milestone_discard_text">変更はまだ保存されていません。戻るとこの変更は失われます。</string>
+  <string name="assistant_milestone_discard_stay">編集を続ける</string>
+  <string name="assistant_milestone_discard_leave">破棄する</string>
+
+  <!-- ===== 詳細ページ「関係と記憶」グループ ===== -->
+  <string name="assistant_detail_group_relation_memory">関係と記憶</string>
+  <string name="assistant_detail_milestone_manage_title">マイルストーン管理</string>
+  <string name="assistant_detail_milestone_manage_desc">大切な出来事を記録し、毎年の記念日に設定しましょう</string>
+  <string name="assistant_detail_master_memory_title">関係プロフィール管理</string>
+  <string name="assistant_detail_master_memory_desc">TA が管理する関係プロフィールの確認と更新</string>
+  <string name="assistant_detail_memory_manage_title">記憶管理</string>
+  <string name="assistant_detail_memory_manage_desc">保存された記憶の確認・追加・整理</string>
+  <string name="assistant_detail_memory_settings_title">記憶設定</string>
+  <string name="assistant_detail_memory_settings_desc">記憶のルールと検索パラメーターの設定</string>
+  <string name="assistant_memory_section_master_disabled">記憶機能がオフです。オンにすると関係プロフィールの確認と更新ができます</string>
+  <string name="assistant_memory_section_manage_disabled">記憶機能がオフです。オンにすると保存された記憶を管理できます</string>
+  <string name="assistant_memory_section_go_settings">記憶設定へ移動</string>
+
+  <!-- ===== 今日のひとこと 定期タスクプリセット ===== -->
+  <string name="agent_task_preset_daily_quote">今日のひとこと</string>
+  <string name="agent_task_instruction_daily_quote">Evolia のホーム画面ウィジェットに表示する「今日のひとこと」をひとつ作成し（30〜60 文字程度、温かく簡潔に）、device_control の UPDATE_DAILY_QUOTE 操作（quote = ひとこと本文、signature = 署名、省略時は Evolia）で更新してください。更新できたら短く確認するだけでよく、ひとことを全文繰り返す必要はありません。</string>
 </resources>

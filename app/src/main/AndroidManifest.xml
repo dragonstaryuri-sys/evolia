@@ -243,6 +243,53 @@
         <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
       </intent-filter>
     </activity>
+
+    <!-- 浮岛小组件：纪念日（小号 / 中号）与每日寄语（中号），自动绑定主 Agent。
+         日期 / 系统时间 / 时区变更广播用于跨零点后立即重算相伴天数与倒计时。 -->
+    <receiver
+        android:name=".widget.island.AnniversarySmallWidgetReceiver"
+        android:exported="true"
+        android:label="@string/widget_island_anniversary_small_name">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+        <action android:name="android.intent.action.DATE_CHANGED" />
+        <action android:name="android.intent.action.TIME_SET" />
+        <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+      </intent-filter>
+      <meta-data
+          android:name="android.appwidget.provider"
+          android:resource="@xml/widget_island_anniversary_small_info" />
+    </receiver>
+
+    <receiver
+        android:name=".widget.island.AnniversaryMediumWidgetReceiver"
+        android:exported="true"
+        android:label="@string/widget_island_anniversary_medium_name">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+        <action android:name="android.intent.action.DATE_CHANGED" />
+        <action android:name="android.intent.action.TIME_SET" />
+        <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+      </intent-filter>
+      <meta-data
+          android:name="android.appwidget.provider"
+          android:resource="@xml/widget_island_anniversary_medium_info" />
+    </receiver>
+
+    <receiver
+        android:name=".widget.island.QuoteMediumWidgetReceiver"
+        android:exported="true"
+        android:label="@string/widget_island_quote_medium_name">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+        <action android:name="android.intent.action.DATE_CHANGED" />
+        <action android:name="android.intent.action.TIME_SET" />
+        <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+      </intent-filter>
+      <meta-data
+          android:name="android.appwidget.provider"
+          android:resource="@xml/widget_island_quote_medium_info" />
+    </receiver>
     <!-- 强制禁用 Firebase 自动初始化 -->
     <meta-data        android:name="firebase_analytics_collection_enabled"
       android:value="false" />

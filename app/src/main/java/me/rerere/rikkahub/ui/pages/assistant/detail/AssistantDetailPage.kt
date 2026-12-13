@@ -21,9 +21,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.DataObject
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Memory
@@ -45,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -103,6 +107,11 @@ private object AssistantDetailRoutes {
     const val ADVANCED = "advanced"
     const val EXTENDED_EDIT = "extended_edit"
     const val IMPORT = "import"
+    // 2026-12「关系与记忆」分类：里程碑管理 / 关系档案管理 / 记忆管理
+    const val MILESTONES = "milestones"
+    const val MILESTONE_EDIT = "milestone_edit/{id}"
+    const val MASTER_MEMORY = "master_memory"
+    const val MEMORY_MANAGE = "memory_manage"
 }
 
 @Composable
@@ -135,6 +144,8 @@ fun AssistantDetailPage(
     // 手动归档（L1）运行于 AssistantDetailVM.viewModelScope，退出整个详情页会静默取消；
     // 顶栏返回键与详情页根路由的系统返回都需要先确认，避免用户无感知丢掉剩余归档。
     var showArchiveExitConfirm by remember { androidx.compose.runtime.mutableStateOf(false) }
+    // 里程碑编辑页的顶栏返回请求：有未保存修改时由编辑页弹出确认，而不是直接退出详情页
+    val milestoneEditExitRequests = remember { androidx.compose.runtime.mutableIntStateOf(0) }
 
     val hasMemories by vm.hasMemories.collectAsStateWithLifecycle()
     val hasLorebooks by vm.hasLorebooks.collectAsStateWithLifecycle()
@@ -206,9 +217,24 @@ fun AssistantDetailPage(
 
     // Auto-navigate to start route if specified (e.g., for deep linking to memory)
     LaunchedEffect(startRoute) {
-        if (startRoute == AssistantDetailRoutes.MEMORY) {
-            navController.navigate(AssistantDetailRoutes.MEMORY) {
-                popUpTo(AssistantDetailRoutes.HOME) { inclusive = false }
+        when {
+            // 定位到具体记忆条目的入口（initialMemoryTab / scrollToMemoryId）现在位于「记忆管理」
+            startRoute == AssistantDetailRoutes.MEMORY && (initialMemoryTab != null || scrollToMemoryId != null) -> {
+                navController.navigate(AssistantDetailRoutes.MEMORY_MANAGE) {
+                    popUpTo(AssistantDetailRoutes.HOME) { inclusive = false }
+                }
+            }
+
+            startRoute == AssistantDetailRoutes.MEMORY -> {
+                navController.navigate(AssistantDetailRoutes.MEMORY) {
+                    popUpTo(AssistantDetailRoutes.HOME) { inclusive = false }
+                }
+            }
+
+            startRoute == AssistantDetailRoutes.MILESTONES -> {
+                navController.navigate(AssistantDetailRoutes.MILESTONES) {
+                    popUpTo(AssistantDetailRoutes.HOME) { inclusive = false }
+                }
             }
         }
     }
@@ -238,6 +264,18 @@ fun AssistantDetailPage(
                                 AssistantDetailRoutes.EXTENDED_EDIT -> stringResource(R.string.assistant_extended_edit_title)
                                 "agent_tasks" -> stringResource(R.string.agent_task_manager)
                                 "agent_monitors" -> stringResource(R.string.agent_monitor_manager)
+                                AssistantDetailRoutes.MILESTONES -> stringResource(R.string.assistant_milestone_page_title)
+                                AssistantDetailRoutes.MILESTONE_EDIT -> {
+                                    val editing = navBackStackEntry?.arguments?.getString("id")
+                                    if (editing == null || editing == NEW_MILESTONE_ROUTE_ID) {
+                                        stringResource(R.string.assistant_milestone_edit_title_new)
+                                    } else {
+                                        stringResource(R.string.assistant_milestone_edit_title_edit)
+                                    }
+                                }
+
+                                AssistantDetailRoutes.MASTER_MEMORY -> stringResource(R.string.assistant_detail_master_memory_title)
+                                AssistantDetailRoutes.MEMORY_MANAGE -> stringResource(R.string.assistant_detail_memory_manage_title)
                                 else -> assistant.name.ifBlank {
                                     stringResource(R.string.assistant_page_default_assistant)
                                 }
@@ -249,10 +287,11 @@ fun AssistantDetailPage(
                 navigationIcon = {
                     // 归档进行中时顶栏返回键点击会直接退出整个详情页（LocalNavController 是全局栈），同样需要确认
                     BackButton(onClick = {
-                        if (isArchivingL1) {
-                            showArchiveExitConfirm = true
-                        } else {
-                            globalNavController.popBackStack()
+                        when {
+                            isArchivingL1 -> showArchiveExitConfirm = true
+                            // 里程碑编辑页：顶栏返回同样要经过「放弃修改？」确认，由编辑页处理
+                            currentRoute == AssistantDetailRoutes.MILESTONE_EDIT -> milestoneEditExitRequests.intValue++
+                            else -> globalNavController.popBackStack()
                         }
                     })
                 },
@@ -371,6 +410,8 @@ fun AssistantDetailPage(
             )
         },
     ) { innerPadding ->
+        // 子页面（如里程碑编辑页）需要操作详情页内部导航栈来返回上一页
+        CompositionLocalProvider(LocalAssistantDetailNavController provides navController) {
         NavHost(
             navController = navController,
             startDestination = AssistantDetailRoutes.HOME,
@@ -411,6 +452,9 @@ fun AssistantDetailPage(
                     onNavigateToContextManagement = { navController.navigate(AssistantDetailRoutes.CONTEXT_MANAGEMENT) },
                     onNavigateToTools = { navController.navigate(AssistantDetailRoutes.TOOLS) },
                     onNavigateToMemory = { navController.navigate(AssistantDetailRoutes.MEMORY) },
+                    onNavigateToMasterMemory = { navController.navigate(AssistantDetailRoutes.MASTER_MEMORY) },
+                    onNavigateToMemoryManage = { navController.navigate(AssistantDetailRoutes.MEMORY_MANAGE) },
+                    onNavigateToMilestones = { navController.navigate(AssistantDetailRoutes.MILESTONES) },
                     onNavigateToUI = { navController.navigate(AssistantDetailRoutes.UI) },
                     onNavigateToAdvanced = { navController.navigate(AssistantDetailRoutes.ADVANCED) },
                     onNavigateToHistoryCall = {
@@ -482,7 +526,7 @@ fun AssistantDetailPage(
                 )
             }
 
-            // Memory
+            // Memory（记忆设置：记忆系统规则与参数；列表与关系档案拆到下面两个入口）
             composable(AssistantDetailRoutes.MEMORY) {
                 val embeddingProgress by vm.embeddingProgress.collectAsStateWithLifecycle()
                 val estimatedMemoryCapacity by vm.estimatedMemoryCapacity.collectAsStateWithLifecycle()
@@ -506,6 +550,67 @@ fun AssistantDetailPage(
                     initialMemoryTab = initialMemoryTab,
                     scrollToMemoryId = scrollToMemoryId,
                     onNavigateToModels = { navController.navigate(AssistantDetailRoutes.MODEL) }
+                )
+            }
+
+            // 关系档案管理（原记忆页的「关系档案」区块）
+            composable(AssistantDetailRoutes.MASTER_MEMORY) {
+                AssistantMemorySettings(
+                    assistant = assistant,
+                    memories = memories,
+                    onUpdateAssistant = { onUpdate(it) },
+                    onDeleteMemory = { vm.deleteMemory(it) },
+                    onAddMemory = { vm.addMemory(it) },
+                    onUpdateMemory = { vm.updateMemory(it) },
+                    onRegenerateSegment = { memory, requirement -> vm.regenerateSegment(memory, requirement) },
+                    onRegenerateEmbeddings = { vm.regenerateEmbeddings() },
+                    onTestRetrieval = { vm.testRetrieval(it) },
+                    assistantDetailVM = vm,
+                    estimatedMemoryCapacity = 0,
+                    section = AssistantMemorySection.MASTER,
+                    onNavigateToMemorySettings = { navController.navigate(AssistantDetailRoutes.MEMORY) }
+                )
+            }
+
+            // 记忆管理（原记忆页的记忆统计与「管理记忆」区块）
+            composable(AssistantDetailRoutes.MEMORY_MANAGE) {
+                val estimatedMemoryCapacity by vm.estimatedMemoryCapacity.collectAsStateWithLifecycle()
+                val needsEmbeddingRegeneration by vm.needsEmbeddingRegeneration.collectAsStateWithLifecycle()
+                AssistantMemorySettings(
+                    assistant = assistant,
+                    memories = memories,
+                    onUpdateAssistant = { onUpdate(it) },
+                    onDeleteMemory = { vm.deleteMemory(it) },
+                    onAddMemory = { vm.addMemory(it) },
+                    onUpdateMemory = { vm.updateMemory(it) },
+                    onRegenerateSegment = { memory, requirement -> vm.regenerateSegment(memory, requirement) },
+                    onRegenerateEmbeddings = { vm.regenerateEmbeddings() },
+                    assistantDetailVM = vm,
+                    estimatedMemoryCapacity = estimatedMemoryCapacity,
+                    needsEmbeddingRegeneration = needsEmbeddingRegeneration,
+                    initialMemoryTab = initialMemoryTab,
+                    scrollToMemoryId = scrollToMemoryId,
+                    section = AssistantMemorySection.MANAGE,
+                    onNavigateToMemorySettings = { navController.navigate(AssistantDetailRoutes.MEMORY) }
+                )
+            }
+
+            // 里程碑管理（仅主 Agent 有入口）
+            composable(AssistantDetailRoutes.MILESTONES) {
+                AssistantMilestonePage(
+                    assistantId = id,
+                    onNavigateToEdit = { milestoneId ->
+                        navController.navigate(AssistantDetailRoutes.MILESTONE_EDIT.substringBefore("{") + milestoneId)
+                    }
+                )
+            }
+
+            // 里程碑编辑（id = new 表示新增）
+            composable(AssistantDetailRoutes.MILESTONE_EDIT) { entry ->
+                AssistantMilestoneEditPage(
+                    assistantId = id,
+                    milestoneId = entry.arguments?.getString("id") ?: NEW_MILESTONE_ROUTE_ID,
+                    exitRequestCount = milestoneEditExitRequests
                 )
             }
 
@@ -550,6 +655,7 @@ fun AssistantDetailPage(
                     vm = vm
                 )
             }
+        }
         }
     }
 
@@ -617,6 +723,9 @@ private fun AssistantDetailHome(
     onNavigateToContextManagement: () -> Unit,
     onNavigateToTools: () -> Unit,
     onNavigateToMemory: () -> Unit,
+    onNavigateToMasterMemory: () -> Unit,
+    onNavigateToMemoryManage: () -> Unit,
+    onNavigateToMilestones: () -> Unit,
     onNavigateToUI: () -> Unit,
     onNavigateToAdvanced: () -> Unit,
     onNavigateToHistoryCall: () -> Unit,
@@ -702,13 +811,13 @@ private fun AssistantDetailHome(
                 description = stringResource(R.string.assistant_detail_models_desc),
                 onClick = onNavigateToModel
             )
-        }
 
-        SettingsGroup(title = stringResource(R.string.assistant_detail_group_capabilities)) {
+            // 原「能力」分组：记忆设置（记忆系统规则与参数）、工具与搜索
+            // 移到「配置」分组，与模型/上下文管理/提示词同级
             NavigationCard(
                 icon = Icons.Rounded.Memory,
-                title = stringResource(R.string.assistant_page_tab_memory),
-                description = stringResource(R.string.assistant_detail_memory_desc),
+                title = stringResource(R.string.assistant_detail_memory_settings_title),
+                description = stringResource(R.string.assistant_detail_memory_settings_desc),
                 onClick = onNavigateToMemory
             )
 
@@ -717,6 +826,33 @@ private fun AssistantDetailHome(
                 title = stringResource(R.string.assistant_detail_tools_search_title),
                 description = stringResource(R.string.assistant_detail_tools_search_desc),
                 onClick = onNavigateToTools
+            )
+        }
+
+        // 关系与记忆：里程碑管理（仅主 Agent）/ 关系档案管理 / 记忆管理
+        // 记忆设置（规则与参数）已移到上方「配置」分组，与「记忆管理」（管理已存储的内容）职责分开
+        SettingsGroup(title = stringResource(R.string.assistant_detail_group_relation_memory)) {
+            if (assistant.isMain) {
+                NavigationCard(
+                    icon = Icons.Rounded.Flag,
+                    title = stringResource(R.string.assistant_detail_milestone_manage_title),
+                    description = stringResource(R.string.assistant_detail_milestone_manage_desc),
+                    onClick = onNavigateToMilestones
+                )
+            }
+
+            NavigationCard(
+                icon = Icons.Rounded.Favorite,
+                title = stringResource(R.string.assistant_detail_master_memory_title),
+                description = stringResource(R.string.assistant_detail_master_memory_desc),
+                onClick = onNavigateToMasterMemory
+            )
+
+            NavigationCard(
+                icon = Icons.Rounded.Category,
+                title = stringResource(R.string.assistant_detail_memory_manage_title),
+                description = stringResource(R.string.assistant_detail_memory_manage_desc),
+                onClick = onNavigateToMemoryManage
             )
         }
 
@@ -734,6 +870,8 @@ private fun AssistantDetailHome(
                 onClick = onNavigateToVoice
             )
         }
+
+        // 原「能力」分组已移除：记忆设置、工具与搜索并入上方「配置」分组
 
         SettingsGroup(title = stringResource(R.string.assistant_detail_group_other)) {
             NavigationCard(

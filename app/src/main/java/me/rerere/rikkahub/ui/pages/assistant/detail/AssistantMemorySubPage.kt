@@ -60,6 +60,7 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Inventory
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -165,6 +166,21 @@ private enum class MemorySortOrder(val displayNameRes: Int) {
     ALPHABETICAL(R.string.memory_sort_alphabetical)
 }
 
+/**
+ * 记忆相关页面的区块选择（2026-12「关系与记忆」分类调整）。
+ *
+ * 原来一整页把 记忆设置 / 关系档案 / 记忆管理 / 调试器 混排，现在按职责拆成三个入口，
+ * 共用同一套区块实现，任何已有功能都不丢失：
+ * - [SETTINGS] 记忆设置：记忆开关、检索策略、RAG 参数、检索调试器 —— 配置记忆系统规则与参数；
+ * - [MASTER] 关系档案管理：关系档案的查看、更新与提示词；
+ * - [MANAGE] 记忆管理：已存储记忆的列表、增删改、优化与重新生成。
+ */
+enum class AssistantMemorySection {
+    SETTINGS,
+    MASTER,
+    MANAGE
+}
+
 @Composable
 fun AssistantMemorySettings(
     assistant: Assistant,
@@ -183,7 +199,9 @@ fun AssistantMemorySettings(
     needsEmbeddingRegeneration: Boolean = false,
     initialMemoryTab: Int? = null,  // 0 = Core, 1 = Episodic
     scrollToMemoryId: Int? = null,
-    onNavigateToModels: () -> Unit = {}
+    onNavigateToModels: () -> Unit = {},
+    section: AssistantMemorySection = AssistantMemorySection.SETTINGS,
+    onNavigateToMemorySettings: () -> Unit = {}
 ) {
     val memoryDialogState = useEditState<AssistantMemory> { memory ->
         if (memory.id == 0) {
@@ -355,227 +373,246 @@ fun AssistantMemorySettings(
         }
         item { MemoryModeIndicator(mode = currentMode) }
 
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                SettingsGroupHeader(title = stringResource(R.string.assistant_memory_group_settings))
-
-                Column(
-                    modifier = Modifier.clip(AppShapes.CardMedium),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    MemorySettingsItem(
-                        title = stringResource(R.string.assistant_memory_enable_title),
-                        subtitle = stringResource(R.string.assistant_memory_enable_desc),
-                        position = if (!assistant.enableMemory) "ONLY" else "FIRST",
-                        trailing = {
-                            HapticSwitch(
-                                checked = assistant.enableMemory,
-                                onCheckedChange = { enabled ->
-                                    if (!enabled) {
-                                        onUpdateAssistant(
-                                            assistant.copy(
-                                                enableMemory = false,
-                                                enableMasterMemory = false,
-                                                enableMemoryConsolidation = false
-                                            )
-                                        )
-                                    } else {
-                                        // 默认打开跨窗口对话连贯及记忆档案
-                                        onUpdateAssistant(
-                                            assistant.copy(
-                                                enableMemory = true,
-                                                enableRecentChatsReference = true,
-                                                enableMasterMemory = true,
-                                                enableDetailMemory = true,
-                                                enableMemoryConsolidation = false
-                                            )
-                                        )
-                                    }
-                                }
-                            )
+        // 关系档案管理 / 记忆管理：记忆功能未开启时这两个区块都没有内容，给出说明与入口，
+        // 不展示空卡片
+        if (section != AssistantMemorySection.SETTINGS && !assistant.enableMemory) {
+            item {
+                MemorySectionDisabledPlaceholder(
+                    text = stringResource(
+                        if (section == AssistantMemorySection.MASTER) {
+                            R.string.assistant_memory_section_master_disabled
+                        } else {
+                            R.string.assistant_memory_section_manage_disabled
                         }
-                    )
+                    ),
+                    onGoToSettings = onNavigateToMemorySettings
+                )
+            }
+        }
 
-                    AnimatedVisibility(
-                        visible = assistant.enableMemory,
-                        enter = fadeIn() + expandVertically(),
-                        exit = fadeOut() + shrinkVertically()
+        if (section == AssistantMemorySection.SETTINGS) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    SettingsGroupHeader(title = stringResource(R.string.assistant_memory_group_settings))
+
+                    Column(
+                        modifier = Modifier.clip(AppShapes.CardMedium),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            var showStrategyMenu by remember { mutableStateOf(false) }
-                            val currentStrategyLabel = when {
-                                !assistant.useRagMemoryRetrieval -> stringResource(R.string.memory_mode_off)
-                                else -> when (assistant.memoryRetrievalMode) {
-                                    MemoryRetrievalMode.HYBRID -> stringResource(R.string.memory_mode_hybrid)
-                                    MemoryRetrievalMode.KEYWORD -> stringResource(R.string.memory_mode_keyword)
-                                    MemoryRetrievalMode.SEMANTIC -> stringResource(R.string.memory_mode_semantic)
-                                    MemoryRetrievalMode.OFF -> stringResource(R.string.memory_mode_off)
-                                }
-                            }
-                            MemorySettingsItem(
-                                title = stringResource(R.string.memory_retrieval_strategy_title),
-                                subtitle = stringResource(R.string.memory_retrieval_strategy_desc),
-                                position = "MIDDLE",
-                                onClick = { showStrategyMenu = true },
-                                trailing = {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            text = currentStrategyLabel,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                        Icon(
-                                            Icons.Rounded.ArrowDropDown,
-                                            null,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        DropdownMenu(
-                                            expanded = showStrategyMenu,
-                                            onDismissRequest = { showStrategyMenu = false },
-                                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                            shape = AppShapes.ButtonSquared
-                                        ) {
-                                            DropdownMenuItem(
-                                                text = { Text(stringResource(R.string.memory_mode_off)) },
-                                                onClick = {
-                                                    showStrategyMenu = false; onUpdateAssistant(
-                                                    assistant.copy(
-                                                        useRagMemoryRetrieval = false,
-                                                        enableMemoryConsolidation = false
-                                                    )
+                        MemorySettingsItem(
+                            title = stringResource(R.string.assistant_memory_enable_title),
+                            subtitle = stringResource(R.string.assistant_memory_enable_desc),
+                            position = if (!assistant.enableMemory) "ONLY" else "FIRST",
+                            trailing = {
+                                HapticSwitch(
+                                    checked = assistant.enableMemory,
+                                    onCheckedChange = { enabled ->
+                                        if (!enabled) {
+                                            onUpdateAssistant(
+                                                assistant.copy(
+                                                    enableMemory = false,
+                                                    enableMasterMemory = false,
+                                                    enableMemoryConsolidation = false
                                                 )
-                                                })
-                                            DropdownMenuItem(
-                                                text = { Text(stringResource(R.string.memory_mode_hybrid)) },
-                                                onClick = {
-                                                    showStrategyMenu = false; onUpdateAssistant(
-                                                    assistant.copy(
-                                                        useRagMemoryRetrieval = true,
-                                                        memoryRetrievalMode = MemoryRetrievalMode.HYBRID
-                                                    )
+                                            )
+                                        } else {
+                                            // 默认打开跨窗口对话连贯及记忆档案
+                                            onUpdateAssistant(
+                                                assistant.copy(
+                                                    enableMemory = true,
+                                                    enableRecentChatsReference = true,
+                                                    enableMasterMemory = true,
+                                                    enableDetailMemory = true,
+                                                    enableMemoryConsolidation = false
                                                 )
-                                                })
-                                            DropdownMenuItem(
-                                                text = { Text(stringResource(R.string.memory_mode_keyword)) },
-                                                onClick = {
-                                                    showStrategyMenu = false; onUpdateAssistant(
-                                                    assistant.copy(
-                                                        useRagMemoryRetrieval = true,
-                                                        memoryRetrievalMode = MemoryRetrievalMode.KEYWORD
-                                                    )
-                                                )
-                                                })
-                                            DropdownMenuItem(
-                                                text = { Text(stringResource(R.string.memory_mode_semantic)) },
-                                                onClick = {
-                                                    showStrategyMenu = false; onUpdateAssistant(
-                                                    assistant.copy(
-                                                        useRagMemoryRetrieval = true,
-                                                        memoryRetrievalMode = MemoryRetrievalMode.SEMANTIC
-                                                    )
-                                                )
-                                                })
+                                            )
                                         }
-                                    }
-                                }
-                            )
-
-                            // release版本只要开启了记忆按钮则跨会话对话连贯按钮固定开启，隐藏该选项（debug版本不隐藏选项），不允许用户配置（仅对主智能体做该改造）
-                            if (BuildConfig.DEBUG || !assistant.isMain) {
-                                MemorySettingsItem(
-                                    title = stringResource(R.string.assistant_page_recent_chats),
-                                    subtitle = stringResource(R.string.assistant_page_recent_chats_desc),
-                                    position = "MIDDLE",
-                                    trailing = {
-                                        HapticSwitch(
-                                            checked = assistant.enableRecentChatsReference,
-                                            onCheckedChange = { onUpdateAssistant(assistant.copy(enableRecentChatsReference = it)) }
-                                        )
                                     }
                                 )
                             }
+                        )
 
-                            if (assistant.useRagMemoryRetrieval) {
-                                Column {
-                                    if (BuildConfig.DEBUG) {
-                                        MemorySettingsItem(
-                                            title = stringResource(R.string.detail_memory_title),
-                                            subtitle = stringResource(R.string.detail_memory_desc),
-                                            position = "MIDDLE",
-                                            trailing = {
-                                                HapticSwitch(
-                                                    checked = true,
-                                                    onCheckedChange = {},
-                                                    enabled = false
-                                                )
-                                            }
-                                        )
+                        AnimatedVisibility(
+                            visible = assistant.enableMemory,
+                            enter = fadeIn() + expandVertically(),
+                            exit = fadeOut() + shrinkVertically()
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                var showStrategyMenu by remember { mutableStateOf(false) }
+                                val currentStrategyLabel = when {
+                                    !assistant.useRagMemoryRetrieval -> stringResource(R.string.memory_mode_off)
+                                    else -> when (assistant.memoryRetrievalMode) {
+                                        MemoryRetrievalMode.HYBRID -> stringResource(R.string.memory_mode_hybrid)
+                                        MemoryRetrievalMode.KEYWORD -> stringResource(R.string.memory_mode_keyword)
+                                        MemoryRetrievalMode.SEMANTIC -> stringResource(R.string.memory_mode_semantic)
+                                        MemoryRetrievalMode.OFF -> stringResource(R.string.memory_mode_off)
                                     }
-                                    AnimatedVisibility(visible = assistant.enableDetailMemory) {
-                                        Surface(
-                                            color = groupContainerColor(),
-                                            shape = groupedShape(ItemPosition.LAST)
-                                        ) {
-                                            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                                                Text(
-                                                    text = stringResource(R.string.detail_memory_hint),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    modifier = Modifier.padding(bottom = 8.dp)
-                                                )
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Text(
-                                                        text = stringResource(R.string.detail_memory_threshold),
-                                                        style = MaterialTheme.typography.titleSmall
+                                }
+                                MemorySettingsItem(
+                                    title = stringResource(R.string.memory_retrieval_strategy_title),
+                                    subtitle = stringResource(R.string.memory_retrieval_strategy_desc),
+                                    position = "MIDDLE",
+                                    onClick = { showStrategyMenu = true },
+                                    trailing = {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                text = currentStrategyLabel,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            Icon(
+                                                Icons.Rounded.ArrowDropDown,
+                                                null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            DropdownMenu(
+                                                expanded = showStrategyMenu,
+                                                onDismissRequest = { showStrategyMenu = false },
+                                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                shape = AppShapes.ButtonSquared
+                                            ) {
+                                                DropdownMenuItem(
+                                                    text = { Text(stringResource(R.string.memory_mode_off)) },
+                                                    onClick = {
+                                                        showStrategyMenu = false; onUpdateAssistant(
+                                                        assistant.copy(
+                                                            useRagMemoryRetrieval = false,
+                                                            enableMemoryConsolidation = false
+                                                        )
                                                     )
-                                                    Text(
-                                                        text = localDetailThreshold.toInt().toString(),
-                                                        style = MaterialTheme.typography.labelLarge,
-                                                        color = MaterialTheme.colorScheme.primary
+                                                })
+                                                DropdownMenuItem(
+                                                    text = { Text(stringResource(R.string.memory_mode_hybrid)) },
+                                                    onClick = {
+                                                        showStrategyMenu = false; onUpdateAssistant(
+                                                        assistant.copy(
+                                                            useRagMemoryRetrieval = true,
+                                                            memoryRetrievalMode = MemoryRetrievalMode.HYBRID
+                                                        )
+                                                    )
+                                                })
+                                                DropdownMenuItem(
+                                                    text = { Text(stringResource(R.string.memory_mode_keyword)) },
+                                                    onClick = {
+                                                        showStrategyMenu = false; onUpdateAssistant(
+                                                        assistant.copy(
+                                                            useRagMemoryRetrieval = true,
+                                                            memoryRetrievalMode = MemoryRetrievalMode.KEYWORD
+                                                        )
+                                                    )
+                                                })
+                                                DropdownMenuItem(
+                                                    text = { Text(stringResource(R.string.memory_mode_semantic)) },
+                                                    onClick = {
+                                                        showStrategyMenu = false; onUpdateAssistant(
+                                                        assistant.copy(
+                                                            useRagMemoryRetrieval = true,
+                                                            memoryRetrievalMode = MemoryRetrievalMode.SEMANTIC
+                                                        )
+                                                    )
+                                                })
+                                            }
+                                        }
+                                    }
+                                )
+
+                                // release版本只要开启了记忆按钮则跨会话对话连贯按钮固定开启，隐藏该选项（debug版本不隐藏选项），不允许用户配置（仅对主智能体做该改造）
+                                if (BuildConfig.DEBUG || !assistant.isMain) {
+                                    MemorySettingsItem(
+                                        title = stringResource(R.string.assistant_page_recent_chats),
+                                        subtitle = stringResource(R.string.assistant_page_recent_chats_desc),
+                                        position = "MIDDLE",
+                                        trailing = {
+                                            HapticSwitch(
+                                                checked = assistant.enableRecentChatsReference,
+                                                onCheckedChange = { onUpdateAssistant(assistant.copy(enableRecentChatsReference = it)) }
+                                            )
+                                        }
+                                    )
+                                }
+
+                                if (assistant.useRagMemoryRetrieval) {
+                                    Column {
+                                        if (BuildConfig.DEBUG) {
+                                            MemorySettingsItem(
+                                                title = stringResource(R.string.detail_memory_title),
+                                                subtitle = stringResource(R.string.detail_memory_desc),
+                                                position = "MIDDLE",
+                                                trailing = {
+                                                    HapticSwitch(
+                                                        checked = true,
+                                                        onCheckedChange = {},
+                                                        enabled = false
                                                     )
                                                 }
-                                                Slider(
-                                                    value = localDetailThreshold,
-                                                    onValueChange = {
-                                                        if (it != localDetailThreshold) {
-                                                            localDetailThreshold =
-                                                                it;                                                        }
-                                                    },
-                                                    onValueChangeFinished = {
-                                                        onUpdateAssistant(
-                                                            assistant.copy(
-                                                                detailMemoryThreshold = localDetailThreshold.toInt()
-                                                            )
-                                                        )
-                                                    },
-                                                    valueRange = 10f..50f, steps = 3
-                                                )
-
-                                                Spacer(Modifier.height(8.dp))
-
-                                                if (isArchivingL1) {
+                                            )
+                                        }
+                                        AnimatedVisibility(visible = assistant.enableDetailMemory) {
+                                            Surface(
+                                                color = groupContainerColor(),
+                                                shape = groupedShape(ItemPosition.LAST)
+                                            ) {
+                                                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                                                    Text(
+                                                        text = stringResource(R.string.detail_memory_hint),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.padding(bottom = 8.dp)
+                                                    )
                                                     Row(
                                                         modifier = Modifier.fillMaxWidth(),
-                                                        horizontalArrangement = Arrangement.Center,
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
                                                         verticalAlignment = Alignment.CenterVertically
                                                     ) {
-                                                        InlineSpinner(size = 16.dp, strokeWidth = 2.dp)
-                                                        Spacer(Modifier.width(8.dp))
-                                                        Text(stringResource(R.string.manual_archive_l1_loading), style = MaterialTheme.typography.bodySmall)
+                                                        Text(
+                                                            text = stringResource(R.string.detail_memory_threshold),
+                                                            style = MaterialTheme.typography.titleSmall
+                                                        )
+                                                        Text(
+                                                            text = localDetailThreshold.toInt().toString(),
+                                                            style = MaterialTheme.typography.labelLarge,
+                                                            color = MaterialTheme.colorScheme.primary
+                                                        )
                                                     }
-                                                } else {
-                                                    Button(
-                                                        onClick = { assistantDetailVM.performManualL1Archive() },
-                                                        modifier = Modifier.fillMaxWidth(),
-                                                        shape = MaterialTheme.shapes.medium
-                                                    ) {
-                                                        Icon(Icons.Rounded.Inventory, null, modifier = Modifier.size(18.dp))
-                                                        Spacer(Modifier.width(8.dp))
-                                                        Text(stringResource(R.string.manual_archive_l1))
+                                                    Slider(
+                                                        value = localDetailThreshold,
+                                                        onValueChange = {
+                                                            if (it != localDetailThreshold) {
+                                                                localDetailThreshold =
+                                                                    it;                                                        }
+                                                        },
+                                                        onValueChangeFinished = {
+                                                            onUpdateAssistant(
+                                                                assistant.copy(
+                                                                    detailMemoryThreshold = localDetailThreshold.toInt()
+                                                                )
+                                                            )
+                                                        },
+                                                        valueRange = 10f..50f, steps = 3
+                                                    )
+
+                                                    Spacer(Modifier.height(8.dp))
+
+                                                    if (isArchivingL1) {
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            horizontalArrangement = Arrangement.Center,
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
+                                                            InlineSpinner(size = 16.dp, strokeWidth = 2.dp)
+                                                            Spacer(Modifier.width(8.dp))
+                                                            Text(stringResource(R.string.manual_archive_l1_loading), style = MaterialTheme.typography.bodySmall)
+                                                        }
+                                                    } else {
+                                                        Button(
+                                                            onClick = { assistantDetailVM.performManualL1Archive() },
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            shape = MaterialTheme.shapes.medium
+                                                        ) {
+                                                            Icon(Icons.Rounded.Inventory, null, modifier = Modifier.size(18.dp))
+                                                            Spacer(Modifier.width(8.dp))
+                                                            Text(stringResource(R.string.manual_archive_l1))
+                                                        }
                                                     }
                                                 }
                                             }
@@ -589,92 +626,104 @@ fun AssistantMemorySettings(
             }
         }
 
-        item {
-            AnimatedVisibility(
-                visible = assistant.enableMemory && assistant.useRagMemoryRetrieval,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    SettingsGroupHeader(title = stringResource(R.string.rag_settings_group))
-                    RagSettingsCard(assistant = assistant, onUpdateAssistant = onUpdateAssistant)
+        if (section == AssistantMemorySection.SETTINGS) {
+            item {
+                AnimatedVisibility(
+                    visible = assistant.enableMemory && assistant.useRagMemoryRetrieval,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically()
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        SettingsGroupHeader(title = stringResource(R.string.rag_settings_group))
+                        RagSettingsCard(assistant = assistant, onUpdateAssistant = onUpdateAssistant)
+                    }
                 }
             }
         }
 
-        item {
-            AnimatedVisibility(
-                visible = assistant.enableMemory,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    SettingsGroupHeader(title = stringResource(R.string.assistant_memory_group_master))
-                    MasterMemoryCard(
+        if (section == AssistantMemorySection.MASTER) {
+            item {
+                AnimatedVisibility(
+                    visible = assistant.enableMemory,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically()
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        SettingsGroupHeader(title = stringResource(R.string.assistant_memory_group_master))
+                        MasterMemoryCard(
+                            assistant = assistant,
+                            onUpdateAssistant = onUpdateAssistant,
+                            onConsolidate = {
+                                assistantDetailVM.runManualConsolidation(
+                                    consolidateEpisodes = false,
+                                    updateMaster = true
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        if (section == AssistantMemorySection.MANAGE) {
+            item {
+                AnimatedVisibility(
+                    visible = assistant.enableMemory,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically()
+                ) {
+                    MemoryStatisticsCard(
                         assistant = assistant,
-                        onUpdateAssistant = onUpdateAssistant,
-                        onConsolidate = {
-                            assistantDetailVM.runManualConsolidation(
-                                consolidateEpisodes = false,
-                                updateMaster = true
-                            )
-                        }
+                        memories = memories,
+                        estimatedMemoryCapacity = estimatedMemoryCapacity
                     )
                 }
             }
         }
 
-        item {
-            AnimatedVisibility(
-                visible = assistant.enableMemory,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
-            ) {
-                MemoryStatisticsCard(
-                    assistant = assistant,
-                    memories = memories,
-                    estimatedMemoryCapacity = estimatedMemoryCapacity
-                )
+        if (section == AssistantMemorySection.MANAGE) {
+            item {
+                AnimatedVisibility(
+                    visible = assistant.enableMemory,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically()
+                ) {
+                    ManageMemoriesSection(
+                        memories = memories,
+                        assistant = assistant,
+                        onAddMemory = { memoryDialogState.open(AssistantMemory(0, "")) },
+                        onEditMemory = { memoryDialogState.open(it) },
+                        onSearchQueryChange = { assistantDetailVM.updateMemorySearchQuery(it) },
+                        onDeleteMemory = onDeleteMemory,
+                        onRegenerateSegment = onRegenerateSegment,
+                        isRegeneratingSegment = isRegeneratingSegment,
+                        onRegenerateEmbeddings = onRegenerateEmbeddings,
+                        onOptimizeMemories = { assistantDetailVM.optimizeMemories() },
+                        needsEmbeddingRegeneration = needsEmbeddingRegeneration,
+                        memorySearchQuery = memorySearchQuery,
+                        currentEmbeddingModelId = currentEmbeddingModelId,
+                        showMemoryTypes = true,
+                        initialMemoryTab = initialMemoryTab,
+                        scrollToMemoryId = scrollToMemoryId
+                    )
+                }
             }
         }
 
-        item {
-            AnimatedVisibility(
-                visible = assistant.enableMemory,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
-            ) {
-                ManageMemoriesSection(
-                    memories = memories,
-                    assistant = assistant,
-                    onAddMemory = { memoryDialogState.open(AssistantMemory(0, "")) },
-                    onEditMemory = { memoryDialogState.open(it) },
-                    onSearchQueryChange = { assistantDetailVM.updateMemorySearchQuery(it) },
-                    onDeleteMemory = onDeleteMemory,
-                    onRegenerateSegment = onRegenerateSegment,
-                    isRegeneratingSegment = isRegeneratingSegment,
-                    onRegenerateEmbeddings = onRegenerateEmbeddings,
-                    onOptimizeMemories = { assistantDetailVM.optimizeMemories() },
-                    needsEmbeddingRegeneration = needsEmbeddingRegeneration,
-                    memorySearchQuery = memorySearchQuery,
-                    currentEmbeddingModelId = currentEmbeddingModelId,
-                    showMemoryTypes = true,
-                    initialMemoryTab = initialMemoryTab,
-                    scrollToMemoryId = scrollToMemoryId
-                )
-            }
-        }
-
-        item {
-            AnimatedVisibility(
-                visible = assistant.enableMemory && assistant.useRagMemoryRetrieval && onTestRetrieval != null,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
-            ) {
-                if (onTestRetrieval != null) {
-                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        SettingsGroupHeader(title = stringResource(R.string.memory_debugger_group))
-                        MemoryDebugger(onTestRetrieval = onTestRetrieval, retrievalResults = retrievalResults)
+        // 记忆调试器：从「记忆设置」移到「记忆管理」区块末尾（2026-12），与已存储的记忆片段放在一起
+        // 显示条件：只要开启记忆且注入了检索测试函数就显示，按用户当前选择的检索模式（BASIC/KEYWORD/SEMANTIC/HYBRID）实测
+        if (section == AssistantMemorySection.MANAGE) {
+            item {
+                AnimatedVisibility(
+                    visible = assistant.enableMemory && onTestRetrieval != null,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically()
+                ) {
+                    if (onTestRetrieval != null) {
+                        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            SettingsGroupHeader(title = stringResource(R.string.memory_debugger_group))
+                            MemoryDebugger(onTestRetrieval = onTestRetrieval, retrievalResults = retrievalResults)
+                        }
                     }
                 }
             }
@@ -704,6 +753,31 @@ fun AssistantMemorySettings(
             TextButton(onClick = { assistantDetailVM.cancelSegmentRegeneration() }) {
                 Text(stringResource(R.string.assistant_page_cancel))
             }
+        }
+    }
+}
+
+/** 关系档案管理 / 记忆管理在记忆功能未开启时的占位：说明原因并提供前往记忆设置的入口 */
+@Composable
+private fun MemorySectionDisabledPlaceholder(text: String, onGoToSettings: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 48.dp, start = 24.dp, end = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+        Button(
+            onClick = onGoToSettings,
+            shape = MaterialTheme.shapes.medium
+        ) {
+            Text(stringResource(R.string.assistant_memory_section_go_settings))
         }
     }
 }
@@ -1077,7 +1151,8 @@ private fun MasterMemoryCard(
 
         AnimatedVisibility(visible = assistant.enableMasterMemory) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                var contentExpanded by remember { mutableStateOf(false) }
+                // 关系档案内容默认展开，允许用户点击收起（2026-12 调整）
+                var contentExpanded by remember { mutableStateOf(true) }
 
                 Surface(
                     color = groupContainerColor(),

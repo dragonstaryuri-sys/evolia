@@ -143,6 +143,19 @@ class SettingsStore(
         // ===== 小机电台与 Agent 独立语音（2026-11）=====
         // 用户手动维护的电台播放列表（有序 episodeId 列表）
         val RADIO_PLAYLIST = stringPreferencesKey("radio_playlist")
+        // ===== 桌面小组件（浮岛）=====
+        // 相伴日期（YYYY-MM-DD）；空串 = 自动（主 Agent 第一条对话所在日期）
+        val WIDGET_COMPANION_DATE = stringPreferencesKey("widget_companion_date")
+        // 中号纪念日小组件是否显示纪念日倒计时
+        val WIDGET_COUNTDOWN_ENABLED = booleanPreferencesKey("widget_countdown_enabled")
+        // 浮岛形象文件名（filesDir/widget/ 下的相对文件名）；空串 = 未上传
+        val WIDGET_ISLAND_FIGURE = stringPreferencesKey("widget_island_figure")
+        // 形象相对岛体的 Y 偏移（dp）：所有小组件共用同一个偏移，范围 [30, 60]，默认 30
+        val WIDGET_FIGURE_Y_OFFSET = intPreferencesKey("widget_figure_y_offset")
+        // 每日寄语：空串 = 尚未由 Agent 更新过，展示默认寄语
+        val DAILY_QUOTE = stringPreferencesKey("daily_quote")
+        val DAILY_QUOTE_AUTHOR = stringPreferencesKey("daily_quote_author")
+        val DAILY_QUOTE_UPDATED_AT = longPreferencesKey("daily_quote_updated_at")
         // 备份项媒体资产一次性迁移标记（老用户补 CALL_RECORDINGS/RADIO_AUDIO）
         val BACKUP_ITEMS_MEDIA_MIGRATED = booleanPreferencesKey("backup_items_media_migrated")
     }
@@ -255,6 +268,13 @@ class SettingsStore(
                 radioPlaylist = preferences[RADIO_PLAYLIST]?.let {
                     JsonInstant.decodeFromString(it)
                 } ?: emptyList(),
+                widgetCompanionDate = preferences[WIDGET_COMPANION_DATE] ?: "",
+                widgetCountdownEnabled = preferences[WIDGET_COUNTDOWN_ENABLED] ?: true,
+                widgetIslandFigure = preferences[WIDGET_ISLAND_FIGURE] ?: "",
+                widgetFigureYOffset = preferences[WIDGET_FIGURE_Y_OFFSET] ?: 30,
+                dailyQuote = preferences[DAILY_QUOTE] ?: "",
+                dailyQuoteAuthor = preferences[DAILY_QUOTE_AUTHOR] ?: DEFAULT_DAILY_QUOTE_AUTHOR,
+                dailyQuoteUpdatedAt = preferences[DAILY_QUOTE_UPDATED_AT] ?: 0L,
             )
         }
         .map {
@@ -529,6 +549,13 @@ class SettingsStore(
             preferences[CALL_RINGTONE_CUSTOM_PATH] = settingsToSave.callRingtoneCustomPath
             preferences[PRINT_CONFIG] = JsonInstant.encodeToString(settingsToSave.printerConfig)
             preferences[RADIO_PLAYLIST] = JsonInstant.encodeToString(settingsToSave.radioPlaylist)
+            preferences[WIDGET_COMPANION_DATE] = settingsToSave.widgetCompanionDate
+            preferences[WIDGET_COUNTDOWN_ENABLED] = settingsToSave.widgetCountdownEnabled
+            preferences[WIDGET_ISLAND_FIGURE] = settingsToSave.widgetIslandFigure
+            preferences[WIDGET_FIGURE_Y_OFFSET] = settingsToSave.widgetFigureYOffset
+            preferences[DAILY_QUOTE] = settingsToSave.dailyQuote
+            preferences[DAILY_QUOTE_AUTHOR] = settingsToSave.dailyQuoteAuthor
+            preferences[DAILY_QUOTE_UPDATED_AT] = settingsToSave.dailyQuoteUpdatedAt
             }
         }
     }
@@ -629,6 +656,22 @@ data class Settings(
     // ===== 小机电台（2026-11）=====
     // 用户手动维护的电台播放列表（有序 episodeId，UI 已由统一播放器队列取代，字段保留兼容）。
     val radioPlaylist: List<String> = emptyList(),
+    // ===== 桌面小组件（浮岛，2026-12）=====
+    // 相伴日期（YYYY-MM-DD）。空串 = 自动 = 主 Agent 第一条对话所在日期；用户手动修改后保存为具体日期。
+    // 属于小组件配置，与里程碑数据相互独立。
+    val widgetCompanionDate: String = "",
+    // 中号纪念日小组件是否显示「下一纪念日 / 倒计时」区域，默认开启
+    val widgetCountdownEnabled: Boolean = true,
+    // 浮岛形象：filesDir/widget/ 下 PNG 的相对文件名，空串 = 未上传（小组件显示纯占位）
+    val widgetIslandFigure: String = "",
+    // 形象相对岛体的 Y 偏移（dp）：所有小组件共用，范围 [30, 60]，默认 30
+    val widgetFigureYOffset: Int = 30,
+    // 每日寄语：只保留最新一条，不保留历史。空串 = 尚未更新，UI 展示默认寄语
+    val dailyQuote: String = "",
+    // 每日寄语署名，默认 Evolia
+    val dailyQuoteAuthor: String = DEFAULT_DAILY_QUOTE_AUTHOR,
+    // 每日寄语最近更新时间（epoch ms），0 = 从未更新
+    val dailyQuoteUpdatedAt: Long = 0L,
 ) {
     companion object {
         fun dummy() = Settings(init = true)
@@ -926,3 +969,6 @@ fun Settings.isMuteTime(): Boolean {
 // 默认唤醒词：你好艾芙 (n i h a o a i f u)
 // 格式：每行一个，拼音 tokens（空格分隔）@ 显示文本
 const val DEFAULT_WAKE_WORDS = "n i h a o a i f u @ 你好艾芙"
+
+/** 每日寄语的默认署名 */
+const val DEFAULT_DAILY_QUOTE_AUTHOR = "Evolia"

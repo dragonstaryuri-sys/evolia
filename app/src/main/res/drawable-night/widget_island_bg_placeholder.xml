@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 浮岛小组件占位背景（深色模式），与浅色版同目录名、同圆角 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="315"
+        android:centerColor="#242547"
+        android:endColor="#33243F"
+        android:startColor="#1C2238"
+        android:type="linear" />
+    <corners android:radius="28dp" />
+</shape>
