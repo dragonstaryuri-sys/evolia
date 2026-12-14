@@ -531,3 +531,31 @@ Progress Update 不能替代 Harness 真实事件；Thought Summary 与 Reasonin
 - 自动刷新：`GlanceIslandWidgetRefresher` 在 `EvoliaApp` 启动（幂等），观察设置与
   主 Agent 纪念日数据签名，debounce 500ms 重绘；Receiver 同时监听
   `DATE_CHANGED / TIME_SET / TIMEZONE_CHANGED` 跨零点刷新。
+
+### 7.9 视觉调参规则（2026-12-13 复盘沉淀）
+
+> 来自 12-12 ~ 12-13 这一轮「岛宽/形象宽/Y 偏移/预览布局」多次返工的复盘。
+> 核心教训：**「同一个概念的多个实现必须用同一组常量」**、**「可逆性差的拆分先问会不会合并」**、**「先试后定，不要编译-猜-真机循环」**。
+
+1. **尺寸常量集中**：所有岛高、形象宽、Y 偏移范围/默认值必须在
+   `IslandWidgetContent.kt` / `IslandVisuals.kt` 顶部以 `internal const val` 定义，
+   Composable / 设置页预览内禁止硬编码 `dp` 字面量。新增档位时先在常量区占位。
+2. **档位复用优先**：新增小组件类型时必须复用现有档位常量
+   （`MEDIUM_ISLAND_HEIGHT_COMPACT / MEDIUM_ISLAND_HEIGHT_REGULAR`），不允许自定义岛高。
+   预览必须调用 widget 的尺寸推导函数（`ISLAND_BODY_ASPECT` / `FIGURE_WIDTH_RATIO` /
+   `ISLAND_WIDTH_BOOST_DP` / `FIGURE_WIDTH_BOOST_DP`），禁止独立硬编码。
+3. **范围/默认值单点定义**：可调参数（如 Y 偏移范围）用常量定义
+   （`FIGURE_Y_OFFSET_RANGE = 30..60`），Controller 读取兜底 coerceIn、
+   Controller 写入 coerceIn、VM 读取 coerceIn、UI Slider `valueRange`、
+   UI Slider `steps` 全部引用同一常量，**禁止字面量分散**——每改一次范围要改 5 处，
+   漏改一处会编译通过但运行时上下界不一致。
+4. **「分档位调节」先问可逆性**：加「小号/中号分别调节」类设置前，先评估
+   「未来会不会又合并？」。如果可能合并，用 `Map<WidgetSize, T>` 结构而不是拆字段
+   （这次 `widgetFigureYOffsetSmall/Medium` 拆字段后又合并回单字段，DataStore / Snapshot /
+   Controller / Refresher / VM / UI / 6 语言字符串全部回退，等于双倍工资）。
+5. **视觉调参三步法**：改视觉参数时（1）先集中常量 →（2）设置页预览实时跟手 →
+   （3）老师真机看一眼再提交。禁止「改一次编译一次装包一次」的循环。
+6. **预览与 widget 是两套渲染**：Compose 预览（`SettingWidgetPage.IslandFigurePreview`）
+   与 Glance widget（`IslandWidgetContent`）布局代码独立，每次改 widget 布局必须同步预览，
+   反之亦然。预览的岛高/形象宽/Y 偏移必须调用同一套常量推导函数，不允许独立计算。
+

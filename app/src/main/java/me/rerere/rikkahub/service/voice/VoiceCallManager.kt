@@ -346,7 +346,7 @@ class VoiceCallManager(
                         if (_isActive.value) {
                             // ★ 关键：AI 一请求挂断，立刻退出 callMode。
                             //   否则系统提示仍注入"你和用户正在打电话"，AI 看到通话未真正结束
-                            //   （挂断有 30s 道别宽限）会反复调用 hangup 工具（最多 256 次）。
+                            //   （挂断有 15s 道别宽限）会反复调用 hangup 工具（最多 256 次）。
                             //   退出 callMode 后，下一轮生成不再带通话指令，AI 会直接回复道别语并停止调用工具。
                             cmd.conversationId.let { chatService.setCallMode(it, active = false) }
                             // AI 主动挂断：延迟挂断，给 AI 留出说再见的时间
@@ -619,10 +619,10 @@ class VoiceCallManager(
     private var duckConfirmJob: Job? = null
     // 接通问候 + 思考前导 TTS 的 Job（取消 generation 时需要一起 cancel）
     private var listenerCueJob: Job? = null
-    // ===== 用户沉默 30 分钟自动挂断 =====
+    // ===== 用户沉默 15 分钟自动挂断 =====
     @Volatile private var lastUserSpeakAtMs: Long = 0L
     private var userSilenceMonitorJob: Job? = null
-    // ===== AI 主动挂断延迟 1 分钟（等 AI 把话说完） =====
+    // ===== AI 主动挂断延迟 15s（等 AI 把话说完） =====
     private var aiDelayedHangupJob: Job? = null
 
     // 流式 TTS: 按 ASSISTANT 节点粒度追踪（工具调用链路会产生多个新 ASSISTANT 节点）
@@ -1923,7 +1923,7 @@ class VoiceCallManager(
     }
 
     // ========================================================================
-    //  用户说话标记（重置 30 分钟沉默计时器 + 取消 AI 延迟挂断）
+    //  用户说话标记（重置 15 分钟沉默计时器 + 取消 AI 延迟挂断）
     // ========================================================================
 
     private fun noteUserSpoke() {
@@ -1937,7 +1937,7 @@ class VoiceCallManager(
     }
 
     // ========================================================================
-    //  30 分钟用户沉默自动挂断
+    //  15 分钟用户沉默自动挂断
     // ========================================================================
 
     private fun startUserSilenceMonitor() {
@@ -1963,7 +1963,7 @@ class VoiceCallManager(
     }
 
     // ========================================================================
-    //  AI 主动挂断：延迟 1 分钟再挂，等 AI 把道别话说完
+    //  AI 主动挂断：延迟 15s 再挂，等 AI 把道别话说完
     //  延迟期间如果用户再次说话（noteUserSpoke 被调），立即取消挂断
     // ========================================================================
 
@@ -1987,10 +1987,10 @@ class VoiceCallManager(
                 CallCommandHub.resetHangupRequest()
                 return@launch
             }
-            // Phase 2: 1 分钟宽限倒计时（已经花掉的 TTS 等待时间算在这 1 分钟里，不额外累加）
+            // Phase 2: 15s 宽限倒计时（已经花掉的 TTS 等待时间算在这 15s 里，不额外累加）
             val remainMs = (scheduledAt + AI_HANGUP_DELAY_MS - System.currentTimeMillis()).coerceAtLeast(0L)
             if (remainMs > 0) {
-                Log.d(TAG, "scheduleDelayedAiHangup: TTS 已停，再等 ${remainMs}ms 凑够 1 分钟宽限")
+                Log.d(TAG, "scheduleDelayedAiHangup: TTS 已停，再等 ${remainMs}ms 凑够 15s 宽限")
                 delay(remainMs)
             }
             if (!_isActive.value || identity.callSessionId != snapshotSessionId) {
@@ -2293,7 +2293,7 @@ class VoiceCallManager(
 
     private fun sendUserMessage(text: String, convId: Uuid, scheduleCue: Boolean = false) {
         Log.i(TAG, "sendUserMessage turn=${identity.turnId} scheduleCue=$scheduleCue: \"$text\"")
-        noteUserSpoke()  // 重置 30 分钟沉默计时器 + 取消 AI 延迟挂断（用户仍在说话，不该挂）
+        noteUserSpoke()  // 重置 15 分钟沉默计时器 + 取消 AI 延迟挂断（用户仍在说话，不该挂）
         val priorConv = chatService.getConversationFlow(convId).value
         priorAssistantNodeId = priorConv.messageNodes.lastOrNull { it.role == MessageRole.ASSISTANT }?.id
         // 请求边界快照必须在 sendMessage 之前取：之后新生成的节点 ID 一定不在快照内
@@ -3792,15 +3792,15 @@ class VoiceCallManager(
         //   但让正常辅音与轻声都能通过。真正的"是不是语音"交给下游 Silero VAD + ASR 模型判断。
         private const val RMS_SPEECH_THRESHOLD_PRE_ROLL = 0.0015f
 
-        // ===== 用户 30 分钟沉默自动挂断 =====
-        // 超时时间：30 分钟
-        private const val USER_SILENCE_TIMEOUT_MS = 30L * 60L * 1000L
+        // ===== 用户 15 分钟沉默自动挂断 =====
+        // 超时时间：15 分钟
+        private const val USER_SILENCE_TIMEOUT_MS = 15L * 60L * 1000L
         // 检查间隔：1 分钟（避免太频繁）
         private const val USER_SILENCE_CHECK_INTERVAL_MS = 60L * 1000L
 
-        // ===== AI 主动挂断的 30s 延迟 =====
+        // ===== AI 主动挂断的 15s 延迟 =====
         // 总宽限时间（从 AI 发出 hangup 命令算起到真正挂断）
-        private const val AI_HANGUP_DELAY_MS = 30L * 1000L
+        private const val AI_HANGUP_DELAY_MS = 15L * 1000L
         // 等待 AI 流式生成 + TTS 播放完的最长时间（避免卡住永远不挂）
         private const val AI_HANGUP_TTS_MAX_WAIT_MS = AI_HANGUP_DELAY_MS
 
