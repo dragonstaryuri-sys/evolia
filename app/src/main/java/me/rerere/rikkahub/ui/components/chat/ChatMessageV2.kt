@@ -985,24 +985,9 @@ private fun UserMessageTurn(
             // 用户发的图片不再单独铺 FlowRow：附件 md 链接（![image](file://...)）已拼进 Text part，
             // 由下方 MarkdownBlock 统一渲染成气泡内大图。用户消息通过 LocalMarkdownImageMaxWidth 约束宽度。
 
-            // 用户发送的附件（Document part）——按现有 Image 的同款模式在文字气泡之上铺一行，
-            // 用现成 DocumentChip 只读展示（不传 onRemove），让用户能在对话列表里看到自己刚发的文件。
-            val allDocuments = group.nodes.flatMap { node ->
-                node.currentMessage.parts.filterIsInstance<UIMessagePart.Document>()
-            }
-            if (allDocuments.isNotEmpty()) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    allDocuments.fastForEach { doc ->
-                        me.rerere.rikkahub.ui.components.ui.DocumentChip(
-                            fileName = doc.fileName,
-                            mimeType = doc.mime
-                        )
-                    }
-                }
-            }
+            // 用户发送的附件（Document part）同样不再单独铺文件气泡：
+            // ChatVM.sendMessageInternal 已把附件的 [文件名](file://...) 链接拼进 Text part，
+            // 由下方 MarkdownBlock 统一渲染成可点击链接，点击可预览。
 
             // ✨ 混合渲染：按 node 顺序 + part 原始顺序，把 Text 和 Audio 展平成统一的渲染条目列表
             val renderItems = remember(group.filteredNodes, assistant) {

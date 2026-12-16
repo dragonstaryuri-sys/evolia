@@ -58,6 +58,7 @@ import me.rerere.rikkahub.ui.components.ime.ImeAwareEditorColumn
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.nav.OneUITopAppBar
 import me.rerere.rikkahub.ui.components.richtext.MarkdownBlock
+import me.rerere.rikkahub.ui.components.richtext.MarkdownDocumentViewer
 import me.rerere.rikkahub.ui.components.ui.TOAST_DURATION_MEDIUM
 import me.rerere.rikkahub.ui.components.ui.ToastType
 import me.rerere.rikkahub.ui.context.LocalNavController
@@ -134,98 +135,122 @@ fun SandboxFileEditorPage(
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
-    Scaffold(
-        topBar = {
-            OneUITopAppBar(
-                title = state.file?.name ?: fileId.substringAfter(':').substringAfterLast('/'),
-                scrollBehavior = scrollBehavior,
-                largeTitle = false,
-                navigationIcon = { BackButton(onClick = requestExit) },
-                actions = {
-                    if (state.textFieldState != null) {
-                        // 预览/编辑切换：md 与 txt 都有（txt 预览 = 只读文本）
-                        IconButton(onClick = { previewMode = !previewMode }) {
-                            Icon(
-                                imageVector = if (previewMode) Icons.Rounded.Edit else Icons.Rounded.Visibility,
-                                contentDescription = stringResource(
-                                    if (previewMode) R.string.sandbox_file_edit_editing_cd
-                                    else R.string.sandbox_file_edit_preview_cd
-                                )
-                            )
-                        }
-                        if (state.saving) {
-                            Box(Modifier.padding(horizontal = 14.dp)) {
-                                InlineSpinner(size = 20.dp)
-                            }
-                        } else {
-                            IconButton(
-                                onClick = { vm.save(handleSaveResult) },
-                                enabled = state.dirty
-                            ) {
+    // 预览态 + Markdown 文件 → 使用共享阅读组件（自带目录/搜索顶栏）
+    val useDocumentViewer = previewMode && state.file?.isMarkdownFile() == true && state.textFieldState != null && state.loadError == null
+
+    if (useDocumentViewer) {
+        MarkdownDocumentViewer(
+            content = state.textFieldState!!.text.toString(),
+            title = state.file?.name ?: fileId.substringAfter(':').substringAfterLast('/'),
+            navigationIcon = { BackButton(onClick = requestExit) },
+            actions = {
+                // 预览态也允许切回编辑 + 保存
+                IconButton(onClick = { previewMode = false }) {
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = stringResource(R.string.sandbox_file_edit_editing_cd),
+                    )
+                }
+                if (state.saving) {
+                    Box(Modifier.padding(horizontal = 14.dp)) {
+                        InlineSpinner(size = 20.dp)
+                    }
+                } else {
+                    IconButton(
+                        onClick = { vm.save(handleSaveResult) },
+                        enabled = state.dirty
+                    ) {
+                        Icon(
+                            Icons.Rounded.Save,
+                            contentDescription = stringResource(R.string.sandbox_file_edit_save_cd),
+                        )
+                    }
+                }
+            },
+        )
+    } else {
+        Scaffold(
+            topBar = {
+                OneUITopAppBar(
+                    title = state.file?.name ?: fileId.substringAfter(':').substringAfterLast('/'),
+                    scrollBehavior = scrollBehavior,
+                    largeTitle = false,
+                    navigationIcon = { BackButton(onClick = requestExit) },
+                    actions = {
+                        if (state.textFieldState != null) {
+                            // 预览/编辑切换：md 与 txt 都有（txt 预览 = 只读文本）
+                            IconButton(onClick = { previewMode = !previewMode }) {
                                 Icon(
-                                    Icons.Rounded.Save,
-                                    contentDescription = stringResource(R.string.sandbox_file_edit_save_cd)
+                                    imageVector = if (previewMode) Icons.Rounded.Edit else Icons.Rounded.Visibility,
+                                    contentDescription = stringResource(
+                                        if (previewMode) R.string.sandbox_file_edit_editing_cd
+                                        else R.string.sandbox_file_edit_preview_cd
+                                    )
                                 )
+                            }
+                            if (state.saving) {
+                                Box(Modifier.padding(horizontal = 14.dp)) {
+                                    InlineSpinner(size = 20.dp)
+                                }
+                            } else {
+                                IconButton(
+                                    onClick = { vm.save(handleSaveResult) },
+                                    enabled = state.dirty
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Save,
+                                        contentDescription = stringResource(R.string.sandbox_file_edit_save_cd)
+                                    )
+                                }
                             }
                         }
                     }
-                }
-            )
-        }
-    ) { padding ->
-        val loadError = state.loadError
-        when {
-            state.loading -> {
-                Box(
-                    Modifier.fillMaxSize().padding(padding),
-                    contentAlignment = Alignment.Center
-                ) {
-                    InlineSpinner()
-                }
+                )
             }
-            loadError != null -> {
-                LoadErrorContent(loadError)
-            }
-            else -> {
-                val textState = state.textFieldState
-                if (textState == null) {
+        ) { padding ->
+            val loadError = state.loadError
+            when {
+                state.loading -> {
                     Box(
                         Modifier.fillMaxSize().padding(padding),
                         contentAlignment = Alignment.Center
                     ) {
                         InlineSpinner()
                     }
-                } else if (previewMode) {
-                    // 预览态：md 渲染展示，txt 只读文本（长按可复制）
-                    if (state.file.isMarkdownFile()) {
-                        MarkdownBlock(
-                            content = textState.text.toString(),
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(padding)
-                                .padding(horizontal = 16.dp)
-                                .verticalScroll(rememberScrollState())
-                        )
-                    } else {
+                }
+                loadError != null -> {
+                    LoadErrorContent(loadError)
+                }
+                else -> {
+                    val textState = state.textFieldState
+                    if (textState == null) {
+                        Box(
+                            Modifier.fillMaxSize().padding(padding),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            InlineSpinner()
+                        }
+                    } else if (previewMode) {
+                        // txt 预览（md 已走上面的 MarkdownDocumentViewer 分支）：只读文本，长按可复制
                         ReadOnlyTextPreview(textState, Modifier.padding(padding))
-                    }
-                } else {
-                    // 编辑态：编辑框（weight 1f）+ 底部 Markdown 快捷条，键盘弹出时整列收缩
-                    ImeAwareEditorColumn(modifier = Modifier.padding(padding)) {
-                        OutlinedTextField(
-                            state = textState,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                fontFamily = FontFamily.Monospace,
-                                lineHeight = 20.sp
-                            ),
-                        )
-                        MarkdownToolbarRow(
-                            onInsert = { kind -> applyToolbarInsert(textState, kind) }
-                        )
+                    } else {
+                        // 编辑态：编辑框（weight 1f）+ 底部 Markdown 快捷条，键盘弹出时整列收缩
+                        ImeAwareEditorColumn(modifier = Modifier.padding(padding)) {
+                            OutlinedTextField(
+                                state = textState,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    lineHeight = 20.sp
+                                ),
+                            )
+                            MarkdownToolbarRow(
+                                onInsert = { kind -> applyToolbarInsert(textState, kind) }
+                            )
+                        }
                     }
                 }
             }

@@ -2779,4 +2779,15 @@ It will show here once you play an episode</string>
   <!-- ===== Daily quote scheduled task preset ===== -->
   <string name="agent_task_preset_daily_quote">Daily quote</string>
   <string name="agent_task_instruction_daily_quote">Write a daily quote suitable for the Evolia home screen widget (around 30–60 characters, warm and concise), then update it with the UPDATE_DAILY_QUOTE action of device_control (quote = the quote text, signature = the attribution, defaults to Evolia). After a successful update, just confirm briefly — do not repeat the whole quote.</string>
+
+  <!-- ===== Markdown document reader (TOC / full-text search) ===== -->
+  <string name="md_reader_toc_cd">Table of contents</string>
+  <string name="md_reader_search_cd">Search in document</string>
+  <string name="md_reader_search_hint">Search in document…</string>
+  <string name="md_reader_search_clear_cd">Clear search</string>
+  <string name="md_reader_search_exit_cd">Exit search</string>
+  <string name="md_reader_toc_empty">No headings in this document</string>
+  <string name="md_reader_search_empty">No matches found</string>
+  <string name="md_reader_search_count">%d match(es)</string>
+  <string name="md_reader_toc_title">Contents</string>
 </resources>

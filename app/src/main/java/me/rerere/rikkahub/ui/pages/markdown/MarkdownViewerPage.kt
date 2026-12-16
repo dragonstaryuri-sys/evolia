@@ -1,13 +1,8 @@
 package me.rerere.rikkahub.ui.pages.markdown
 
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import me.rerere.rikkahub.ui.components.nav.OneUITopAppBar
-import me.rerere.rikkahub.common.ui.components.InlineSpinner
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material3.*
@@ -15,11 +10,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import kotlinx.coroutines.launch
+import me.rerere.rikkahub.common.ui.components.InlineSpinner
 import me.rerere.rikkahub.ui.components.nav.BackButton
-import me.rerere.rikkahub.ui.components.richtext.MarkdownBlock
+import me.rerere.rikkahub.ui.components.richtext.MarkdownDocumentViewer
 import me.rerere.rikkahub.utils.saveToDownloads
 import java.io.InputStreamReader
 
@@ -46,42 +41,28 @@ fun MarkdownViewerPage(title: String, content: String, uri: String?) {
         }
     }
 
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-
-    Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        topBar = {
-            OneUITopAppBar(
-                title = title,
-                scrollBehavior = scrollBehavior,
-                navigationIcon = { BackButton() },
-                actions = {
-                    if (uri != null) {
-                        IconButton(onClick = {
-                            scope.launch {
-                                context.saveToDownloads(uri.toUri(), title)
-                            }
-                        }) {
-                            Icon(Icons.Rounded.Download, contentDescription = "Save to Downloads")
-                        }
-                    }
-                }
-            )
+    if (isLoading) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            InlineSpinner()
         }
-    ) { padding ->
-        if (isLoading) {
-            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                InlineSpinner()
-            }
-        } else {
-            MarkdownBlock(
-                content = markdownContent,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .padding(horizontal = 16.dp)
-                    .verticalScroll(rememberScrollState())
-            )
-        }
+        return
     }
+
+    // 接入共享阅读组件（目录 / 搜索 / 正文联动）
+    MarkdownDocumentViewer(
+        content = markdownContent,
+        title = title,
+        navigationIcon = { BackButton() },
+        actions = {
+            if (uri != null) {
+                IconButton(onClick = {
+                    scope.launch {
+                        context.saveToDownloads(uri.toUri(), title)
+                    }
+                }) {
+                    Icon(Icons.Rounded.Download, contentDescription = "Save to Downloads")
+                }
+            }
+        },
+    )
 }

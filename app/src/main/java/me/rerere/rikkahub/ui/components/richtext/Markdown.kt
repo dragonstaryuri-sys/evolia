@@ -47,6 +47,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
@@ -224,7 +226,8 @@ private fun AnnotatedString.Builder.appendTextWithCustomPatterns(
 }
 
 // 预处理markdown内容
-private fun preProcess(content: String): String {
+// internal：阅读组件（MarkdownDocumentViewer）复用同一预处理，保证 AST 偏移空间与渲染一致
+internal fun preProcess(content: String): String {
     // 先找出所有代码块的位置
     val codeBlocks = mutableListOf<IntRange>()
     CODE_BLOCK_REGEX.findAll(content).forEach { match ->
@@ -320,7 +323,12 @@ fun MarkdownBlock(
     content: String,
     modifier: Modifier = Modifier,
     style: TextStyle = LocalTextStyle.current,
-    onClickCitation: (String) -> Unit = {}
+    onClickCitation: (String) -> Unit = {},
+    /**
+     * 阅读联动挂载点（目录 / 搜索高亮 / 块位置上报）。默认 null = 纯渲染，
+     * 行为与历史路径完全一致；仅 MarkdownDocumentViewer 等阅读组件传入。
+     */
+    documentSync: MarkdownDocumentSync? = null,
 ) {
     // Read rpStyleRules from settings
     val settings = LocalSettings.current
@@ -352,6 +360,11 @@ fun MarkdownBlock(
 
     val (preprocessed, astTree) = data
 
+    // 内容换了，通知 sync 清掉旧的块位置映射，避免 stale Y 被用于跳转
+    LaunchedEffect(preprocessed, documentSync) {
+        documentSync?.clearPositions()
+    }
+
     // 自定义 UriHandler，让所有 http/https 链接都在应用内 WebView 打开
     val customUriHandler = remember {
         object : UriHandler {
@@ -368,15 +381,26 @@ fun MarkdownBlock(
     // Provide rpStyleRules to entire tree via CompositionLocal
     CompositionLocalProvider(
         LocalRpStyleRules provides rpStyleRules,
-        LocalUriHandler provides customUriHandler
+        LocalUriHandler provides customUriHandler,
+        LocalDocumentSync provides documentSync,
     ) {
         ProvideTextStyle(style) {
             Column(
                 modifier = modifier.padding(start = 4.dp)
             ) {
                 astTree.children.fastForEach { child ->
+                    val blockModifier = if (documentSync != null) {
+                        Modifier.onGloballyPositioned { coords ->
+                            // 直接取子项在 Column parent 中的 Y，就是相对正文顶部的位置
+                            val yInColumn = coords.positionInParent().y
+                            documentSync.onBlockPositioned(child.startOffset, yInColumn)
+                        }
+                    } else Modifier
                     MarkdownNode(
-                        node = child, content = preprocessed, onClickCitation = onClickCitation
+                        node = child,
+                        content = preprocessed,
+                        onClickCitation = onClickCitation,
+                        modifier = blockModifier,
                     )
                 }
             }
@@ -569,8 +593,8 @@ private fun MarkdownNode(
                 modifier = modifier.clickable {
                     Log.d("Markdown", "Link clicked: text='$linkText', dest='$linkDest'")
                     val uri = linkDest.toUri()
-                    // Handle content:// URIs - check if it's a Markdown file for internal preview
-                    if (uri.scheme == "content") {
+                    // content:// 与 file:// 都走应用内预览（用户发送的附件是 file://，agent 返回的是 content://）
+                    if (uri.scheme == "content" || uri.scheme == "file") {
                         val fileName = if (linkText.isNotEmpty() && !linkText.contains("/")) linkText else uri.lastPathSegment ?: "file"
                         if (fileName.endsWith(".md", ignoreCase = true)) {
                             // 自动预览
@@ -585,7 +609,7 @@ private fun MarkdownNode(
                         // 应用内 WebView 打开
                         navController.navigate(Screen.WebView(url = linkDest))
                     } else {
-                        // 其他 Scheme (如 mailto, file 等) 使用系统 Intent
+                        // 其他 Scheme (如 mailto) 使用系统 Intent
                         try {
                             val intent = Intent(Intent.ACTION_VIEW, uri)
                             context.startActivity(intent)
@@ -911,7 +935,8 @@ private fun Paragraph(
             else Modifier.padding(bottom = 2.dp)
         )
     ) {
-        val annotatedString = remember(content, rpStyleRules) {
+        val sync = LocalDocumentSync.current
+    val annotatedString = remember(content, rpStyleRules, sync?.highlightRanges) {
             buildAnnotatedString {
                 node.children.fastForEach { child ->
                     appendMarkdownNodeContent(
@@ -924,6 +949,7 @@ private fun Paragraph(
                         density = density,
                         trim = trim,
                         rpStyleRules = rpStyleRules,
+                        sync = sync,
                     )
                 }
             }
@@ -1003,6 +1029,7 @@ private fun AnnotatedString.Builder.appendMarkdownNodeContent(
     style: TextStyle,
     onClickCitation: (String) -> Unit = {},
     rpStyleRules: List<RpStyleRule> = emptyList(),
+    sync: MarkdownDocumentSync? = null,
 ) {
     when {
         node.type == MarkdownTokenTypes.BLOCK_QUOTE -> {}
@@ -1017,15 +1044,33 @@ private fun AnnotatedString.Builder.appendMarkdownNodeContent(
         }
 
         node is LeafASTNode -> {
-            val text = node.getTextInNode(content).let {
+            val rawText = node.getTextInNode(content)
+            val text = rawText.let {
                 if (trim) {
                     it.trim()
                 } else {
                     it
                 }.replace(BREAK_LINE_REGEX, "\n")
             }
-            // Use custom pattern scanning for plain text
+            // 阅读联动：若当前搜索命中覆盖了这段叶子文本，在写完后叠加高亮 span。
+            // 仅在「未 trim 且无 <br> 改写」时做精确偏移映射，避免本地坐标漂移。
+            val startBuilderLen = this.length
             appendTextWithCustomPatterns(text, rpStyleRules)
+            if (sync != null && text.isNotEmpty()) {
+                val noRewrite = !trim && rawText == text
+                if (noRewrite) {
+                    val ranges = sync.highlightRangesForLeaf(node.startOffset, text.length)
+                    if (!ranges.isNullOrEmpty()) {
+                        ranges.forEach { range ->
+                            val from = startBuilderLen + range.first
+                            val to = (startBuilderLen + range.last).coerceAtMost(this.length)
+                            if (from < to) {
+                                addStyle(sync.highlightStyle, from, to)
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         node.type == MarkdownElementTypes.EMPH -> {
@@ -1042,7 +1087,8 @@ private fun AnnotatedString.Builder.appendMarkdownNodeContent(
                         density = density,
                         style = style,
                         onClickCitation = onClickCitation,
-                        rpStyleRules = rpStyleRules
+                        rpStyleRules = rpStyleRules,
+                        sync = sync,
                     )
                 }
             }
@@ -1062,7 +1108,8 @@ private fun AnnotatedString.Builder.appendMarkdownNodeContent(
                         density = density,
                         style = style,
                         onClickCitation = onClickCitation,
-                        rpStyleRules = rpStyleRules
+                        rpStyleRules = rpStyleRules,
+                        sync = sync,
                     )
                 }
             }
@@ -1082,7 +1129,8 @@ private fun AnnotatedString.Builder.appendMarkdownNodeContent(
                         density = density,
                         style = style,
                         onClickCitation = onClickCitation,
-                        rpStyleRules = rpStyleRules
+                        rpStyleRules = rpStyleRules,
+                        sync = sync,
                     )
                 }
             }
@@ -1130,8 +1178,8 @@ private fun AnnotatedString.Builder.appendMarkdownNodeContent(
                     )
                     appendInlineContent("citation:$linkDest")
                 }
-            } else if (linkDest.startsWith("content://")) {
-                // Handle content:// URIs - check if it's Markdown for preview, else download
+            } else if (linkDest.startsWith("content://") || linkDest.startsWith("file://")) {
+                // content://（agent 返回）与 file://（用户发送附件）都走应用内预览
                 val displayName = if (linkText.isNotEmpty() && !linkText.contains("/")) linkText else linkDest.substringAfterLast("/")
                 val isMarkdown = displayName.endsWith(".md", ignoreCase = true)
                 val isHtml = displayName.endsWith(".html", ignoreCase = true)
@@ -1247,7 +1295,8 @@ private fun AnnotatedString.Builder.appendMarkdownNodeContent(
                     density = density,
                     style = style,
                     onClickCitation = onClickCitation,
-                    rpStyleRules = rpStyleRules
+                    rpStyleRules = rpStyleRules,
+                    sync = sync,
                 )
             }
         }
