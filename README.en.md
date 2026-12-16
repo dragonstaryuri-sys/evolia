@@ -2,11 +2,24 @@
 
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0+-blue.svg)](https://kotlinlang.org)
 [![Compose](https://img.shields.io/badge/UI-Jetpack%20Compose-green.svg)](https://developer.android.com/jetpack/compose)
-[![License](https://img.shields.io/badge/License-GPL--3.0-orange.svg)](LICENSE)
+[![License](https://img.shields.io/badge/License-AGPL--3.0-orange.svg)](LICENSE)
 
 > **"We are not born complete; instead, through every collision with the world, we continuously evolve into a better version of ourselves."**
 
-Evolia is a deep AI companion application focused on "Personal Growth" and "Soul Resonance." Built upon the secondary development of [LastChat](https://github.com/RikkaHub/LastChat), it features a deeply refactored memory system, interactive experiences, and newly added schedule management/automation capabilities.
+Evolia is a deep AI companion application focused on "Personal Growth" and "Soul Resonance." Built upon the secondary development of [LastChat](https://github.com/Cocolalilal/LastChat), it features a deeply refactored memory system, interactive experiences, and newly added schedule management/automation capabilities.
+
+---
+## 🌱 Project Origin
+
+```
+RikkaHub ──fork──▶ LastChat ──source fork──▶ Evolia
+```
+
+- **RikkaHub**: [re-ovo/RikkaHub](https://github.com/re-ovo/RikkaHub) — the original native Android LLM chat client at the root of this tech chain.
+- **LastChat**: [Cocolalilal/LastChat](https://github.com/Cocolalilal/LastChat) — a fork of RikkaHub and the direct baseline of Evolia.
+- **Evolia**: [dragonstaryuri-sys/evolia](https://github.com/dragonstaryuri-sys/evolia) — an AI companion app built on the LastChat source.
+
+> Note: Evolia was originally obtained from LastChat as a source ZIP (neither a GitHub Fork nor a git clone). Therefore Evolia shares no common Git commit history with LastChat, and GitHub does not recognize it as a fork. See [docs/PROJECT_ORIGIN.md](docs/PROJECT_ORIGIN.md) for the full provenance record.
 
 ---
 
@@ -65,10 +78,27 @@ We have designed a rigorous memory hierarchy to help the AI understand you bette
 3. **Configure**: Set up your AI model API keys in the app settings.
 4. **Run**: Click Run `:app`.
 
-## 🤝 Contributions & Acknowledgements
-This project is a deep secondary development based on [LastChat](https://github.com/Cocolalilal/LastChat.git). We are grateful to the original authors for providing an excellent foundation.
+## 📄 License
 
-Issues and pull requests are welcome as we refine the evolution of Evolia!
+This project is built on [LastChat](https://github.com/Cocolalilal/LastChat) (AGPL-3.0) and continues under the **GNU AGPL v3.0** license. See [LICENSE](LICENSE) for the full text.
+
+> Note: The AGPL-3.0 copyleft terms require derivative works to also be open-sourced under AGPL-3.0. Third-party dependencies, icons, fonts, and models bundled in this project carry their own licenses—please verify them independently before use.
+
+## 🤝 Contributions & Acknowledgements
+This project is a deep secondary development based on [LastChat](https://github.com/Cocolalilal/LastChat). We are grateful to the original authors for providing an excellent foundation.
+
+Issues and pull requests are welcome as we refine the evolution of Evolia! See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
+
+## 🔗 Links
+
+| Project | Link |
+|---------|------|
+| Evolia (this project) | <https://github.com/dragonstaryuri-sys/evolia> |
+| LastChat (upstream) | <https://github.com/Cocolalilal/LastChat> |
+| RikkaHub (root) | <https://github.com/re-ovo/RikkaHub> |
+| Changelog | [CHANGELOG.md](CHANGELOG.md) |
+| Project origin | [docs/PROJECT_ORIGIN.md](docs/PROJECT_ORIGIN.md) |
+| Architecture overview | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 
 ---
 *May you and your AI both continue to evolve for the better!*

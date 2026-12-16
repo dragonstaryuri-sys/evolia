@@ -6,7 +6,20 @@
 
 > **“我们并不是生来完整，而是在与世界的碰撞中，不断进化成更好的自己。”**
 
-Evolia 是一款专注于“个人成长”与“心灵契合”的深度 AI 陪伴应用。本项目基于 [LastChat](https://github.com/RikkaHub/LastChat) 进行二次开发，在保留强大 AI 接入能力的基础上，深度重构了记忆系统、交互、新增日程管理/自动任务等功能。
+Evolia 是一款专注于“个人成长”与“心灵契合”的深度 AI 陪伴应用。本项目基于 [LastChat](https://github.com/Cocolalilal/LastChat) 进行二次开发，在保留强大 AI 接入能力的基础上，深度重构了记忆系统、交互、新增日程管理/自动任务等功能。
+
+---
+## 🌱 项目来源
+
+```
+RikkaHub ──fork──▶ LastChat ──源码二开──▶ Evolia
+```
+
+- **RikkaHub**：[re-ovo/RikkaHub](https://github.com/re-ovo/RikkaHub) —— 原生 Android LLM 聊天客户端，是整条技术链的源头。
+- **LastChat**：[Cocolalilal/LastChat](https://github.com/Cocolalilal/LastChat) —— 基于 RikkaHub fork 的二次开发项目，Evolia 的直接基线。
+- **Evolia**：[dragonstaryuri-sys/evolia](https://github.com/dragonstaryuri-sys/evolia) —— 基于 LastChat 源码二次开发的 AI 陪伴应用。
+
+> 说明：Evolia 当初通过源码 ZIP 方式获取 LastChat（非 GitHub Fork / 非 git clone），因此 Evolia 与 LastChat 之间不存在共同 Git 提交历史，GitHub 也不将其识别为 Fork。具体溯源细节见 [docs/PROJECT_ORIGIN.md](docs/PROJECT_ORIGIN.md)。
 
 ---
 ## 🧠 核心功能
@@ -50,8 +63,27 @@ Evolia 的 AI 不再仅仅被动等待回复，而是拥有了“感知”与“
 
 ## 🚀 快速开始
 1. **环境准备**：推荐使用 Android Studio **Ladybug** (2024.2.1) 或更高版本。
-2. **配置密钥**：在设置中配置 AI 模型的 API Key。
-3. **开启服务**：若需开启监控功能，请根据提示开启“无障碍服务”权限。
+2. **克隆源码**：`git clone https://github.com/dragonstaryuri-sys/evolia.git`
+3. **配置密钥**：在设置中配置 AI 模型的 API Key。
+4. **开启服务**：若需开启监控功能，请根据提示开启“无障碍服务”权限。
+
+---
+## 📄 许可证
+
+本项目基于 [LastChat](https://github.com/Cocolalilal/LastChat)（AGPL-3.0）二次开发，延续采用 **GNU AGPL v3.0** 许可证。详见 [LICENSE](LICENSE)。
+
+> 注意：AGPL-3.0 的传染性条款要求基于本项目的衍生作品同样以 AGPL-3.0 开源。本项目内置的第三方依赖、图标、字体、模型等素材各有其独立许可证，使用前请自行确认。
+
+## 🔗 相关链接
+
+| 项目 | 链接 |
+|------|------|
+| Evolia（本项目） | <https://github.com/dragonstaryuri-sys/evolia> |
+| LastChat（上游） | <https://github.com/Cocolalilal/LastChat> |
+| RikkaHub（源头） | <https://github.com/re-ovo/RikkaHub> |
+| 更新日志 | [CHANGELOG.md](CHANGELOG.md) |
+| 项目来源溯源 | [docs/PROJECT_ORIGIN.md](docs/PROJECT_ORIGIN.md) |
+| 架构总览 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 
 ---
 *祝你和你的 AI 都能越来越好！*

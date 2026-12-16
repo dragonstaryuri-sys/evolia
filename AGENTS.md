@@ -5,6 +5,46 @@
 
 ---
 
+## 0. 项目身份与文档索引（AI Coding Agent 入口）
+
+### 0.1 这是什么项目
+
+**Evolia** 是一款专注于「个人成长」与「心灵契合」的深度 AI 陪伴 Android 应用。技术栈：Kotlin + Jetpack Compose + Material 3，多模块 Android 工程。
+
+**项目来源**：`RikkaHub → LastChat → Evolia`。Evolia 基于 LastChat 源码二次开发，LastChat 基于 RikkaHub fork。三者之间不存在共同 Git 提交历史（Evolia 是全新 root commit），GitHub 也不识别为 Fork。详见 [docs/PROJECT_ORIGIN.md](docs/PROJECT_ORIGIN.md)。
+
+### 0.2 文档分工（优先级从高到低）
+
+| 文档 | 职责 | 何时读 |
+|------|------|--------|
+| **本文件 AGENTS.md** | 项目统一 AI 开发规范、架构约定、接入约束 | 每次会话开始必读 |
+| `docs/ARCHITECTURE.md` | 整体模块结构与核心业务流程索引 | 跨模块改动前 |
+| `docs/DEVELOPMENT.md` | 构建、运行、常见问题 | 环境/构建相关 |
+| 各功能文档（`docs/` 或 `.trae/documents/`） | 单一功能的设计与修复记录 | 涉及对应功能时 |
+| 源码本身 | 最终事实来源 | 文档与代码冲突时**以代码为准** |
+
+**冲突处理铁律**：如果本文档或 docs/ 下任何描述与实际代码冲突，**先检查代码并向用户报告差异，不得直接按过时文档修改业务代码**。
+
+### 0.3 AI Coding Agent 执行约束（长期有效）
+
+- 本项目使用 Trae、Codex 等 AI Coding Agent 辅助开发，**不使用 Claude Code**（仓库根目录已无 CLAUDE.md）。
+- 所有新增/修改的 UI 文案必须走 `strings.xml` 资源，并同步 6 个语言目录（`values` / `values-zh` / `values-zh-rTW` / `values-ja` / `values-ko-rKR` / `values-ru`），**禁止**在数据层或 UI 层硬编码展示文案。
+- 所有数据库 I/O 必须在 `Dispatchers.IO` 执行；Room Schema 变更必须提供 Migration，禁止 destructive migration。
+- 不修改业务代码以外的：Gradle 依赖、构建配置、应用版本号、应用包名、签名配置——除非用户明确要求。
+- 不为了显示更多状态而伪造事件；不为了视觉调参而拆分执行阶段（见 §1.1）。
+
+### 0.4 重要架构调整后的同步义务
+
+当发生以下任一情况时，**必须同步更新本文档对应章节**（及 `docs/ARCHITECTURE.md`），避免文档再次逐渐过时：
+
+1. 新增核心模块（如新增 `:xxx` Gradle module）。
+2. 修改关键业务流程（对话生成循环、工具执行链、上下文组装、消息持久化）。
+3. 新增 Agent 执行阶段（Activity 事件类型）。
+4. 数据库 Schema 发生非破坏性迁移。
+5. 项目来源或许可证信息发生变化。
+
+---
+
 ## 1. Agent Activity 实时活动状态体系
 
 ### 1.1 设计目标与原则
