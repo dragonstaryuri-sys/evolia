@@ -64,8 +64,9 @@ cd evolia
 2. **文案国际化**：新增/修改的 UI 文案已走 `strings.xml` 并同步 6 个语言目录（见 [docs/DEVELOPMENT.md §5.1](docs/DEVELOPMENT.md)）。
 3. **深浅色模式**：涉及 UI 的改动已检查浅色与深色两种主题。
 4. **数据库变更**：如涉及 Room Schema，已提供非破坏性 Migration 并更新 `app/schemas/` 导出文件。
-5. **不包含**：`secrets.properties`、签名密钥、本地个人配置等敏感文件。
-6. **关联 Issue**：如修复已知问题，在 PR 描述中关联对应 Issue。
+5. **文档同步**：如新增了用户可感知的功能，已在 `CHANGELOG.md` 的 `[Unreleased]` 小节追加条目，并在需要时更新 README 中英文版的功能描述（详见 `AGENTS.md` §0.4）。
+6. **不包含**：`secrets.properties`、签名密钥、本地个人配置等敏感文件。
+7. **关联 Issue**：如修复已知问题，在 PR 描述中关联对应 Issue。
 
 ---
 

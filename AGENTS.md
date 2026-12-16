@@ -33,15 +33,28 @@
 - 不修改业务代码以外的：Gradle 依赖、构建配置、应用版本号、应用包名、签名配置——除非用户明确要求。
 - 不为了显示更多状态而伪造事件；不为了视觉调参而拆分执行阶段（见 §1.1）。
 
-### 0.4 重要架构调整后的同步义务
+### 0.4 文档同步义务（架构调整 + 功能开发，长期有效）
 
-当发生以下任一情况时，**必须同步更新本文档对应章节**（及 `docs/ARCHITECTURE.md`），避免文档再次逐渐过时：
+为避免文档逐渐过时，**每完成一次功能开发或架构改造后**，必须按下表同步更新对应文档。不要把文档更新留到「以后统一整理」——那时细节已经记不清了。
+
+#### A. 架构性调整 → 更新 AGENTS.md + docs/ARCHITECTURE.md
+
+当发生以下任一情况时，**必须同步更新本文档对应章节**（及 `docs/ARCHITECTURE.md`）：
 
 1. 新增核心模块（如新增 `:xxx` Gradle module）。
 2. 修改关键业务流程（对话生成循环、工具执行链、上下文组装、消息持久化）。
 3. 新增 Agent 执行阶段（Activity 事件类型）。
 4. 数据库 Schema 发生非破坏性迁移。
 5. 项目来源或许可证信息发生变化。
+
+#### B. 新功能 / 改造 → 更新 CHANGELOG.md + README 功能描述
+
+每完成一个**可被用户感知的新功能或重要改造**后，必须同步更新：
+
+1. **`CHANGELOG.md`**：在顶部 `[Unreleased]` 小节追加本次变更条目（功能 / 优化 / 修复分类）。版本发布时把 `[Unreleased]` 改成对应版本号与日期。
+2. **`README.md` / `README.en.md` 的「核心功能」章节**：如果本次新增了 README 尚未提及的能力，把它补充进中英文 README 的功能列表（两份保持一致）。
+
+**判断标准**：这个变化是否会让用户觉得「应用变了」？是 → 更新 CHANGELOG + README；只是内部重构 / bug 修复且用户无感知 → 只在 CHANGELOG 记一条 Fix 即可，不动 README。
 
 ---
 
@@ -599,3 +612,83 @@ Progress Update 不能替代 Harness 真实事件；Thought Summary 与 Reasonin
    与 Glance widget（`IslandWidgetContent`）布局代码独立，每次改 widget 布局必须同步预览，
    反之亦然。预览的岛高/形象宽/Y 偏移必须调用同一套常量推导函数，不允许独立计算。
 
+
+---
+
+## 8. Markdown 文档阅读体系（2026-12-16）
+
+> 核心文件：
+> - `app/.../ui/components/richtext/MarkdownDocumentParser.kt`（纯解析层：标题提取、章节树、全文搜索）
+> - `app/.../ui/components/richtext/MarkdownDocumentSync.kt`（阅读联动挂载点：块位置映射 + 搜索高亮）
+> - `app/.../ui/components/richtext/MarkdownDocumentViewer.kt`（共享阅读组件：目录抽屉 + 搜索 + 正文 + 联动）
+> - `app/.../ui/components/richtext/Markdown.kt`（`MarkdownBlock` 渲染入口，新增可选 `documentSync` 参数）
+> - 单测：`app/src/test/.../ui/components/richtext/MarkdownDocumentParserTest.kt`
+
+### 8.1 入口与适用范围
+
+- `MarkdownDocumentViewer` 是唯一的 Markdown 阅读组件接入点。两个预览入口共用它：
+  - `SandboxFileEditorPage` 预览模式（md/markdown 文件）。
+  - `MarkdownViewerPage` 独立查看页（聊天里点击 .md 文件链接）。
+- **TXT 不接入**：保持原 `ReadOnlyTextPreview` 只读文本预览。
+- **编辑模式不接入**：`SandboxFileEditorPage` 编辑态仍走原 `OutlinedTextField` + Markdown 快捷条，不加目录/搜索。
+
+### 8.2 AST 解析入口与偏移空间
+
+- 复用项目现有 JetBrains Markdown Parser + GFM  flavour（`MarkdownElementTypes.ATX_1..6` / `SETEXT_1..2`）。
+- **偏移空间统一是 preProcess 后文本**：`MarkdownBlock` 渲染前会先调 `preProcess(content)`（处理 LaTeX / `<think>` 标签），阅读组件解析时也必须先 `preProcess` 再喂给 parser，保证 AST 偏移与渲染、滚动定位、搜索高亮全部在同一坐标系。
+- `preProcess` 已改为 `internal`（原 private），供 `MarkdownDocumentViewer` 复用。
+
+### 8.3 目录（章节树）数据结构
+
+- 标题提取严格基于 AST，不在原文跑正则：代码块 / 行内代码 / 段落中的 `#` 天然不会被识别为标题。
+- `MarkdownHeading(id, title, level, startOffset, endOffset, parentId)`：
+  - `id` 形如 `h1_0` / `h2_3`（按层级计数），**稳定唯一**，同名标题可区分。
+  - `parentId` 由「最近一个 level 更小的标题」决定，支持层级跳跃（H1 → H3 不丢节点）。
+- 目录抽屉用 Material3 `ModalNavigationDrawer`，默认关闭；目录按钮**始终显示**，无标题文档显示空状态（`md_reader_toc_empty`）。
+- 父级展开/收起状态由 `collapsedIds` 本地维护；无子节点的标题不显示箭头。
+
+### 8.4 全文搜索匹配规则
+
+- `MarkdownDocumentParser.search(document, query)`：大小写不敏感子串匹配，无编辑距离 / 拼写纠错。
+- 搜索范围基于 AST 叶子级正文（TEXT / ATX_CONTENT）+ 代码块整块原文，覆盖段落 / 标题 / 列表 / 表格 / 引用 / 代码块。
+- `MarkdownSearchResult(startOffset, endOffset, blockStartOffset, headingId, snippet)`：
+  - `blockStartOffset` 是命中叶子所属「顶层块」的起始偏移，用于定位滚动目标（不用估算行高）。
+  - `headingId` 是命中叶子所属最近祖先标题 id（可能为 null）。
+  - `snippet` 是前后各 24 字符的上下文，供结果列表展示。
+- 输入侧 300ms 防抖（`LaunchedEffect(query, document) + delay(300L)`）；文档变化或关键词变化时后台线程（`Dispatchers.Default`）重新搜索。
+
+### 8.5 正文定位机制
+
+- **不估算行高**：`MarkdownBlock` 在每个顶层块（段落 / 标题 / 代码块 / 表格 / 引用 / 分割线）的 `onGloballyPositioned` 里上报 `startOffset → yInColumn`（相对正文 Column 顶部的 Y），写入 `MarkdownDocumentSync.blockOffsets`（`SnapshotStateMap`）。
+- 跳转入口统一为 `scrollToOffset(scrollState, sync, offset)`：
+  - 目录点击 → 传标题 `startOffset`。
+  - 搜索结果点击 → 传 `result.blockStartOffset`（不是 `result.startOffset`，避免命中紧贴块顶）。
+- 当前章节高亮：`LaunchedEffect(scrollState.value, blockOffsets, document)` 里找「最后一个 Y <= 当前滚动位置 + 20px 阈值」的标题 id，同步给目录抽屉。
+- 文档内容变化时 `sync.clearPositions()` 清空旧 Y，避免 stale 坐标。
+
+### 8.6 搜索高亮实现
+
+- `MarkdownDocumentSync.highlightRanges` 是当前所有命中的 `IntRange` 列表（preProcess 文本空间）。
+- `Markdown.kt` 的 `appendMarkdownNodeContent` 在 LeafASTNode 分支：写完文本后，用 `highlightRangesForLeaf(leafStartOffset, text.length)` 算出本地坐标区间，叠加 `SpanStyle(background = tertiaryContainer, color = onTertiaryContainer)`。
+- **仅在「未 trim 且无 `<br>` 改写」时做精确偏移映射**，避免本地坐标漂移（标题 trim、<br/> 替换的叶子不高亮，宁可不亮也不能错位）。
+- 清空搜索 / 退出搜索 → `highlightRanges` 为空 → 自动恢复正常文本。
+
+### 8.7 性能与状态管理
+
+- 文档解析只在 `content` 变化时重新执行（`LaunchedEffect(content)` + 后台线程）。
+- 搜索只在 `query` / `document` 变化时重新执行（300ms 防抖）。
+- 块位置映射用 `SnapshotStateMap`，不会因为每个块位置变化触发整个正文重组；正文滚动监听只读 `scrollState.value`，不写回文档。
+- `sync` 只在 `content` 变化时重建；高亮变化时重建 `syncWithHighlight`（`blockOffsets` 保留，不会因此丢位置映射）。
+
+### 8.8 文案与 6 语言同步
+
+- 所有新增字符串走 `strings.xml` 并同步 6 个语言目录（`values` / `values-zh` / `values-zh-rTW` / `values-ja` / `values-ko-rKR` / `values-ru`）。
+- 新增 key 前缀统一为 `md_reader_*`（`md_reader_toc_cd` / `md_reader_search_hint` / `md_reader_toc_empty` / `md_reader_search_empty` / `md_reader_search_count` / `md_reader_toc_title` 等）。
+
+### 8.9 编辑模式与预览模式的状态隔离
+
+- `SandboxFileEditorPage` 用 `useDocumentViewer = previewMode && isMarkdownFile && textState != null && loadError == null` 切两套布局：
+  - true → 渲染 `MarkdownDocumentViewer`（自带顶栏：目录 / 搜索 / 切编辑 / 保存）。
+  - false → 保留原 `Scaffold + OneUITopAppBar`（处理编辑态 / txt 预览 / 加载失败 / 加载中）。
+- `textState` 由 VM 持有（`SandboxFileEditUiState.textFieldState`），旋转屏幕与预览/编辑切换不丢失；预览模式每次都读取 `textState.text.toString()`，保证编辑后切回预览看到最新内容。
+- `未保存修改退出确认` / `手动保存` / `文件加载错误` 全部沿用原 `SandboxFileEditVM` 逻辑，本次未改动。
