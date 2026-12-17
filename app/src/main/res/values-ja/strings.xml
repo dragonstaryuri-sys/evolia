@@ -1064,4 +1064,15 @@
   <!-- ===== 今日のひとこと 定期タスクプリセット ===== -->
   <string name="agent_task_preset_daily_quote">今日のひとこと</string>
   <string name="agent_task_instruction_daily_quote">Evolia のホーム画面ウィジェットに表示する「今日のひとこと」をひとつ作成し（30〜60 文字程度、温かく簡潔に）、device_control の UPDATE_DAILY_QUOTE 操作（quote = ひとこと本文、signature = 署名、省略時は Evolia）で更新してください。更新できたら短く確認するだけでよく、ひとことを全文繰り返す必要はありません。</string>
+
+  <!-- ===== Markdown ドキュメントリーダー（目次 / 全文検索） ===== -->
+  <string name="md_reader_toc_cd">目次</string>
+  <string name="md_reader_search_cd">ドキュメント内を検索</string>
+  <string name="md_reader_search_hint">ドキュメント内を検索…</string>
+  <string name="md_reader_search_clear_cd">検索をクリア</string>
+  <string name="md_reader_search_exit_cd">検索を終了</string>
+  <string name="md_reader_toc_empty">見出しがありません</string>
+  <string name="md_reader_search_empty">該当する内容が見つかりません</string>
+  <string name="md_reader_search_count">%d 件ヒット</string>
+  <string name="md_reader_toc_title">目次</string>
 </resources>

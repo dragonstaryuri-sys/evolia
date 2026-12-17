@@ -1302,4 +1302,15 @@
   <!-- ===== 오늘의 한마디 정기 작업 프리셋 ===== -->
   <string name="agent_task_preset_daily_quote">오늘의 한마디</string>
   <string name="agent_task_instruction_daily_quote">Evolia 홈 화면 위젯에 어울리는 오늘의 한마디를 하나 쓰고(30~60자 정도, 따뜻하고 간결하게), device_control의 UPDATE_DAILY_QUOTE 작업(quote = 한마디 본문, signature = 서명, 기본값 Evolia)으로 업데이트하세요. 업데이트가 끝나면 짧게 확인하기만 하면 되고, 한마디를 전부 반복할 필요는 없습니다.</string>
+
+  <!-- ===== Markdown 문서 리더 (목차 / 전체 검색) ===== -->
+  <string name="md_reader_toc_cd">목차</string>
+  <string name="md_reader_search_cd">문서 내 검색</string>
+  <string name="md_reader_search_hint">문서 내 검색…</string>
+  <string name="md_reader_search_clear_cd">검색 지우기</string>
+  <string name="md_reader_search_exit_cd">검색 종료</string>
+  <string name="md_reader_toc_empty">문서에 제목이 없습니다</string>
+  <string name="md_reader_search_empty">일치하는 내용이 없습니다</string>
+  <string name="md_reader_search_count">총 %d건</string>
+  <string name="md_reader_toc_title">목차</string>
 </resources>

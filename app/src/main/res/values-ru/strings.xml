@@ -1064,4 +1064,15 @@
   <!-- ===== Пресет запланированной задачи «Цитата дня» ===== -->
   <string name="agent_task_preset_daily_quote">Цитата дня</string>
   <string name="agent_task_instruction_daily_quote">Придумайте цитату дня для виджета Evolia на главном экране (примерно 30–60 знаков, тепло и лаконично) и обновите её действием UPDATE_DAILY_QUOTE инструмента device_control (quote — текст цитаты, signature — подпись, по умолчанию Evolia). После успешного обновления просто коротко подтвердите — не повторяйте цитату целиком.</string>
+
+  <!-- ===== Просмотр Markdown-документов (оглавление / полнотекстовый поиск) ===== -->
+  <string name="md_reader_toc_cd">Оглавление</string>
+  <string name="md_reader_search_cd">Поиск по документу</string>
+  <string name="md_reader_search_hint">Поиск по документу…</string>
+  <string name="md_reader_search_clear_cd">Очистить поиск</string>
+  <string name="md_reader_search_exit_cd">Выйти из поиска</string>
+  <string name="md_reader_toc_empty">В документе нет заголовков</string>
+  <string name="md_reader_search_empty">Ничего не найдено</string>
+  <string name="md_reader_search_count">Совпадений: %d</string>
+  <string name="md_reader_toc_title">Оглавление</string>
 </resources>

@@ -2757,4 +2757,15 @@ Agent 保存的未发布节目会出现在这里</string>
   <!-- ===== 每日寄语定时任务预设 ===== -->
   <string name="agent_task_preset_daily_quote">每日寄语</string>
   <string name="agent_task_instruction_daily_quote">生成一条适合展示在 Evolia 桌面小组件中的每日寄语（建议 30~60 字，温暖、简洁），并通过 device_control 的 UPDATE_DAILY_QUOTE 操作（参数 quote 为寄语正文，signature 为署名，默认 Evolia）更新。更新成功后只需简短确认，不必重复寄语全文。</string>
+
+  <!-- ===== Markdown 文档阅读（目录 / 全文搜索） ===== -->
+  <string name="md_reader_toc_cd">章节目录</string>
+  <string name="md_reader_search_cd">在文档中搜索</string>
+  <string name="md_reader_search_hint">在文档中搜索…</string>
+  <string name="md_reader_search_clear_cd">清空搜索</string>
+  <string name="md_reader_search_exit_cd">退出搜索</string>
+  <string name="md_reader_toc_empty">暂无章节信息</string>
+  <string name="md_reader_search_empty">未找到相关内容</string>
+  <string name="md_reader_search_count">%d 个匹配</string>
+  <string name="md_reader_toc_title">目录</string>
 </resources>
