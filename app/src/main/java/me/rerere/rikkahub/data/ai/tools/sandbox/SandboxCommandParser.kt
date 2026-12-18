@@ -186,18 +186,43 @@ object SandboxCommandParser {
                     } else {
                         throw unknownOption(token, name)
                     }
-                } else {
-                    // 未声明的选项：检查是否为组合短旗标（如 rg 的 -ni）
-                    val combined = token.drop(1)
-                    if (combined.length > 1 && combined.all { spec.containsKey("-$it") && !spec["-$it"]!!.takesValue }) {
-                        combined.forEach {
-                            options["-$it"] = ""
-                            optionTokens += "-$it" to null
-                        }
-                        index++
-                    } else {
-                        throw unknownOption(token, name)
+                } else if (token.startsWith("--")) {
+                    // 长选项缺分隔符（如 --lines180:200）：明确报错并给出正确示例，
+                    // 不做模糊长选项前缀匹配；剩余部分以 - 开头的视为独立未知选项
+                    val known = spec.keys.firstOrNull {
+                        it.startsWith("--") && token.startsWith(it) &&
+                            token.length > it.length && !token.removePrefix(it).startsWith("-")
                     }
+                    if (known != null) {
+                        val rest = token.removePrefix(known)
+                        throw SandboxCommandException(
+                            "选项「${token.take(40)}」缺少分隔符：长选项与值之间需要空格或等号。" +
+                                "正确写法：$known $rest 或 $known=$rest。"
+                        )
+                    }
+                    throw unknownOption(token, name)
+                } else {
+                    // 未声明的短选项：按组合旗标 / 附值短选项解析（如 rg 的 -ni、-A6、-nA6）
+                    val parts = splitShortCluster(token.drop(1), spec, name, token)
+                    parts.forEach { part ->
+                        when {
+                            part.needsNextToken -> {
+                                val value = tokens.getOrNull(index + 1)
+                                    ?: throw SandboxCommandException("选项 ${part.option} 缺少参数值。输入 help $name 查看用法。")
+                                options[part.option] = value
+                                optionTokens += part.option to value
+                            }
+                            part.attachedValue != null -> {
+                                options[part.option] = part.attachedValue
+                                optionTokens += part.option to part.attachedValue
+                            }
+                            else -> {
+                                options[part.option] = ""
+                                optionTokens += part.option to null
+                            }
+                        }
+                    }
+                    index += if (parts.last().needsNextToken) 2 else 1
                 }
             } else {
                 args.add(token)
@@ -216,6 +241,51 @@ object SandboxCommandParser {
 
     private fun unknownOption(token: String, command: String): SandboxCommandException =
         SandboxCommandException("未知选项「${token.take(40)}」。输入 help $command 查看该命令支持的选项。")
+
+    /** 短选项组合解析结果中的一项：附值见 [attachedValue]；值在下一个 token 时 [needsNextToken] 为 true。 */
+    private data class ShortClusterPart(
+        val option: String,
+        val attachedValue: String?,
+        val needsNextToken: Boolean,
+    )
+
+    /**
+     * 把短选项组合串（如 "nA6"）拆成声明的选项序列：
+     * - 布尔选项逐个连写（-ni → -n、-i），不会被误判为带值选项；
+     * - 带值选项吃掉组合串中剩余字符作为附值（-A6 → -A="6"，-nA6 → -n、-A="6"）；
+     *   若带值选项位于末尾且无剩余字符，则值取下一个 token（等价分离写法）；
+     * - 未声明的字符直接报错，不静默忽略。
+     */
+    private fun splitShortCluster(
+        cluster: String,
+        spec: Map<String, OptionSpec>,
+        command: String,
+        fullToken: String,
+    ): List<ShortClusterPart> {
+        val parts = mutableListOf<ShortClusterPart>()
+        var i = 0
+        while (i < cluster.length) {
+            val option = "-${cluster[i]}"
+            val optionSpec = spec[option]
+            if (optionSpec == null) {
+                throw SandboxCommandException(
+                    "无法识别的选项「${fullToken.take(40)}」（短选项「$option」未声明或不支持组合）。" +
+                        "布尔选项可连写（如 -ni），带值选项支持附值（如 -A6 等价 -A 6）。输入 help $command 查看该命令支持的选项。"
+                )
+            }
+            if (optionSpec.takesValue) {
+                val rest = cluster.substring(i + 1)
+                return if (rest.isEmpty()) {
+                    parts + ShortClusterPart(option, null, needsNextToken = true)
+                } else {
+                    parts + ShortClusterPart(option, rest, needsNextToken = false)
+                }
+            }
+            parts += ShortClusterPart(option, null, needsNextToken = false)
+            i++
+        }
+        return parts
+    }
 
     /**
      * 提取 `--content=` 之后的原始内容（含换行 / 引号 / Markdown，只做末尾空白清理）。

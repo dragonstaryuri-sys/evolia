@@ -821,6 +821,177 @@ class SandboxCommandExecutorTest {
         assertFalse(r.output.contains("a.md"))
     }
 
+    // ------------------------------------------------- ASCII 命名规范（2026-12-18）
+
+    /** 断言命名错误信息包含修正示例。 */
+    private fun assertNamingError(r: CommandResult, hint: String = "jinri_shoucang.md") {
+        assertFalse("应拒绝：${r.output}", r.success)
+        assertTrue("错误应含命名提示：${r.output}", r.output.contains(hint))
+    }
+
+    @Test
+    fun `write new chinese filename is rejected`() {
+        val r = run("write 今日收藏.md --content=正文")
+        assertNamingError(r)
+        assertFalse("文件不应被创建", File(root, "今日收藏.md").exists())
+    }
+
+    @Test
+    fun `write new ascii names are allowed`() {
+        assertTrue(run("write jinri_shoucang.md --content=正文").success)
+        assertTrue(run("write character_settings/notes.md --content=正文").success)
+        assertTrue(File(root, "character_settings/notes.md").exists())
+    }
+
+    @Test
+    fun `write new chinese parent dir is rejected`() {
+        val r = run("write 新目录/notes.md --content=正文")
+        assertNamingError(r)
+        assertFalse(File(root, "新目录").exists())
+    }
+
+    @Test
+    fun `write existing chinese file overwrite is allowed`() {
+        writeSandboxFile("今日收藏.md", "旧内容")
+        val r = run("write 今日收藏.md --content=新内容")
+        assertTrue("覆盖历史中文文件不应被拒绝：${r.output}", r.success)
+        assertEquals("新内容", readSandboxFile("今日收藏.md"))
+    }
+
+    @Test
+    fun `append existing chinese file is allowed and new chinese file rejected`() {
+        writeSandboxFile("今日收藏.md", "第一行")
+        assertTrue(run("append 今日收藏.md --content=第二行").success)
+        assertEquals("第一行第二行", readSandboxFile("今日收藏.md"))
+        assertNamingError(run("append 新收藏.md --content=正文"))
+    }
+
+    @Test
+    fun `mkdir chinese rejected and ascii allowed`() {
+        assertNamingError(run("mkdir 人物设定/"))
+        assertFalse(File(root, "人物设定").exists())
+        assertTrue(run("mkdir characters/ outlines/").success)
+    }
+
+    @Test
+    fun `existing chinese dir stays accessible and accepts new ascii file`() {
+        File(root, "中文目录").mkdirs()
+        writeSandboxFile("中文目录/旧笔记.md", "历史内容")
+        // 读取 / 搜索 / 删除历史中文文件不受影响
+        assertTrue(run("cat 中文目录/旧笔记.md").output.contains("历史内容"))
+        assertTrue(run("rg \"历史内容\" .").output.contains("中文目录/旧笔记.md"))
+        assertTrue(run("ls 中文目录/").output.contains("旧笔记.md"))
+        // 已存在中文目录下新建 ASCII 文件合法
+        assertTrue(run("write 中文目录/new_note.md --content=x").success)
+        assertTrue(File(root, "中文目录/new_note.md").exists())
+        // 已存在中文目录下新建中文文件被拒绝
+        assertNamingError(run("write 中文目录/新笔记.md --content=x"))
+    }
+
+    @Test
+    fun `rm existing chinese file is allowed`() {
+        writeSandboxFile("今日收藏.md", "x")
+        val r = run("rm 今日收藏.md")
+        assertTrue("删除历史中文文件不应被拒绝：${r.output}", r.success)
+        assertFalse(File(root, "今日收藏.md").exists())
+    }
+
+    @Test
+    fun `mv rename chinese to english is allowed`() {
+        writeSandboxFile("books/今日收藏.md", "x")
+        val r = run("mv books/今日收藏.md books/jinri_shoucang.md")
+        assertTrue("中文改英文重命名应合法：${r.output}", r.success)
+        assertTrue(File(root, "books/jinri_shoucang.md").exists())
+        assertFalse(File(root, "books/今日收藏.md").exists())
+    }
+
+    @Test
+    fun `mv rename english to chinese is rejected`() {
+        writeSandboxFile("books/old.md", "x")
+        val r = run("mv books/old.md books/今日收藏.md")
+        assertNamingError(r)
+        assertTrue("源文件应保留", File(root, "books/old.md").exists())
+    }
+
+    @Test
+    fun `mv merge into existing dir keeps source name without rename check`() {
+        File(root, "books").mkdirs()
+        File(root, "归档").mkdirs()
+        writeSandboxFile("books/今日收藏.md", "x")
+        // 并入已存在目录沿用源文件名，属于移动而非新命名，应放行
+        val r = run("mv books/今日收藏.md 归档/")
+        assertTrue("移动历史中文文件到已有目录不应被拒绝：${r.output}", r.success)
+        assertTrue(File(root, "归档/今日收藏.md").exists())
+    }
+
+    @Test
+    fun `mv into not-existing chinese dir name is rejected`() {
+        writeSandboxFile("a.md", "x")
+        assertNamingError(run("mv a.md 新目录/"))
+    }
+
+    @Test
+    fun `cp to new chinese name is rejected and ascii allowed`() {
+        writeSandboxFile("template.md", "内容")
+        assertNamingError(run("cp template.md 今日收藏.md"))
+        assertTrue(run("cp template.md jinri_shoucang.md").success)
+        assertTrue(File(root, "jinri_shoucang.md").exists())
+        // 并入已存在目录沿用源名放行
+        File(root, "归档").mkdirs()
+        writeSandboxFile("books/今日收藏.md", "x")
+        assertTrue(run("cp books/今日收藏.md 归档/").success)
+        assertTrue(File(root, "归档/今日收藏.md").exists())
+    }
+
+    @Test
+    fun `url encoded filename is rejected`() {
+        val r = run("write %E4%BB%8A%E6%97%A5.md --content=正文")
+        assertNamingError(r)
+    }
+
+    @Test
+    fun `convert chinese source name rejected with rename guidance`() {
+        val convertingExecutor = SandboxCommandExecutor(root) { _, _ -> true }
+        writeSandboxFile("今日收藏.webp", "fake-image")
+        val r = convertingExecutor.execute("convert 今日收藏.webp")
+        assertFalse(r.success)
+        assertTrue("应给出 mv 重命名引导：${r.output}", r.output.contains("mv"))
+        assertFalse("不应产生转换产物", File(root, "今日收藏_converted.png").exists())
+    }
+
+    @Test
+    fun `convert ascii source name allowed`() {
+        val convertingExecutor = SandboxCommandExecutor(root) { _, _ -> true }
+        writeSandboxFile("image.webp", "fake-image")
+        val r = convertingExecutor.execute("convert image.webp")
+        assertTrue("ASCII 源名应正常转换：${r.output}", r.success)
+        assertTrue(r.output.contains("image_converted.png"))
+    }
+
+    @Test
+    fun `batch inherits naming rule for subcommands`() {
+        // batch 任一子命令失败立即停止后续：第一条合法（已执行），第二条中文命名失败
+        val r = run("batch\n  mkdir characters/\n  mkdir 人物设定/")
+        assertFalse("batch 内 mkdir 中文目录应失败：${r.output}", r.success)
+        assertTrue(File(root, "characters").exists())
+        assertFalse(File(root, "人物设定").exists())
+    }
+
+    @Test
+    fun `replace content of existing chinese file is allowed`() {
+        writeSandboxFile("今日收藏.md", "苹果与梨")
+        val r = run("replace 今日收藏.md --old=苹果 --new=橘子")
+        assertTrue("replace 不创建新文件，历史中文文件应可编辑：${r.output}", r.success)
+        assertEquals("橘子与梨", readSandboxFile("今日收藏.md"))
+    }
+
+    @Test
+    fun `help mentions ascii naming rule`() {
+        val r = run("help")
+        assertTrue(r.output.contains("ASCII"))
+        assertTrue(r.output.contains("拼音"))
+    }
+
     // --------------------------------------------------------------- cp
 
     @Test

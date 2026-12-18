@@ -49,10 +49,13 @@ object SandboxCommandHelp {
             purpose = "在沙盒文本文件中做关键词 / 正则全文搜索（定位用，非语义搜索）。",
             usage = "rg [选项] <模式> [路径]",
             options = "-n 显示行号；-i 忽略英文大小写；-l 只列出命中的文件名（不列行内容）；" +
-                "-C N 显示前后各 N 行上下文；-A N 后文；-B N 前文；-g \"Glob\" 过滤文件名",
+                "-C N 显示前后各 N 行上下文；-A N 后文；-B N 前文；-g \"Glob\" 过滤文件名。" +
+                "带值短选项支持附值：-C3 / -A6 / -B2 / -g*.md 等价于 -C 3 / -A 6 / -B 2 / -g \"*.md\"；" +
+                "布尔选项可连写（-ni）",
             examples = listOf(
                 "rg \"关键词\" .",
                 "rg -n -C 3 \"隐瞒身份\" chapters/",
+                "rg -n -A6 \"关键词\" books/",
                 "rg -i \"keyword\" . -g \"*.md\"",
                 "rg -l \"关键词\" .",
                 "rg \"关键词1|关键词2\" .",
@@ -76,6 +79,7 @@ object SandboxCommandHelp {
             ),
             notes = listOf(
                 "全文超过输出上限时截断并明确提示，可用 --lines / --section 继续读取。",
+                "--lines 支持空格与等号两种写法（--lines 20:50 / --lines=20:50）；不支持 --lines20:50（缺分隔符会直接报错）。",
                 "--section 在标题重名时返回全部命中行号，可结合上下文进一步指定。",
             ),
         ),
@@ -88,7 +92,7 @@ object SandboxCommandHelp {
                 "mkdir characters/",
                 "mkdir novels/characters/ chapters/ outlines/",
             ),
-            notes = listOf("目录已存在时返回明确结果，不视为失败；某个目录失败不影响其余目录继续创建。"),
+            notes = listOf("目录已存在时返回明确结果，不视为失败；某个目录失败不影响其余目录继续创建。新建目录名仅支持 ASCII 字符（英文/数字/_-.()），不支持中文，请用英文或拼音命名。"),
         ),
         CommandHelp(
             name = "mv",
@@ -125,7 +129,10 @@ object SandboxCommandHelp {
                 "write story_summary.md --content=当前剧情已经推进到第三章。",
                 "write chapters/chapter_001.md --content=第一章正文",
             ),
-            notes = listOf("内容原样写入，不会被解析为选项；写入成功返回文件路径。"),
+            notes = listOf(
+                "内容原样写入，不会被解析为选项；写入成功返回文件路径。",
+                "新建文件名仅支持 ASCII 字符（英文/数字/_-.()），不支持中文，请用英文或拼音命名；覆盖已有历史中文文件不受影响。",
+            ),
         ),
         CommandHelp(
             name = "append",
@@ -147,6 +154,7 @@ object SandboxCommandHelp {
             notes = listOf(
                 "源文件必须在沙盒内；源为 png 时返回提示、不重复转换。",
                 "输出为 <原名>_converted.png，重名自动追加序号；源文件保留不删除。",
+                "输出文件名仅支持 ASCII 字符：源文件名含中文或非 ASCII 时会拒绝转换，可先用 mv 将源文件重命名为英文/拼音。",
                 "转换由内置图像解码器完成，失败只报错、不产生半成品文件。",
             ),
         ),
@@ -236,10 +244,13 @@ object SandboxCommandHelp {
         commands.forEach { appendLine("  ${it.usage.padEnd(42)} # ${it.purpose}") }
         appendLine()
         appendLine("通用规则：")
+        appendLine("  - 新建文件/目录名仅支持 ASCII 字符（英文字母、数字、_ - . ( ) 与空格），不支持中文，请用英文或拼音命名；历史已有的中文文件可正常读取、搜索、删除、移动")
         appendLine("  - 路径遵循 chroot 语义：/ 即沙盒根（等价于 .），/a/b.md 等价于 a/b.md；")
         appendLine("  - 不允许 Windows 盘符、UNC 路径与 .. 段")
         appendLine("  - 不支持管道 | 、重定向 > < 、命令串联 ; && 、反引号、$()")
         appendLine("  - write/append 正文用 --content= 传递，边界后的文本原样作为内容")
+        appendLine("  - 短选项支持组合与附值：-ni 等价 -n -i；-A6 / -C3 / -g*.md 等价 -A 6 / -C 3 / -g \"*.md\"")
+        appendLine("  - 长选项与值之间需要空格或等号：--lines 20:50 或 --lines=20:50，不支持 --lines20:50")
         appendLine("  - 输入 help <命令名> 查看该命令的详细用法")
     }
 

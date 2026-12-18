@@ -408,9 +408,9 @@ Progress Update 不能替代 Harness 真实事件；Thought Summary 与 Reasonin
 
 ## 6. sandbox_command 统一沙盒命令工具（2026-12-01）
 
-> 核心文件：`app/.../data/ai/tools/sandbox/`（纯 JVM 包：解析器 / 安全层 / 执行器 /
-> help / Markdown 定位，均有单测）、`app/.../data/ai/tools/SandboxCommandTool.kt`
-> （execute + 文件组织策略 Prompt）、`LocalTools.getPythonTools`（Tool 注册）。
+> 核心文件：`app/.../data/ai/tools/sandbox/`（纯 JVM 包：解析器 / 安全层 / 命名规则 /
+> 执行器 / help / Markdown 定位，均有单测）、`app/.../data/ai/tools/SandboxCommandTool.kt`
+> （execute + 诊断日志 + 文件组织策略 Prompt）、`LocalTools.getPythonTools`（Tool 注册）。
 
 ### 6.1 工具定位与旧工具兼容
 
@@ -418,8 +418,9 @@ Progress Update 不能替代 Harness 真实事件；Thought Summary 与 Reasonin
   模拟 CLI 语法），替代原 `read_sandbox_file` / `write_sandbox_file` /
   `delete_sandbox_file` 及 `list_sandbox_files` 的文件部分；`list_sandbox_files`
   收窄为仅 `type=image`（列生图产物），文件模式返回引导说明，不再双暴露文件列表能力。
-- `eval_python` / `import_attachment` 保持不变；文件下载能力通过 write/append 成功
-  结果中的 `uri` / `markdown_link` 延续（原 write_sandbox_file 行为）。
+- `eval_python` / `import_attachment` 保持不变（import_attachment 新增 ASCII 命名校验，
+  见 §6.6）；文件下载能力通过 write/append 成功结果中的 `uri` / `markdown_link` 延续
+  （原 write_sandbox_file 行为）。
 - UI 层（ToolActivityCopy / ChatMessageTools / ToolActivityInfo）保留旧工具名映射
   用于渲染历史消息，不得删除；`sandbox_command` 的活动展示走 `ActivityType.PYTHON`。
 
@@ -430,14 +431,14 @@ Progress Update 不能替代 Harness 真实事件；Thought Summary 与 Reasonin
 | `help` | `help [命令名]` | 总览 / 单命令详细说明，按需返回 |
 | `ls` | `ls [目录] [-R]` | 目录列表（不读内容），条目/递归有上限 |
 | `find` | `find [路径] [-name Glob] [-type f\|d]` | 递归文件/目录查找，上限 200 条 |
-| `rg` | `rg [选项] <模式> [路径]` | 关键词/正则全文搜索；`-n`（行号始终返回）`-i` `-C/-A/-B` 上下文 `-g` 文件过滤；跳过二进制与隐藏目录；上限 60 命中 + 时间预算 5s |
-| `cat` | `cat <文件> [--lines a:b] [--section "标题"]` | 全文/行范围/Markdown 章节（含子标题）读取 |
+| `rg` | `rg [选项] <模式> [路径]` | 关键词/正则全文搜索；`-n`（行号始终返回）`-i` `-C/-A/-B` 上下文 `-g` 文件过滤；短选项支持组合与附值（`-ni`、`-A6`/`-C3`/`-g*.md` 等价分离写法）；跳过二进制与隐藏目录；上限 60 命中 + 时间预算 5s |
+| `cat` | `cat <文件> [--lines a:b] [--section "标题"]` | 全文/行范围/Markdown 章节（含子标题）读取；`--lines` 支持 `--lines 20:50` 与 `--lines=20:50` 两种写法，`--lines20:50`（缺分隔符）明确报错 |
 | `mkdir` | `mkdir <目录1> [目录2] ...` | 递归创建，支持一次多个；单个失败不影响其余 |
 | `mv` | `mv <源文件...> <目标路径>` | 仅文件移动/重命名；目标为已存在目录时并入（`mv a dir/`）；源支持 `*`/`?` 通配（单参数上限 200，多源要求目标为已存在目录）；覆盖一律拒绝 |
 | `rm` | `rm <文件>` | 仅删除文件，拒绝目录与沙盒根 |
 | `write` | `write <文件> --content=正文` | 覆盖写入，自动建父目录 |
 | `append` | `append <文件> --content=正文` | 追加写入，文件不存在则创建 |
-| `convert` | `convert <源文件> [--format png]` | 图片格式转换（当前仅 webp→png）；输出 `<stem>_converted.png`，重名追加序号，源文件保留。Chaquopy Pillow 不支持 webp，agent 需要 PNG 时主动调此命令 |
+| `convert` | `convert <源文件> [--format png]` | 图片格式转换（当前仅 webp→png）；输出 `<stem>_converted.png`，重名追加序号，源文件保留；产物名遵循 ASCII 命名规范，源名含非 ASCII 时拒绝并引导先 mv 重命名。Chaquopy Pillow 不支持 webp，agent 需要 PNG 时主动调此命令 |
 | `stat` | `stat [路径]` | 文件/目录元信息（类型、大小、修改时间）；目录不递归统计 |
 | `tree` | `tree [路径] [-L N] [--dirs-only]` | 树状目录浏览（├──/└── 缩进），节点上限 500 |
 | `cp` | `cp <源文件> <目标路径>` | 普通文件复制；目标为已存在目录时并入 `dst/src.name`；拒绝覆盖 |
@@ -454,6 +455,12 @@ Progress Update 不能替代 Harness 真实事件；Thought Summary 与 Reasonin
   `$( )`、`|` 等字符是合法正文，不算 Shell 语法。
 - 解析器明确拒绝：未知命令/选项、未闭合引号、管道 `|`、重定向 `> <`、串联 `; &&`、
   反引号、`$( )`。
+- 短选项解析（2026-12-18 增强）：带值短选项支持**附值**（`-A6`/`-B2`/`-C3`/`-g*.md`
+  等价 `-A 6` 等分离写法），布尔选项可连写（`-ni`）且不会被误判为带值选项；
+  组合串中带值选项吃掉剩余字符作为附值，末尾无剩余字符时取下一个 token。
+  长选项与值之间必须有空格或等号（`--lines 20:50` / `--lines=20:50`），
+  `--lines20:50` 缺分隔符时给出正确示例报错，不做模糊长选项前缀匹配；
+  引号内空格、带空格文件名/搜索词、反斜杠转义均正常保留（见 §6.2 rg / cat 行）。
 - 路径一律经 `SandboxPathSecurity.resolve`，按 chroot 语义解析：`/` 即沙盒根（等价于 `.`），
   `/a/b.md` 等价于沙盒内 `a/b.md`——模型按 Unix 直觉写 `find /`、`cat /a/b.md` 都能直接用，
   不依赖 prompt 教它「用 `.` 不要用 `/`」。拒绝 Windows 盘符（`C:\…` / `C:/…`）、UNC 路径
@@ -482,8 +489,8 @@ Progress Update 不能替代 Harness 真实事件；Thought Summary 与 Reasonin
 
 - 新增工具能力时优先考虑作为 sandbox_command 的新子命令，而不是新增独立工具；
   若必须新增，检查是否与现有命令能力重复暴露。
-- 单测入口：`app/src/test/.../data/ai/tools/sandbox/`（解析 / 路径安全 / 执行器 /
-  Markdown 定位）；改解析器或安全层后必须跑全量该目录测试。
+- 单测入口：`app/src/test/.../data/ai/tools/sandbox/`（解析 / 路径安全 / 命名规则 /
+  执行器 / Markdown 定位）；改解析器、命名规则或安全层后必须跑全量该目录测试。
 - 临时会话**整组禁用 PythonEngine**（`eval_python` / `sandbox_command` /
   `list_sandbox_files` / `import_attachment`）与后台任务双工具
   （`get_background_task` / `cancel_background_task`）（2026-12-18 用户确认，
@@ -492,6 +499,47 @@ Progress Update 不能替代 Harness 真实事件；Thought Summary 与 Reasonin
   拦截仍走 `TemporarySessionToolRules` 双层（装配层 `blockedOptions` 过滤选项 +
   ChatService 不注册后台任务工具；执行层 `blockedToolNames` 兜底），
   新增沙盒命令不改变该禁用语义。
+
+### 6.6 ASCII 命名规范、CLI 参数解析与图片列表（2026-12-18）
+
+#### 文件命名规范（SandboxFileNameRule）
+
+- 背景：中文文件名 URI 编码后产生大量 `%E4..` 字符，模型输出链接时无法准确复制导致
+  链接失效。Agent **新建**的文件与目录名统一限制为 ASCII。
+- 允许字符：英文字母 / 数字 / `_` `-` `.` `(` `)` 与空格（空格需引号包裹，推荐下划线）；
+  禁止中文及其他非 ASCII、控制字符、URL 编码字符（`%`，防编码绕过）、首尾空白与
+  `.` / `..` 段。不自动转换拼音，非法名称返回明确错误并给出示例
+  （`今日收藏.md → jinri_shoucang.md`）。
+- **只校验新建路径段**：`validateNewSegments(rootDir, target)` 从沙盒根逐段向磁盘检查，
+  已存在的段（历史中文文件/目录）跳过——历史中文文件的读取 / 搜索 / 删除 / 移动 /
+  覆盖写入不受影响。接入点：`write` / `append`（新建或覆盖，含父目录）、`mkdir`、
+  `mv` 重命名目标、`cp` 目标、`convert` 产物名、`import_attachment` 的 filename 参数
+  （`validatePath`，同时拒绝 `..` 段）。
+- 例外：`mv` / `cp` **并入已存在目录**沿用源文件名，属移动而非新命名，不校验
+  （中文改英文重命名合法、英文改中文拒绝）。
+- 命名规范同步注入三处：`sandbox_command` 工具描述、`SANDBOX_FILE_ORGANIZATION_PROMPT`
+  （§6.4 策略 Prompt 第 4 条）、`SandboxCommandHelp.overview` 通用规则。修改规则时三处同步。
+- `eval_python` 内 Python 代码自建的文件名不受此约束（无法在 Kotlin 侧拦截，已知限制）。
+
+#### sandbox_command 诊断日志（空格缺失类问题定位）
+
+- `getSandboxCommandExecute` 在执行前输出 Debug 日志（TAG `SandboxCommand`）：
+  原始 command → 转义可视化（`\n` / `\t` / 全角空格显形）→ 解析结果（name/args/options）。
+- `--content=` 之后的正文在日志中脱敏（只保留长度），命令超长截断到 300 字符；
+  不把完整文件内容写进日志。
+- 归因约定：原始输入已缺空格 → 模型生成或上游参数传递问题，**不修改解析器猜测原意**；
+  原始输入正确但解析结果错误 → 修解析器。
+
+#### list_sandbox_files 图片返回（type=image）
+
+- 仅返回 `images/`（生图目录）中 `walkTopDown` 匹配 png/jpg/jpeg/webp 的文件（含历史
+  UUID 子目录），不含用户上传（upload/）与沙盒内图片；按修改时间倒序，上限 50 张。
+- 每条字段：`name` / `relative_path` / `size` / `prompt`（GenMedia 按 basename 反查，
+  可选）/ `uri`（`Uri.fromFile`）/ `markdown_link`（`![name](uri)`，URI 已编码）。
+- 图片 URI 走 `file://`，与聊天 Markdown 渲染附件链路一致；不要改为 `content://`。
+- 已知限制：生图文件名 `${timestamp}_${model.displayName}_$index.png` 依赖模型显示名，
+  若显示名含中文/括号同样产生长编码链接（GenMedia path 耦合此命名，改动需迁移，
+  未在本次处理）。
 
 ---
 

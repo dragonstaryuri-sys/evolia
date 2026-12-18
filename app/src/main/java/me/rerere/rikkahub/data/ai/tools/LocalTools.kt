@@ -71,6 +71,7 @@ import me.rerere.rikkahub.utils.getImagesDir
 import me.rerere.rikkahub.utils.createCompressedImageFromBase64
 import me.rerere.rikkahub.utils.createImageFileFromBase64
 import me.rerere.rikkahub.core.data.db.entity.GenMediaEntity
+import me.rerere.rikkahub.data.ai.tools.sandbox.SandboxFileNameRule
 import java.io.File
 import me.rerere.ai.provider.ImageGenerationMethod
 import me.rerere.ai.provider.TextGenerationParams
@@ -478,6 +479,8 @@ class LocalTools(
                 description = "在自己的专属沙盒中执行受控文件管理命令（模拟 CLI 语法，不是真实 Shell）。" +
                     "支持命令：help / ls / find / rg / cat / mkdir / mv / rm / write / append。" +
                     "所有路径均为沙盒内相对路径，操作严格限制在本助手沙盒内；不支持管道、重定向或任意 Shell 语法。" +
+                    "新建文件/目录名仅支持 ASCII 字符（英文字母/数字/_-.()与空格），不支持中文，请用英文或拼音命名；" +
+                    "历史已有的中文文件可正常读取、搜索、删除、移动。" +
                     "write/append 的正文用 --content=边界 传递（边界后的全部文本作为内容，支持多行与 Markdown）。" +
                     "输入 help 查看用法，help <命令名> 查看单命令详细说明。",
                 systemPrompt = { _, _ -> SANDBOX_FILE_ORGANIZATION_PROMPT },
@@ -561,7 +564,7 @@ class LocalTools(
             ),
             Tool(
                 name = "import_attachment",
-                description = "将用户在消息中上传的附件文件导入到此助手的 Python 沙盒中以便后续处理（跨会话共享）。返回文件在沙盒中的相对路径。注意：webp 图片 Pillow 无法直接解码，导入后如需用 Pillow 处理，请先用 sandbox_command 的 convert 子命令转成 png。",
+                description = "将用户在消息中上传的附件文件导入到此助手的 Python 沙盒中以便后续处理（跨会话共享）。返回文件在沙盒中的相对路径。注意：沙盒内保存的文件名仅支持 ASCII 字符（英文字母/数字/_-.()与空格），不支持中文，请用英文或拼音命名（如 jinri_shoucang.md）；webp 图片 Pillow 无法直接解码，导入后如需用 Pillow 处理，请先用 sandbox_command 的 convert 子命令转成 png。",
                 parameters = {
                     InputSchema.Obj(
                         properties = buildJsonObject {
@@ -581,6 +584,8 @@ class LocalTools(
                     val url = it.jsonObject["url"]?.jsonPrimitive?.contentOrNull ?: ""
                     val filename = it.jsonObject["filename"]?.jsonPrimitive?.contentOrNull ?: ""
                     try {
+                        // 沙盒内新建文件名遵循 ASCII 命名规范（中文文件名会产生超长 URI 编码链接）
+                        SandboxFileNameRule.validatePath(filename)
                         val uriArg = android.net.Uri.parse(url)
                         val importResult = pythonSandbox.importFile(assistantId, uriArg, filename)
                         val relativePath = importResult.relativePath

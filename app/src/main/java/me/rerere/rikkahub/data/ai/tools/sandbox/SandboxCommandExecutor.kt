@@ -607,7 +607,12 @@ class SandboxCommandExecutor(rawRootDir: File, private val imageConverter: Image
         val lines = mutableListOf<String>()
         var failed = false
         cmd.args.forEach { raw ->
-            val dir = runCatching { SandboxPathSecurity.resolve(rootDir, raw) }.getOrElse { e ->
+            val dir = runCatching {
+                val d = SandboxPathSecurity.resolve(rootDir, raw)
+                // 新建目录名遵循 ASCII 命名规范；已存在的段（历史中文目录）不受影响
+                SandboxFileNameRule.validateNewSegments(rootDir, d)
+                d
+            }.getOrElse { e ->
                 failed = true
                 lines += "错误：${e.message}"
                 return@forEach
@@ -725,6 +730,11 @@ class SandboxCommandExecutor(rawRootDir: File, private val imageConverter: Image
             File(dst, src.name)
         } else {
             dst
+        }
+        if (!dst.isDirectory) {
+            // 重命名：目标路径中新出现的段须符合 ASCII 命名规范
+            // （中文改英文/拼音合法；英文改中文拒绝；并入已有目录沿用源名，不校验）
+            SandboxFileNameRule.validateNewSegments(rootDir, finalDst)
         }
         if (src.canonicalPath == finalDst.canonicalPath) {
             return CommandResult(success = true, output = "源与目标相同，无需移动：${rel(src)}")
@@ -857,6 +867,8 @@ class SandboxCommandExecutor(rawRootDir: File, private val imageConverter: Image
             )
         }
         val file = SandboxPathSecurity.resolve(rootDir, pathArg)
+        // 新建文件（含父目录）遵循 ASCII 命名规范；覆盖/追加历史中文文件不受影响
+        SandboxFileNameRule.validateNewSegments(rootDir, file)
         val existed = file.exists()
         if (existed && file.isDirectory) {
             return CommandResult(success = false, output = "错误：${rel(file)} 是目录，无法写入文件。")
@@ -916,7 +928,17 @@ class SandboxCommandExecutor(rawRootDir: File, private val imageConverter: Image
         }
         // 输出文件名：<stem>_converted.png，重名追加序号
         val stem = src.nameWithoutExtension
-        val target = nextUniqueFile(src.parentFile, "${stem}_converted.png")
+        val desiredName = "${stem}_converted.png"
+        if (!SandboxFileNameRule.isValidSegment(desiredName)) {
+            // 转换产物是新文件名，须符合 ASCII 命名规范（源文件名含非 ASCII 时产物名同样不合法）
+            return CommandResult(
+                success = false,
+                output = "错误：转换产物「$desiredName」命名不合法（源文件名含中文或非 ASCII 字符）。\n" +
+                    SandboxFileNameRule.ERROR_HINT +
+                    "\n可先用 mv 将源文件重命名为英文/拼音后再转换，例如：mv ${rel(src)} converted.webp",
+            )
+        }
+        val target = nextUniqueFile(src.parentFile, desiredName)
         val ok = try {
             converter.convert(src, target)
         } catch (e: Exception) {
@@ -1050,6 +1072,10 @@ class SandboxCommandExecutor(rawRootDir: File, private val imageConverter: Image
         }
         // 目标是已存在目录 → 并入 dst/src.name（与 mv 语义一致）
         val finalDst = if (dst.isDirectory) File(dst, src.name) else dst
+        if (!dst.isDirectory) {
+            // 复制到新路径：目标中新出现的段须符合 ASCII 命名规范（并入已有目录沿用源名，不校验）
+            SandboxFileNameRule.validateNewSegments(rootDir, finalDst)
+        }
         if (finalDst.exists() && finalDst.isFile) {
             return CommandResult(
                 success = false,

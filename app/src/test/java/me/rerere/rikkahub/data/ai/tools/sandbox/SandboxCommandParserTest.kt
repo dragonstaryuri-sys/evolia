@@ -158,6 +158,99 @@ class SandboxCommandParserTest {
         assertTrue(cmd.options.containsKey("-i"))
     }
 
+    // --------------------------------------------------- 短选项附值（新增兼容）
+
+    @Test
+    fun `rg attached value -A6 equals -A 6`() {
+        val cmd = SandboxCommandParser.parse("""rg -n -A6 "关键词" books/""")
+        assertEquals("6", cmd.options["-A"])
+        assertTrue(cmd.options.containsKey("-n"))
+        assertEquals(listOf("关键词", "books/"), cmd.args)
+    }
+
+    @Test
+    fun `rg attached value -B6 -C6`() {
+        val cmd = SandboxCommandParser.parse("""rg -B6 -C6 "x" .""")
+        assertEquals("6", cmd.options["-B"])
+        assertEquals("6", cmd.options["-C"])
+    }
+
+    @Test
+    fun `rg attached glob short option`() {
+        val cmd = SandboxCommandParser.parse("""rg -n -g*.md "x" .""")
+        assertEquals("*.md", cmd.options["-g"])
+    }
+
+    @Test
+    fun `rg attached glob with quotes after flag`() {
+        // -g"*.md"：引号紧跟短选项，等价附值写法
+        val cmd = SandboxCommandParser.parse("""rg -n -g"*.md" "x" .""")
+        assertEquals("*.md", cmd.options["-g"])
+    }
+
+    @Test
+    fun `combined short flags with attached value -nA6`() {
+        val cmd = SandboxCommandParser.parse("""rg -nA6 "x" .""")
+        assertTrue(cmd.options.containsKey("-n"))
+        assertEquals("6", cmd.options["-A"])
+        assertEquals(listOf("x", "."), cmd.args)
+    }
+
+    @Test
+    fun `tree attached value -L3`() {
+        val cmd = SandboxCommandParser.parse("tree novel/ -L3")
+        assertEquals("3", cmd.options["-L"])
+    }
+
+    @Test
+    fun `boolean flag is not misjudged as taking value`() {
+        // -n 是布尔选项：-n6 中的 6 不是 -n 的值，应报未知选项而非静默赋值
+        expectParseError("""rg -n6 "x" .""", "无法识别的选项")
+    }
+
+    @Test
+    fun `trailing value flag consumes next token`() {
+        val cmd = SandboxCommandParser.parse("""rg -nA "x" .""")
+        assertEquals("x", cmd.options["-A"])
+        assertEquals(listOf("."), cmd.args)
+    }
+
+    // ------------------------------------------------------- 长选项写法
+
+    @Test
+    fun `long option separated by space`() {
+        val cmd = SandboxCommandParser.parse("cat test.md --lines 180:200")
+        assertEquals("180:200", cmd.options["--lines"])
+    }
+
+    @Test
+    fun `long option missing separator is rejected with correct example`() {
+        val e = runCatching { SandboxCommandParser.parse("cat test.md --lines180:200") }
+            .exceptionOrNull()
+        assertTrue("应解析失败：--lines180:200", e is SandboxCommandException)
+        assertTrue("消息应包含选项名，实际：${e?.message}", e?.message?.contains("--lines") == true)
+        assertTrue("消息应给出正确示例，实际：${e?.message}", e?.message?.contains("--lines 180:200") == true)
+    }
+
+    @Test
+    fun `unknown long option is not mistaken for missing separator`() {
+        // --lines-fake-xxx 是独立的未知选项（剩余段以 - 开头），不是 --lines 缺分隔符
+        expectParseError("cat test.md --lines-fake-xxx", "未知选项")
+    }
+
+    @Test
+    fun `filename with space stays one token`() {
+        val cmd = SandboxCommandParser.parse("""cat "my file.md" --lines 10:20""")
+        assertEquals(listOf("my file.md"), cmd.args)
+        assertEquals("10:20", cmd.options["--lines"])
+    }
+
+    @Test
+    fun `search phrase with space stays one token`() {
+        val cmd = SandboxCommandParser.parse("""rg "hello world" .""")
+        assertEquals(listOf("hello world", "."), cmd.args)
+    }
+
     @Test
     fun `find options parsed`() {
         val cmd = SandboxCommandParser.parse("""find chapters/ -name "chapter_*.md" -type f""")
