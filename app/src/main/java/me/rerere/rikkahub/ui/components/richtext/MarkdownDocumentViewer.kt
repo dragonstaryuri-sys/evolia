@@ -1,6 +1,7 @@
 package me.rerere.rikkahub.ui.components.richtext
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -357,7 +358,11 @@ private fun TableOfContents(
                 modifier = Modifier.fillMaxWidth().padding(32.dp),
             )
         } else {
+            // 折叠状态统一由顶层管理，所有层级节点共享同一个 collapsedIds
             var collapsedIds by remember { mutableStateOf(setOf<String>()) }
+            val toggle: (String) -> Unit = { id ->
+                collapsedIds = if (id in collapsedIds) collapsedIds - id else collapsedIds + id
+            }
             val childrenMap = remember(headings) {
                 headings.filter { it.parentId != null }.groupBy { it.parentId!! }
             }
@@ -369,11 +374,9 @@ private fun TableOfContents(
                             heading = h,
                             depth = 0,
                             childrenMap = childrenMap,
-                            collapsed = h.id in collapsedIds,
+                            collapsedIds = collapsedIds,
+                            onToggleCollapse = toggle,
                             currentHeadingId = currentHeadingId,
-                            onToggleCollapse = {
-                                collapsedIds = if (h.id in collapsedIds) collapsedIds - h.id else collapsedIds + h.id
-                            },
                             onHeadingClick = onHeadingClick,
                         )
                     }
@@ -388,25 +391,32 @@ private fun TocNode(
     heading: MarkdownHeading,
     depth: Int,
     childrenMap: Map<String, List<MarkdownHeading>>,
-    collapsed: Boolean,
+    collapsedIds: Set<String>,
+    onToggleCollapse: (String) -> Unit,
     currentHeadingId: String?,
-    onToggleCollapse: () -> Unit,
     onHeadingClick: (MarkdownHeading) -> Unit,
 ) {
     val hasChildren = (childrenMap[heading.id]?.isNotEmpty()) == true
+    val collapsed = heading.id in collapsedIds
     val isCurrent = heading.id == currentHeadingId
-    Surface(
-        onClick = { onHeadingClick(heading) },
-        color = if (isCurrent) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f) else Color.Transparent,
-    ) {
+    val bgColor = if (isCurrent) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f) else Color.Transparent
+
+    Surface(color = bgColor) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .clickable { onHeadingClick(heading) }
                 .padding(start = (depth * 16).dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            // 折叠按钮区域：独立 clickable，不冒泡到 Row 的跳转 clickable
             if (hasChildren) {
-                IconButton(onClick = { onToggleCollapse() }, modifier = Modifier.size(24.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clickable { onToggleCollapse(heading.id) },
+                    contentAlignment = Alignment.Center,
+                ) {
                     Icon(
                         Icons.Rounded.ChevronRight,
                         contentDescription = null,
@@ -433,9 +443,9 @@ private fun TocNode(
                 heading = child,
                 depth = depth + 1,
                 childrenMap = childrenMap,
-                collapsed = false,
+                collapsedIds = collapsedIds,
+                onToggleCollapse = onToggleCollapse,
                 currentHeadingId = currentHeadingId,
-                onToggleCollapse = { },
                 onHeadingClick = onHeadingClick,
             )
         }
