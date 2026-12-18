@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -124,11 +125,24 @@ fun TemporaryChatPage(assistantId: Uuid) {
     }
 
     val inputState = rememberChatInputState()
+    // 语音/文字模式切换（与正式聊天页一致：麦克风按钮显隐与按住说话由 voiceMode 驱动）
+    var voiceMode by rememberSaveable { mutableStateOf(false) }
     val chatListState = rememberLazyListState()
     LaunchedEffect(Unit) {
         vm.scrollToBottomEvent.collect {
             // 倒序列表：index=0 即为最新消息（底部）
             chatListState.animateScrollToItem(0)
+        }
+    }
+
+    // 终止按钮完全以 isAiTyping 为准（与 ChatPage 同款同步，2026-12-18）：
+    // inputState.loading 驱动发送按钮的终止态（Stop 图标 + onCancelClick），
+    // 临时页此前漏了同步导致生成中不显示终止按钮。
+    // 使用 SideEffect 而非 LaunchedEffect：每次 recomposition 都同步，
+    // 避免 inputState 重建后 loading 未同步导致终止按钮消失
+    SideEffect {
+        if (inputState.loading != isAiTyping) {
+            inputState.loading = isAiTyping
         }
     }
 
@@ -512,6 +526,8 @@ fun TemporaryChatPage(assistantId: Uuid) {
                                     onVoiceMessageReady = { result, showTranscription ->
                                         handleVoiceMessageReady(result, showTranscription)
                                     },
+                                    voiceMode = voiceMode,
+                                    onVoiceModeChange = { voiceMode = it },
                                     temporaryMode = true,
                                     overrideChatModelId = overrideModelId,
                                 )
@@ -570,6 +586,8 @@ fun TemporaryChatPage(assistantId: Uuid) {
                                     onVoiceMessageReady = { result, showTranscription ->
                                         handleVoiceMessageReady(result, showTranscription)
                                     },
+                                    voiceMode = voiceMode,
+                                    onVoiceModeChange = { voiceMode = it },
                                     temporaryMode = true,
                                     overrideChatModelId = overrideModelId,
                                 )

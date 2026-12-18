@@ -2128,7 +2128,8 @@ class ChatService(
                             // 过滤写正式数据/现实副作用的选项——与记忆联动的
                             // MilestoneManagement 先组装完再统一过滤，
                             // RadioAgentTools 注入以 targetOptions 判定，过滤后自然跳过
-                            val targetOptions = if (temporarySessions.isTemporary(conversationId)) {
+                            val isTemporaryConversation = temporarySessions.isTemporary(conversationId)
+                            val targetOptions = if (isTemporaryConversation) {
                                 TemporarySessionToolRules.filterOptions(rawOptions)
                             } else rawOptions
 
@@ -2146,8 +2147,12 @@ class ChatService(
                             // get_mcp_tool_schema 的 systemPrompt 注入系统提示
                             addAll(buildMcpAgentTools(mcpManager, assistant))
 
-                            // 通用后台任务工具（常驻注册，Schema 极小）：主动查询是回调机制的兜底能力
-                            addAll(buildBackgroundTaskTools(backgroundTaskManager, assistant.id, currentConversation.id))
+                            // 通用后台任务工具（常驻注册，Schema 极小）：主动查询是回调机制的兜底能力。
+                            // 临时会话不注册（2026-12-18）：任务落 background_tasks 正式表，
+                            // 幻觉调用由 TemporarySessionToolRules.blockedToolNames 执行层兜底
+                            if (!isTemporaryConversation) {
+                                addAll(buildBackgroundTaskTools(backgroundTaskManager, assistant.id, currentConversation.id))
+                            }
 
                             // 小机电台工具按需加载（AGENTS.md 12.4）：同样只注册两个固定函数，
                             // 需助手开启 LocalToolOption.RadioStation。

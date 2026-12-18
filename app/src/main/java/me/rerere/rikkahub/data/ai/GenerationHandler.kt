@@ -907,17 +907,18 @@ class GenerationHandler(
                     return@forEachIndexed
                 }
 
-                // 临时会话拦截记忆写入类工具（执行层兜底）：临时会话记忆只读，
-                // 返回明确错误让 AI 改为口头说明，绝不产生正式记忆数据。
+                // 临时会话拦截被禁工具（执行层兜底）：记忆写入/文件管理/后台任务等
+                // 会写正式数据的工具统一返回明确错误，让 AI 改为口头说明，
+                // 绝不在临时会话产生正式数据。
                 if (isTemporarySession() && toolCall.toolName in TEMPORARY_BLOCKED_TOOLS) {
-                    Log.i(TAG, "[$requestTag] ToolCall round=$toolRound blocked memory-write tool '${toolCall.toolName}' in temporary session")
+                    Log.i(TAG, "[$requestTag] ToolCall round=$toolRound blocked tool '${toolCall.toolName}' in temporary session")
                     results += UIMessagePart.ToolResult(
                         toolName = toolCall.toolName,
                         toolCallId = toolCall.toolCallId,
                         content = buildJsonObject {
                             put(
                                 "error",
-                                JsonPrimitive("当前为临时会话（记忆只读），不能创建/修改/删除记忆。本次对话内容不会保存，请直接用文字回复用户。")
+                                JsonPrimitive("当前为临时会话，工具「${toolCall.toolName}」不可用：临时会话不会创建/修改记忆，也不能管理文件或使用后台任务，退出临时会话后才能使用。请直接用文字回复用户。")
                             )
                         },
                         arguments = runCatching {

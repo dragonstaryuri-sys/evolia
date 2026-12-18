@@ -484,8 +484,14 @@ Progress Update 不能替代 Harness 真实事件；Thought Summary 与 Reasonin
   若必须新增，检查是否与现有命令能力重复暴露。
 - 单测入口：`app/src/test/.../data/ai/tools/sandbox/`（解析 / 路径安全 / 执行器 /
   Markdown 定位）；改解析器或安全层后必须跑全量该目录测试。
-- `TemporarySessionToolRulesTest` 的保留工具清单包含 `sandbox_command`
-  （临时会话允许沙盒命令），新增沙盒命令不改变临时会话白名单语义。
+- 临时会话**整组禁用 PythonEngine**（`eval_python` / `sandbox_command` /
+  `list_sandbox_files` / `import_attachment`）与后台任务双工具
+  （`get_background_task` / `cancel_background_task`）（2026-12-18 用户确认，
+  废止原「临时会话允许沙盒命令」豁免）：沙箱工作目录按助手跨会话共享，
+  临时会话写入的文件会残留在正式沙箱目录；后台任务落 `background_tasks` 正式表。
+  拦截仍走 `TemporarySessionToolRules` 双层（装配层 `blockedOptions` 过滤选项 +
+  ChatService 不注册后台任务工具；执行层 `blockedToolNames` 兜底），
+  新增沙盒命令不改变该禁用语义。
 
 ---
 

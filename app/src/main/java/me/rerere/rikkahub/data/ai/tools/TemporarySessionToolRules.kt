@@ -7,7 +7,7 @@ import me.rerere.rikkahub.core.data.model.LocalToolOption
  *
  * 临时会话记忆只读、退出即销毁，任何会写入正式数据（DB/DataStore/文件）或产生
  * 现实副作用（真实邮件/设备动作/通话/打印机）的工具都必须禁用（2026-11-12 与用户
- * 确认的清单）。两层拦截：
+ * 确认的清单；2026-12-18 增补：文件管理与后台任务工具，见下）。两层拦截：
  * 1. 装配层：[filterOptions] 过滤 LocalToolOption，工具根本不注册给模型；
  * 2. 执行层：[blockedToolNames] 在 GenerationHandler 工具循环兜底，防模型幻觉调用已下线工具。
  */
@@ -26,6 +26,10 @@ object TemporarySessionToolRules {
      * - DeviceControl：真实设备动作（锁屏/回桌面/开 App）+ 静默设系统闹钟/定时器
      * - CameraCapture：已废弃，运行时等同于 DeviceControl（getTools 中同一开关会连带
      *   注册设备控制工具组，必须与 DeviceControl 同禁）
+     * - PythonEngine（2026-12-18 增补）：整组禁用（eval_python / sandbox_command /
+     *   list_sandbox_files / import_attachment）。沙箱工作目录按助手跨会话共享
+     *   （python_sandbox/<短哈希>/），临时会话经任一工具写入的文件都会残留在正式
+     *   沙箱目录（原「临时会话允许沙盒命令」豁免废止，用户确认）
      */
     val blockedOptions: Set<LocalToolOption> = setOf(
         LocalToolOption.CallControl,
@@ -37,6 +41,7 @@ object TemporarySessionToolRules {
         LocalToolOption.PeekUser,
         LocalToolOption.EmailService,
         LocalToolOption.DeviceControl,
+        LocalToolOption.PythonEngine,
         @Suppress("DEPRECATION") LocalToolOption.CameraCapture,
     )
 
@@ -79,6 +84,14 @@ object TemporarySessionToolRules {
         "create_memory",
         "edit_memory",
         "delete_memory",
+        // PythonEngine 沙箱组（2026-12-18 增补：整组禁用，沙箱文件写正式目录跨会话残留）
+        "eval_python",
+        "sandbox_command",
+        "list_sandbox_files",
+        "import_attachment",
+        // 通用后台任务（2026-12-18 增补：background_tasks 正式表读写）
+        "get_background_task",
+        "cancel_background_task",
     )
 
     /** 装配层过滤：移除临时会话禁用的工具选项（保留沙盒/只读/用户确认保留的能力） */

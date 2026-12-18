@@ -8,9 +8,11 @@ import me.rerere.rikkahub.core.data.model.LocalToolOption
 import me.rerere.rikkahub.data.ai.tools.TemporarySessionToolRules
 
 /**
- * 临时会话工具白名单规则单测（2026-11-12 与用户确认的禁用清单）。
+ * 临时会话工具白名单规则单测（2026-11-12 与用户确认的禁用清单；
+ * 2026-12-18 增补：文件管理（PythonEngine 整组）与后台任务工具）。
  * 禁用原则：写正式数据（DB/DataStore/文件）或现实副作用（真实邮件/设备动作/通话）的工具
- * 一律不可用；沙盒计算与只读工具保留；图片生成/打印/MCP 经用户确认保留。
+ * 一律不可用；沙箱产物写助手正式目录跨会话残留，故 PythonEngine 整组禁用；
+ * 只读工具保留；图片生成/打印/MCP 经用户确认保留。
  */
 class TemporarySessionToolRulesTest {
 
@@ -29,20 +31,20 @@ class TemporarySessionToolRulesTest {
     )
 
     @Test
-    fun `release coreTools filtered for temporary session keeps only sandbox and read tools`() {
+    fun `release coreTools filtered for temporary session keeps only js and read tools`() {
         val filtered = TemporarySessionToolRules.filterOptions(releaseCoreTools)
-        // 保留：沙盒计算 + 只读
+        // 保留：JS 纯计算 + 只读
         assertTrue(filtered.contains(LocalToolOption.JavascriptEngine))
-        assertTrue(filtered.contains(LocalToolOption.PythonEngine))
         assertTrue(filtered.contains(LocalToolOption.WebPageReader))
         assertTrue(filtered.contains(LocalToolOption.TimeSense))
-        // 禁用：写正式数据/现实副作用
+        // 禁用：写正式数据/现实副作用（含 PythonEngine 整组，2026-12-18）
         assertFalse(filtered.contains(LocalToolOption.ScheduleManagement))
         assertFalse(filtered.contains(LocalToolOption.DeviceControl))
         assertFalse(filtered.contains(LocalToolOption.AgentAutomation))
         assertFalse(filtered.contains(LocalToolOption.PeekUser))
         assertFalse(filtered.contains(LocalToolOption.UpdateProfile))
         assertFalse(filtered.contains(LocalToolOption.RadioStation))
+        assertFalse(filtered.contains(LocalToolOption.PythonEngine))
     }
 
     @Test
@@ -67,7 +69,6 @@ class TemporarySessionToolRulesTest {
         val filtered = TemporarySessionToolRules.filterOptions(allOptions)
         val expectedKept = setOf(
             LocalToolOption.JavascriptEngine,
-            LocalToolOption.PythonEngine,
             LocalToolOption.WebPageReader,
             LocalToolOption.TimeSense,
             LocalToolOption.ImageGeneration,
@@ -111,6 +112,14 @@ class TemporarySessionToolRulesTest {
             "create_memory",
             "edit_memory",
             "delete_memory",
+            // PythonEngine 沙箱组（2026-12-18：整组禁用，沙箱文件写正式目录跨会话残留）
+            "eval_python",
+            "sandbox_command",
+            "list_sandbox_files",
+            "import_attachment",
+            // 通用后台任务（2026-12-18：background_tasks 正式表）
+            "get_background_task",
+            "cancel_background_task",
         )
         assertEquals(expected, TemporarySessionToolRules.blockedToolNames)
     }
@@ -119,20 +128,15 @@ class TemporarySessionToolRulesTest {
     fun `kept tools are not in blocked tool names`() {
         val keptToolNames = setOf(
             "eval_javascript",
-            "eval_python",
-            // 2026-12-01 起 list/read/write/delete_sandbox_file 的文件管理职责由
-            // sandbox_command 统一承担（list_sandbox_files 收窄为仅列生图产物）
-            "sandbox_command",
-            "list_sandbox_files",
-            "import_attachment",
+            // 2026-12-18 起 PythonEngine 沙箱组（eval_python / sandbox_command /
+            // list_sandbox_files / import_attachment）与后台任务双工具在临时会话禁用，
+            // 不再出现在保留清单
             "fetch_url_content",
             "search_web",
             "generate_image",
             "print_content",
             "get_mcp_tool_schema",
             "call_mcp_tool",
-            "get_background_task",
-            "cancel_background_task",
             "retrieve_memory",
         )
         keptToolNames.forEach { name ->
