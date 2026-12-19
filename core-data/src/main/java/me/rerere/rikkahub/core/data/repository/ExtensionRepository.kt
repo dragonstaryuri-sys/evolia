@@ -26,6 +26,8 @@ class ExtensionRepository(
 
     fun observeAllExtensions(): Flow<List<ExtensionEntity>> = extensionDAO.observeAll()
 
+    fun observeSettledExtensions(): Flow<List<ExtensionEntity>> = extensionDAO.observeSettledExtensions()
+
     suspend fun getAllExtensions(): List<ExtensionEntity> = extensionDAO.getAll()
 
     suspend fun getExtension(appId: String): ExtensionEntity? = extensionDAO.getByAppId(appId)
@@ -84,12 +86,17 @@ class ExtensionRepository(
 
     suspend fun upsertPermission(permission: ExtensionPermissionEntity) = toolConfigDAO.upsertPermission(permission)
 
+    suspend fun upsertPermissions(permissions: List<ExtensionPermissionEntity>) =
+        toolConfigDAO.upsertPermissions(permissions)
+
     suspend fun setPermissionGranted(appId: String, permission: String, granted: Boolean, updatedAt: Long) =
         toolConfigDAO.setPermissionGranted(appId, permission, granted, updatedAt)
 
     suspend fun deletePermissionsByAppId(appId: String) = toolConfigDAO.deletePermissionsByAppId(appId)
 
     // ---------- mini app data ----------
+
+    suspend fun hasMiniAppData(appId: String): Boolean = miniAppDataDAO.hasData(appId)
 
     suspend fun getMiniAppData(appId: String, collection: String, recordId: String): MiniAppDataEntity? =
         miniAppDataDAO.get(appId, collection, recordId)

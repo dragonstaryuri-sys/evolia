@@ -149,17 +149,14 @@ class MiniAppStorageService(
         val declared = requireCollection(appId, collection)
         validateData(declared, data)
         val existing = repository.getMiniAppData(appId, collection, recordId) ?: return false
-        repository.updateMiniAppData(
+        return repository.updateMiniAppData(
             existing.copy(data = data.toString(), updatedAt = System.currentTimeMillis())
         )
-        return true
     }
 
     override suspend fun delete(appId: String, collection: String, recordId: String): Boolean {
         requireCollection(appId, collection)
-        val existing = repository.getMiniAppData(appId, collection, recordId) ?: return false
-        repository.deleteMiniAppData(appId, collection, recordId)
-        return true
+        return repository.deleteMiniAppData(appId, collection, recordId)
     }
 
     /** 卸载删除数据专用（用户显式选择后） */

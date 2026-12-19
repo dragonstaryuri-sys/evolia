@@ -42,4 +42,8 @@ data class ExtensionInstallOperationEntity(
     val createdAt: Long,
     @ColumnInfo("updated_at")
     val updatedAt: Long,
+    @ColumnInfo("old_file_digest") val oldFileDigest: String? = null,
+    @ColumnInfo("target_file_digest") val targetFileDigest: String? = null,
+    @ColumnInfo("expected_data_revision") val expectedDataRevision: Long? = null,
+    @ColumnInfo("data_mode") val dataMode: String? = null,
 )

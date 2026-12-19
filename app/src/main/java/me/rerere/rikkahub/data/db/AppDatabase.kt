@@ -53,9 +53,10 @@ import me.rerere.rikkahub.core.data.model.MessageNode
         ExtensionPermissionEntity::class,
         MiniAppDataEntity::class,
         MiniAppVersionEntity::class,
+        ExtensionDataStateEntity::class,
         ExtensionInstallOperationEntity::class
     ],
-    version = 50,
+    version = 51,
     exportSchema = true
 )
 @TypeConverters(
@@ -98,6 +99,39 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         const val TAG = "AppDatabase"
+
+        // Shared by upgrades and imports into a fresh database. Never infer a version for orphan data.
+        internal fun backfillExtensionState(db: SupportSQLiteDatabase) {
+            db.execSQL("""
+                INSERT OR IGNORE INTO extension_data_state (app_id, schema_version, data_revision)
+                SELECT ids.app_id, (
+                    SELECT CASE WHEN v.schema_version > 0 THEN v.schema_version ELSE NULL END
+                    FROM mini_app_versions v WHERE v.app_id = ids.app_id
+                    ORDER BY v.installed_at DESC, v.id DESC LIMIT 1
+                ), 0
+                FROM (
+                    SELECT app_id FROM extensions
+                    UNION SELECT app_id FROM mini_app_versions
+                    UNION SELECT app_id FROM mini_app_data
+                ) AS ids
+            """.trimIndent())
+        }
+
+        val MIGRATION_50_51 = object : Migration(50, 51) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE extension_data_state (
+                        app_id TEXT NOT NULL PRIMARY KEY, schema_version INTEGER, schema_digest TEXT,
+                        data_revision INTEGER NOT NULL DEFAULT 0, last_commit_id TEXT
+                    )
+                """.trimIndent())
+                db.execSQL("ALTER TABLE extension_install_operations ADD COLUMN old_file_digest TEXT")
+                db.execSQL("ALTER TABLE extension_install_operations ADD COLUMN target_file_digest TEXT")
+                db.execSQL("ALTER TABLE extension_install_operations ADD COLUMN expected_data_revision INTEGER")
+                db.execSQL("ALTER TABLE extension_install_operations ADD COLUMN data_mode TEXT")
+                backfillExtensionState(db)
+            }
+        }
 
         /**
          * 49 -> 50: MilestoneEntity 新增纪念日标记列 is_anniversary（桌面小组件的纪念日倒计时）。

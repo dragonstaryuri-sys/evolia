@@ -17,6 +17,15 @@ interface ExtensionDAO {
     @Query("SELECT * FROM extensions")
     fun observeAll(): Flow<List<ExtensionEntity>>
 
+    // Observe the journal too. A rollback can restore files without modifying extensions.
+    @Query("""
+        SELECT e.* FROM extensions AS e WHERE NOT EXISTS (
+            SELECT 1 FROM extension_install_operations AS op
+            WHERE op.app_id = e.app_id AND op.operation_state != 'COMPLETED'
+        )
+    """)
+    fun observeSettledExtensions(): Flow<List<ExtensionEntity>>
+
     @Query("SELECT * FROM extensions")
     suspend fun getAll(): List<ExtensionEntity>
 
