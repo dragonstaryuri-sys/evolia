@@ -746,3 +746,36 @@ Progress Update 不能替代 Harness 真实事件；Thought Summary 与 Reasonin
   - false → 保留原 `Scaffold + OneUITopAppBar`（处理编辑态 / txt 预览 / 加载失败 / 加载中）。
 - `textState` 由 VM 持有（`SandboxFileEditUiState.textFieldState`），旋转屏幕与预览/编辑切换不丢失；预览模式每次都读取 `textState.text.toString()`，保证编辑后切回预览看到最新内容。
 - `未保存修改退出确认` / `手动保存` / `文件加载错误` 全部沿用原 `SandboxFileEditVM` 逻辑，本次未改动。
+
+---
+
+## 9. 电台 query_episodes 创建日期筛选（2026-12-19）
+
+> 涉及：`app/.../data/ai/tools/RadioAgentTools.kt`（工具 Schema 与日期解析入口）、
+> `app/.../data/radio/RadioAudioRules.kt`（纯函数 `RadioEpisodeRules.resolveCreatedAtRange`）、
+> `app/.../data/radio/RadioRepository.kt`（`EpisodeQuery` 时间区间字段 + `applyEpisodeQuery` 过滤管线）。
+> 单测：`app/src/test/.../RadioEpisodeDateFilterTest.kt`。
+
+### 9.1 工具参数
+
+- `query_episodes` 新增两个可选参数，均为字符串：
+  - `start_date`：创建日期起始，格式 `YYYY-MM-DD`（含当天）；
+  - `end_date`：创建日期结束，格式 `YYYY-MM-DD`（含当天）。
+- 筛选依据节目 `createdAt`（毫秒时间戳）；只传其一表示单边界（该日期及之后 / 及之前）。
+- 与 `channel_id` / `creator_name` / `status` / `title_query` 组合使用，不替代、不改变默认 `PUBLISHED` 行为。
+
+### 9.2 解析与边界规则（`resolveCreatedAtRange`）
+
+- 严格解析：正则限定 `YYYY-MM-DD`（月/日必须两位），`LocalDate.parse` 校验日历合法性，
+  不自动纠正；格式错误 / `2026-02-30` / `2026-12` / start 晚于 end 均返回明确参数错误（不静默忽略）。
+- 闭区间语义：`startTimeMs = 起始日 00:00`（含）、`endTimeExclusiveMs = 结束日次日 00:00`（不含），
+  完整覆盖结束日期全天，不用 `23:59:59.999` 处理边界。
+- 时区用设备当前时区（`ZoneId.systemDefault()`），纯函数带 `zoneId` 参数供单测固定时区。
+
+### 9.3 分层约定
+
+- **工具层负责解析日期字符串，Repository 只接收毫秒时间戳**（`EpisodeQuery.startTimeMs` /
+  `endTimeExclusiveMs`，均可空带默认值，UI 侧 `EpisodeQuery` 构造不受影响）。
+- `applyEpisodeQuery`（Repository 内部纯函数）执行顺序固定：创作者 → 状态 → 标题 → 创建时间 →
+  排序 → 分页；日期过滤必须发生在排序与分页之前。
+- 可见性过滤仍由 `RadioService.queryEpisodes` 在仓库层之后统一执行，日期筛选不改变权限边界。

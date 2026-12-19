@@ -503,7 +503,7 @@ private fun defUpdateEpisodeTitle(service: RadioService): RadioToolDef = RadioTo
 private fun defQueryEpisodes(service: RadioService): RadioToolDef = RadioToolDef(
     name = "query_episodes",
     description = "查询你可见的节目列表（默认只返回元数据，不含文字稿正文；需要正文时调用 get_episode_content）。" +
-        "支持栏目 / 创作者名字 / 状态 / 标题搜索 / 排序 / 分页。创作者按名字（creator_name）筛选，" +
+        "支持栏目 / 创作者名字 / 状态 / 标题搜索 / 创建日期范围 / 排序 / 分页。创作者按名字（creator_name）筛选，" +
         "传你自己的名字可只查自己创建的节目；同名助手全部命中。" +
         "已发布节目（含其他助手创建的公开节目）都会返回 episode_id，可直接用于 share_episode 分享给 user；" +
         "你自己的节目任意状态都返回 ID；他人草稿不返回 ID。private 节目仅创作该节目的助手可查询，" +
@@ -513,6 +513,16 @@ private fun defQueryEpisodes(service: RadioService): RadioToolDef = RadioToolDef
         "creator_name" to prop("string", "按创作助手名字筛选（查自己的节目就传你的名字；同名助手全部命中）"),
         "status" to prop("string", "按状态筛选：DRAFT / PUBLISHED；不传时默认 PUBLISHED（查询草稿请显式传 DRAFT）"),
         "title_query" to prop("string", "标题关键词搜索"),
+        "start_date" to prop(
+            "string",
+            "可选：按创建时间筛选的起始日期，格式 YYYY-MM-DD（含当天）。" +
+                "只传此参数表示查询该日期及之后创建的节目"
+        ),
+        "end_date" to prop(
+            "string",
+            "可选：按创建时间筛选的结束日期，格式 YYYY-MM-DD（含当天）。" +
+                "只传此参数表示查询该日期及之前创建的节目；与 start_date 同传时查询两者之间的范围（含首尾两天）"
+        ),
         "sort_by" to prop("string", "排序：created_desc(默认) / created_asc / published_desc / title_asc"),
         "page" to prop("integer", "页码，从 0 开始"),
         "page_size" to prop("integer", "每页数量，默认 20，最大 100")
@@ -521,63 +531,83 @@ private fun defQueryEpisodes(service: RadioService): RadioToolDef = RadioToolDef
         val statusRaw = args.readString("status")
         val statusInvalid = statusRaw != null &&
             statusRaw != RadioEpisodeStatus.DRAFT && statusRaw != RadioEpisodeStatus.PUBLISHED
-        if (statusInvalid) {
-            buildJsonObject { put("error", JsonPrimitive("status 只支持 DRAFT / PUBLISHED")) }
-        } else {
-            val sortBy = when (args.readString("sort_by")) {
-                "created_asc" -> EpisodeSort.CREATED_ASC
-                "published_desc" -> EpisodeSort.PUBLISHED_DESC
-                "title_asc" -> EpisodeSort.TITLE_ASC
-                else -> EpisodeSort.CREATED_DESC
+        val dateResult = RadioEpisodeRules.resolveCreatedAtRange(
+            startDate = args.readString("start_date"),
+            endDate = args.readString("end_date")
+        )
+        when {
+            statusInvalid -> {
+                buildJsonObject { put("error", JsonPrimitive("status 只支持 DRAFT / PUBLISHED")) }
             }
-            val creatorName = args.readString("creator_name")
-            // 未传 status 时默认只查已发布节目（查草稿需显式传 DRAFT）
-            val effectiveStatus = statusRaw ?: RadioEpisodeStatus.PUBLISHED
-            val query = EpisodeQuery(
-                channelId = args.readString("channel_id"),
-                status = effectiveStatus,
-                titleQuery = args.readString("title_query"),
-                sortBy = sortBy,
-                page = args.readInt("page") ?: 0,
-                pageSize = args.readInt("page_size") ?: 20
-            )
-            val viewerAgentId = ctx.assistantId.toString()
-            val episodes = service.queryEpisodesByCreatorName(query, creatorName, viewerAgentId)
-            buildJsonObject {
-                put("count", JsonPrimitive(episodes.size))
-                val noNameMatch = episodes.isEmpty() && !creatorName.isNullOrBlank()
-                if (noNameMatch) {
+
+            dateResult.isFailure -> {
+                buildJsonObject {
                     put(
-                        "message",
-                        JsonPrimitive("没有名字匹配「$creatorName」的创作助手，或其节目均不可见（private 仅创作 Agent 本人可查询）。")
+                        "error",
+                        JsonPrimitive(dateResult.exceptionOrNull()?.message ?: "日期参数错误")
                     )
                 }
-                put("episodes", JsonArray(episodes.map { episode ->
-                    val hasAudio = service.getCurrentAudioAsset(episode.id) != null
-                    val creatorDisplayName = service.resolveCreatorName(episode.creatorAgentId)
-                    buildJsonObject {
-                        // episode_id 暴露规则（系统级，纯函数 shouldExposeEpisodeIdToAgent 单测固化）：
-                        // 自己的节目 + 他人已发布公开节目（供分享等只读定位）；他人草稿不暴露。
-                        // 写操作由 requireEpisodeOwnedByAgent 拦截，与 ID 是否暴露无关。
-                        if (RadioEpisodeRules.shouldExposeEpisodeIdToAgent(
-                                creatorAgentId = episode.creatorAgentId,
-                                viewerAgentId = viewerAgentId,
-                                status = episode.status,
-                                visibility = episode.visibility
-                            )
-                        ) {
-                            put("episode_id", JsonPrimitive(episode.id))
-                        }
-                        put("title", JsonPrimitive(episode.title))
-                        put("channel_id", JsonPrimitive(episode.channelId))
-                        put("status", JsonPrimitive(episode.status))
-                        put("visibility", JsonPrimitive(episode.visibility.lowercase()))
-                        put("creator_name", JsonPrimitive(creatorDisplayName))
-                        put("has_audio", JsonPrimitive(hasAudio))
-                        put("created_at", JsonPrimitive(episode.createdAt))
-                        put("published_at", JsonPrimitive(episode.publishedAt))
+            }
+
+            else -> {
+                val dateRange = dateResult.getOrThrow()
+                val sortBy = when (args.readString("sort_by")) {
+                    "created_asc" -> EpisodeSort.CREATED_ASC
+                    "published_desc" -> EpisodeSort.PUBLISHED_DESC
+                    "title_asc" -> EpisodeSort.TITLE_ASC
+                    else -> EpisodeSort.CREATED_DESC
+                }
+                val creatorName = args.readString("creator_name")
+                // 未传 status 时默认只查已发布节目（查草稿需显式传 DRAFT）
+                val effectiveStatus = statusRaw ?: RadioEpisodeStatus.PUBLISHED
+                val query = EpisodeQuery(
+                    channelId = args.readString("channel_id"),
+                    status = effectiveStatus,
+                    titleQuery = args.readString("title_query"),
+                    startTimeMs = dateRange.startTimeMs,
+                    endTimeExclusiveMs = dateRange.endTimeExclusiveMs,
+                    sortBy = sortBy,
+                    page = args.readInt("page") ?: 0,
+                    pageSize = args.readInt("page_size") ?: 20
+                )
+                val viewerAgentId = ctx.assistantId.toString()
+                val episodes = service.queryEpisodesByCreatorName(query, creatorName, viewerAgentId)
+                buildJsonObject {
+                    put("count", JsonPrimitive(episodes.size))
+                    val noNameMatch = episodes.isEmpty() && !creatorName.isNullOrBlank()
+                    if (noNameMatch) {
+                        put(
+                            "message",
+                            JsonPrimitive("没有名字匹配「$creatorName」的创作助手，或其节目均不可见（private 仅创作 Agent 本人可查询）。")
+                        )
                     }
-                }))
+                    put("episodes", JsonArray(episodes.map { episode ->
+                        val hasAudio = service.getCurrentAudioAsset(episode.id) != null
+                        val creatorDisplayName = service.resolveCreatorName(episode.creatorAgentId)
+                        buildJsonObject {
+                            // episode_id 暴露规则（系统级，纯函数 shouldExposeEpisodeIdToAgent 单测固化）：
+                            // 自己的节目 + 他人已发布公开节目（供分享等只读定位）；他人草稿不暴露。
+                            // 写操作由 requireEpisodeOwnedByAgent 拦截，与 ID 是否暴露无关。
+                            if (RadioEpisodeRules.shouldExposeEpisodeIdToAgent(
+                                    creatorAgentId = episode.creatorAgentId,
+                                    viewerAgentId = viewerAgentId,
+                                    status = episode.status,
+                                    visibility = episode.visibility
+                                )
+                            ) {
+                                put("episode_id", JsonPrimitive(episode.id))
+                            }
+                            put("title", JsonPrimitive(episode.title))
+                            put("channel_id", JsonPrimitive(episode.channelId))
+                            put("status", JsonPrimitive(episode.status))
+                            put("visibility", JsonPrimitive(episode.visibility.lowercase()))
+                            put("creator_name", JsonPrimitive(creatorDisplayName))
+                            put("has_audio", JsonPrimitive(hasAudio))
+                            put("created_at", JsonPrimitive(episode.createdAt))
+                            put("published_at", JsonPrimitive(episode.publishedAt))
+                        }
+                    }))
+                }
             }
         }
     }

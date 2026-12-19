@@ -22,12 +22,57 @@ data class EpisodeQuery(
     val creatorAgentIds: List<String>? = null,
     val status: String? = null,
     val titleQuery: String? = null,
+    /**
+     * 创建时间过滤下界（含）：起始日期当天 00:00 的毫秒时间戳。null = 不筛选。
+     * 由工具层把 YYYY-MM-DD 按设备当前时区转换（Repository 不解析日期字符串）。
+     */
+    val startTimeMs: Long? = null,
+    /**
+     * 创建时间过滤上界（不含）：结束日期次日 00:00 的毫秒时间戳。
+     * 左闭右开保证结束日期当天最后一毫秒仍命中。
+     */
+    val endTimeExclusiveMs: Long? = null,
     val sortBy: EpisodeSort = EpisodeSort.CREATED_DESC,
     val page: Int = 0,
     val pageSize: Int = 20
 )
 
 enum class EpisodeSort { CREATED_DESC, CREATED_ASC, PUBLISHED_DESC, TITLE_ASC }
+
+/**
+ * 节目列表内存过滤/排序/分页（纯函数，单测固化执行顺序）：
+ * 创作者 → 状态 → 标题 → 创建时间 → 排序 → 分页。
+ * 创建时间过滤必须在排序与分页之前，保证分页得到的是符合全部筛选条件的结果。
+ * 节目可见性不在此过滤（Agent 视角由 RadioService 在本函数之后统一做 PRIVATE 过滤）。
+ */
+internal fun applyEpisodeQuery(
+    list: List<RadioEpisodeEntity>,
+    query: EpisodeQuery
+): List<RadioEpisodeEntity> {
+    var result = list
+    query.creatorAgentIds?.takeIf { it.isNotEmpty() }?.let { ids ->
+        result = result.filter { it.creatorAgentId in ids }
+    }
+    query.status?.let { status -> result = result.filter { it.status == status } }
+    query.titleQuery?.takeIf { it.isNotBlank() }?.let { q ->
+        result = result.filter { it.title.contains(q, ignoreCase = true) }
+    }
+    query.startTimeMs?.let { start -> result = result.filter { it.createdAt >= start } }
+    query.endTimeExclusiveMs?.let { end -> result = result.filter { it.createdAt < end } }
+    result = when (query.sortBy) {
+        EpisodeSort.CREATED_DESC -> result.sortedByDescending { it.createdAt }
+        EpisodeSort.CREATED_ASC -> result.sortedBy { it.createdAt }
+        EpisodeSort.PUBLISHED_DESC -> result.sortedWith(
+            compareByDescending<RadioEpisodeEntity> { it.publishedAt ?: 0L }
+                .thenByDescending { it.createdAt }
+        )
+
+        EpisodeSort.TITLE_ASC -> result.sortedBy { it.title }
+    }
+    val safePageSize = query.pageSize.coerceIn(1, 100)
+    val safePage = query.page.coerceAtLeast(0)
+    return result.drop(safePage * safePageSize).take(safePageSize)
+}
 
 /**
  * Radio 数据访问层：DAO 薄封装与查询组装。业务规则在 [RadioService]。
@@ -93,31 +138,12 @@ class RadioRepository(
      * 组合过滤查询（电台节目量级小，内存过滤/排序/分页即可）。
      */
     suspend fun queryEpisodes(query: EpisodeQuery): List<RadioEpisodeEntity> {
-        var list: List<RadioEpisodeEntity> = if (query.channelId != null) {
+        val source = if (query.channelId != null) {
             episodeDao.getByChannel(query.channelId)
         } else {
             episodeDao.getAll()
         }
-        query.creatorAgentIds?.takeIf { it.isNotEmpty() }?.let { ids ->
-            list = list.filter { it.creatorAgentId in ids }
-        }
-        query.status?.let { status -> list = list.filter { it.status == status } }
-        query.titleQuery?.takeIf { it.isNotBlank() }?.let { q ->
-            list = list.filter { it.title.contains(q, ignoreCase = true) }
-        }
-        list = when (query.sortBy) {
-            EpisodeSort.CREATED_DESC -> list.sortedByDescending { it.createdAt }
-            EpisodeSort.CREATED_ASC -> list.sortedBy { it.createdAt }
-            EpisodeSort.PUBLISHED_DESC -> list.sortedWith(
-                compareByDescending<RadioEpisodeEntity> { it.publishedAt ?: 0L }
-                    .thenByDescending { it.createdAt }
-            )
-
-            EpisodeSort.TITLE_ASC -> list.sortedBy { it.title }
-        }
-        val safePageSize = query.pageSize.coerceIn(1, 100)
-        val safePage = query.page.coerceAtLeast(0)
-        return list.drop(safePage * safePageSize).take(safePageSize)
+        return applyEpisodeQuery(source, query)
     }
 
     // ================= 音频资产 =================
