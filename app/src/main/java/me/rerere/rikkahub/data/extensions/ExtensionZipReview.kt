@@ -9,9 +9,10 @@ internal data class ExtensionZipReview(
     val file: File,
     val content: ZipPackageReader.PackageContent,
     val target: InstalledExtension?,
+    val missing: ExtensionEntity? = null,
 ) {
     val manifest get() = content.manifest
-    val review = ExtensionInstallReview(manifest, target, content)
+    val review = ExtensionInstallReview(manifest, target, content, missing)
     val permissions = ExtensionImportExport.permissionsNeedingGrant(manifest, listOfNotNull(target))
     val isUpdate get() = target != null
 
@@ -23,11 +24,16 @@ internal data class ExtensionInstallReview(
     val manifest: ExtensionManifest,
     val target: InstalledExtension?,
     val packageContent: ZipPackageReader.PackageContent? = null,
+    val missing: ExtensionEntity? = null,
 ) {
     val addedUses = ExtensionRules.uses(manifest) - ExtensionRules.uses(target?.manifest)
 
     fun matches(incoming: ZipPackageReader.PackageContent, current: ExtensionEntity?): Boolean {
         if (incoming.manifest != manifest || packageContent != null && incoming != packageContent) return false
+        if (missing != null) {
+            return target == null && packageContent != null && missing == current &&
+                ExtensionRules.canReimport(missing, manifest)
+        }
         if (target == null) return current == null
         return current != null && current.appId == manifest.appId && current.appId == target.appId &&
             current.extensionType == manifest.extensionType && current.extensionType == target.extensionType &&

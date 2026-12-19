@@ -17,6 +17,7 @@ import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.extensions.DataUpgradeApproval
 import me.rerere.rikkahub.data.extensions.DataUpgradeReview
 import me.rerere.rikkahub.data.extensions.ExtensionInstaller
+import me.rerere.rikkahub.ui.components.extension.packageReviewName
 
 internal class PendingDataUpgrade(
     val review: DataUpgradeReview,
@@ -58,7 +59,7 @@ internal fun ExtensionDataUpgradeDialog(
         title = { Text(stringResource(if (clearing) R.string.extension_clear_title else R.string.extension_migration_title)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(stringResource(R.string.extension_migration_target, info.name, info.appId, info.previous ?: "—",
+                Text(stringResource(R.string.extension_migration_target, packageReviewName(info.name), info.appId, info.previous ?: "—",
                     info.version, info.count))
                 when {
                     clearing -> {
@@ -70,9 +71,11 @@ internal fun ExtensionDataUpgradeDialog(
                     preview != null -> Text(stringResource(R.string.extension_migration_previewed,
                         checkNotNull(info.state?.schemaVersion), info.targetSchema))
                     else -> {
-                        if (review.canRestore) Text(stringResource(R.string.extension_restore_match))
+                        if (review.reimport && review.canRestore) {
+                            Text(stringResource(R.string.extension_reimport_data), color = MaterialTheme.colorScheme.error)
+                        } else if (review.canRestore) Text(stringResource(R.string.extension_restore_match))
                         else if (review.canMigrate) Text(stringResource(R.string.extension_migration_consent))
-                        else if (info.installedAt == null) Text(stringResource(R.string.extension_restore_unknown))
+                        else if (info.installedAt == null && !review.reimport) Text(stringResource(R.string.extension_restore_unknown))
                         else if (review.missingReader) Text(stringResource(R.string.extension_migration_reader_required))
                         else Text(stringResource(R.string.extension_data_migration_required))
                         if (!review.restoreOnly) TextButton(onClick = { clearing = true }) {
@@ -94,7 +97,10 @@ internal fun ExtensionDataUpgradeDialog(
                 review.canRestore && !failed -> TextButton(onClick = {
                     try { submit(review.confirmRestore(pending.permitted)) }
                     catch (_: IllegalStateException) { failed = true }
-                }) { Text(stringResource(R.string.extension_restore_confirm)) }
+                }) {
+                    Text(stringResource(if (review.reimport) R.string.extension_reimport_confirm_data
+                        else R.string.extension_restore_confirm))
+                }
                 review.canMigrate && !failed -> TextButton(enabled = !busy, onClick = {
                     if (busy) return@TextButton
                     busy = true

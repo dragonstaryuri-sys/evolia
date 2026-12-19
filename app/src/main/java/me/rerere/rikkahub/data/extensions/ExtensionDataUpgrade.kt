@@ -44,6 +44,7 @@ internal class DataUpgradeReview(
     private val readback: MigrationReadback? = null,
     private val requiresSession: Boolean = false,
     val restoreOnly: Boolean = false,
+    val reimport: Boolean = false,
 ) {
     private val expires = SystemClock.elapsedRealtime() + 300_000L
     private val answered = AtomicBoolean()
@@ -55,7 +56,7 @@ internal class DataUpgradeReview(
         check(permitted?.invoke() ?: !requiresSession)
     }
 
-    /** Only for an exact package and business schema match. No migration script reads existing rows. */
+    /** Retained original or separately authorized reimport. No script runs to reattach unchanged data. */
     fun confirmRestore(permitted: (() -> Boolean)? = null): DataUpgradeApproval {
         live(permitted)
         check(canRestore && answered.compareAndSet(false, true))

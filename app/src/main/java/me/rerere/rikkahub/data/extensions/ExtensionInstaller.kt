@@ -6,16 +6,23 @@ import androidx.room.withTransaction
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.jsonObject
 import me.rerere.rikkahub.R
+import me.rerere.rikkahub.common.JsonInstant
 import me.rerere.rikkahub.core.data.db.entity.ExtensionEntity
 import me.rerere.rikkahub.core.data.db.entity.ExtensionInstallOperationEntity
 import me.rerere.rikkahub.core.data.db.entity.ExtensionToolEntity
 import me.rerere.rikkahub.core.data.db.entity.MiniAppVersionEntity
 import me.rerere.rikkahub.data.db.AppDatabase
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import kotlin.uuid.Uuid
 
 /**
@@ -62,14 +69,39 @@ class ExtensionInstaller(
     /** 安装失败异常，message 面向用户 */
     class InstallException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
+    // Backups include the registry but intentionally omit installed code. Never replace a
+    // damaged, unreadable or redirected directory just because its manifest cannot load.
+    private fun missingDirectory(row: ExtensionEntity): Boolean {
+        if (row.isBuiltin || !Regex(ExtensionConstants.APP_ID_REGEX).matches(row.appId) ||
+            row.installPath != installPathOf(row.appId)) return false
+        val dir = File(installedDir(context), row.appId)
+        return try {
+            dir.canonicalFile == File(context.filesDir.canonicalFile, row.installPath) &&
+                Files.notExists(dir.toPath(), NOFOLLOW_LINKS)
+        } catch (_: java.io.IOException) { false }
+    }
+
+    internal fun missingPackages(): Flow<List<ExtensionEntity>> =
+        repository.observeSettledExtensions().map { rows ->
+            rows.filter(::missingDirectory).sortedBy { it.appId }
+        }.flowOn(Dispatchers.IO)
+
     /** Strictly decode the same contents the installer accepts, independently of any UI permission prompt. */
     internal suspend fun reviewZip(
         file: File, selected: InstalledExtension?, installed: List<InstalledExtension>,
+        missing: ExtensionEntity? = null,
     ): ExtensionZipReview = withContext(Dispatchers.IO) {
         val scratch = File(context.cacheDir, "extension-review-" + Uuid.random())
         try {
             val content = ZipPackageReader().extractTo(file, scratch)
             val manifest = content.manifest
+            val absent = repository.getExtension(manifest.appId)?.takeIf(::missingDirectory)
+            if (missing != null || absent != null) {
+                if (selected != null || absent == null || missing != null && missing != absent ||
+                    !ExtensionRules.canReimport(absent, manifest) || db.miniAppDataDao().pending(manifest.appId)
+                ) throw InstallException(context.getString(R.string.extension_reimport_invalid))
+                return@withContext ExtensionZipReview(file, content, target = null, missing = absent)
+            }
             val target = selected ?: installed.singleOrNull { it.appId == manifest.appId }
             if (target != null && (target.appId != manifest.appId || target.extensionType != manifest.extensionType)) {
                 throw InstallException(context.getString(R.string.extension_zip_wrong_target))
@@ -216,7 +248,15 @@ class ExtensionInstaller(
             stagingDir.deleteRecursively()
             throw failure
         }
-        val decision = ExtensionRules.decideInstallAction(existing, manifest.extensionType, manifest.version)
+        // Only an explicitly reviewed ZIP can fill a missing installation. Keep the old row
+        // until commit but switch files like a new install: there is no old tree to back up.
+        val reimport = review?.missing != null
+        if (reimport && (existing == null || !missingDirectory(existing))) {
+            stagingDir.deleteRecursively()
+            throw InstallException(context.getString(R.string.extension_reimport_invalid))
+        }
+        val installed = existing.takeUnless { reimport }
+        val decision = ExtensionRules.decideInstallAction(installed, manifest.extensionType, manifest.version)
         if (decision != ExtensionRules.InstallDecision.UPDATE &&
             decision != ExtensionRules.InstallDecision.FRESH_INSTALL
         ) stagingDir.deleteRecursively()
@@ -269,12 +309,12 @@ class ExtensionInstaller(
                 throw InstallException(context.getString(R.string.extension_recovery_required))
             }
             oldDigest = if (isUpdate) packageTree(targetDir, allowMetadata = true).digest() else null
-            previous = existing?.let { ZipPackageReader().parseManifestFromDirectory(targetDir) }
+            previous = installed?.let { ZipPackageReader().parseManifestFromDirectory(targetDir) }
             if (review != null && (review.target?.manifest != previous ||
                     review.addedUses != ExtensionRules.uses(manifest) - ExtensionRules.uses(previous))) {
                 throw InstallException(context.getString(R.string.extension_zip_changed))
             }
-            val old = existing?.let { ExtensionDataPlan.installed(targetDir, it) }
+            val old = installed?.let { ExtensionDataPlan.installed(targetDir, it) }
             val state = data.state(manifest.appId)
             val count = data.countAll(manifest.appId)
             val schemaVersion = manifest.storage?.schemaVersion ?: 1
@@ -288,21 +328,32 @@ class ExtensionInstaller(
                 retainedVersion != null && schemaVersion < retainedVersion ||
                 old == null && retainedVersion == schemaVersion && state?.schemaDigest?.let { it != rewrite } == true
             ) throw InstallException(context.getString(R.string.extension_data_migration_required))
-            val canRestore = existing == null && count > 0 && state != null &&
+            val retainedOriginal = existing == null && count > 0 && state != null &&
                 ExtensionDataPlan.matchesRetained(state, schemaVersion, rewrite,
                     ExtensionDataPlan.manifestJson(stagingDir), incoming)
-            if (needsOriginal && (!canRestore || approval != null && !approval.restoring)) {
+            // An ID is not proof of provenance. For a schema match the user must explicitly
+            // trust the selected package with their data. Do not infer an unknown old schema
+            // from the candidate. For legacy rows only the identical ZIP can fill a missing digest.
+            val reattach = reimport && count > 0 && state?.schemaVersion == schemaVersion &&
+                (state.schemaDigest == rewrite || state.schemaDigest == null &&
+                    existing?.version == manifest.version && content.packageHash.isNotEmpty() &&
+                    existing.packageHash == content.packageHash)
+            val canRestore = retainedOriginal || reattach
+            if (needsOriginal && (!retainedOriginal || approval != null && !approval.restoring)) {
                 throw InstallException(context.getString(R.string.extension_original_required))
             }
             val direct = ExtensionDataPlan.plan(state, count > 0, old, manifest, resolvedCollections, operationId)
             plan = when {
                 approval != null -> {
                     if (!approval.claim(identity) || direct != null || count < 1 ||
-                        state == null || (approval.restoring && !canRestore) ||
+                        state == null || (approval.restoring && !canRestore) || (reattach && !approval.restoring) ||
                         (!approval.restoring && state.dataRevision == Long.MAX_VALUE)) {
                         throw InstallException(context.getString(R.string.extension_data_changed))
                     }
-                    if (approval.restoring) ExtensionDataPlan(state, state.copy(lastCommitId = operationId), "RESTORE")
+                    if (approval.restoring) {
+                        if (reattach) verifyRestoredRows(manifest.appId, count, resolvedCollections)
+                        ExtensionDataPlan(state, state.copy(schemaDigest = rewrite, lastCommitId = operationId), "RESTORE")
+                    }
                     else ExtensionDataPlan(state, state.copy(schemaVersion = schemaVersion, schemaDigest = rewrite,
                         dataRevision = state.dataRevision + 1, lastCommitId = operationId),
                         if (approval.clearing) "REINSTALL" else "MIGRATE")
@@ -310,12 +361,16 @@ class ExtensionInstaller(
                 direct != null -> direct
                 count > 0 && state != null && schemaVersion > 0 &&
                     resolvedCollections.distinctBy { it.name }.size == resolvedCollections.size -> {
-                    val scripts = if (old != null && old.first == state.schemaVersion &&
-                        (state.schemaDigest == null || state.schemaDigest == old.second)) {
-                        RecordMigration.scripts(stagingDir, incoming, old.first, schemaVersion)
-                    } else null
+                    val from = when {
+                        old != null && old.first == state.schemaVersion &&
+                            (state.schemaDigest == null || state.schemaDigest == old.second) -> old.first
+                        reimport && !reattach && state.schemaDigest != null -> state.schemaVersion
+                        else -> null
+                    }
+                    val scripts = from?.let { RecordMigration.scripts(stagingDir, incoming, it, schemaVersion) }
                     throw DataUpgradeRequired(DataUpgradeReview(identity, scripts, resolvedCollections,
-                        canRestore = canRestore, restoreOnly = needsOriginal, requiresSession = guard != null, readback = if (scripts != null)
+                        canRestore = canRestore, restoreOnly = needsOriginal || reattach, reimport = reimport,
+                        requiresSession = guard != null, readback = if (scripts != null)
                             MigrationReadback.from(stagingDir, manifest, incoming) else null),
                         context.getString(R.string.extension_data_migration_required))
                 }
@@ -330,7 +385,11 @@ class ExtensionInstaller(
             ExtensionInstallOperationEntity(
                 operationId = operationId,
                 appId = manifest.appId,
-                operationType = if (isUpdate) "UPDATE" else "INSTALL",
+                operationType = when {
+                    reimport -> "REIMPORT"
+                    isUpdate -> "UPDATE"
+                    else -> "INSTALL"
+                },
                 oldVersion = oldVersion,
                 targetVersion = manifest.version,
                 stagingPath = stagingDir.relativeTo(filesDirRoot).path,
@@ -355,6 +414,9 @@ class ExtensionInstaller(
         // 5. 正式目录切换（原子 rename；更新时先备份旧目录）
         try {
             guard?.authorize()
+            if (reimport && !missingDirectory(checkNotNull(existing))) {
+                throw InstallException(context.getString(R.string.extension_reimport_invalid))
+            }
             if (targetDir.exists()) {
                 if (isUpdate) {
                     if (!targetDir.renameTo(backupDir)) {
@@ -426,6 +488,7 @@ class ExtensionInstaller(
                         }
                     }
                 }
+                if (reimport) repository.deleteToolConfigsByAppId(manifest.appId)
                 repository.upsertExtension(entity)
 
                 // 工具配置：保留既有 enable / custom_description，删除已下线 Tool
@@ -492,6 +555,30 @@ class ExtensionInstaller(
 
         Log.i(TAG, "扩展安装完成：${manifest.appId} v${manifest.version} (update=$isUpdate)")
         return entity
+    }
+
+    /** No code from the ZIP runs here. The install transaction rechecks the approved data revision. */
+    private suspend fun verifyRestoredRows(appId: String, count: Long, collections: List<ResolvedCollection>) {
+        val declared = collections.associateBy { it.name }
+        var cursor = Long.MIN_VALUE
+        var verified = 0L
+        try {
+            while (verified < count) {
+                val rows = db.miniAppDataDao().page(appId, cursor, 32)
+                check(rows.isNotEmpty())
+                for (row in rows) {
+                    val collection = declared.getValue(row.collection)
+                    MiniAppStorageRules.validateData(collection, JsonInstant.parseToJsonElement(row.data).jsonObject)
+                }
+                verified += rows.size
+                cursor = rows.last().id
+            }
+            check(verified == count)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            throw InstallException(context.getString(R.string.extension_data_migration_required), failure)
+        }
     }
 
     internal suspend fun exportInventory(installed: InstalledExtension): WorkspaceTree = withContext(Dispatchers.IO) {
@@ -715,20 +802,23 @@ class ExtensionInstaller(
             !matches(staging, op.stagingPath)
         ) return false
 
+        val reimport = op.operationType == "REIMPORT"
         fun version(dir: File): String? {
+            if (reimport && Files.isSymbolicLink(dir.toPath())) error("Unexpected link")
             if (!dir.exists()) return null
             val manifest = ZipPackageReader().parseManifestFromDirectory(dir)
             check(manifest.appId == op.appId)
             check(registered == null || manifest.extensionType == registered.extensionType)
             check(manifest.version == op.oldVersion || manifest.version == op.targetVersion)
             val digest = when (manifest.version) {
-                op.oldVersion -> op.oldFileDigest
+                op.oldVersion -> if (reimport) op.targetFileDigest else op.oldFileDigest
                 op.targetVersion -> op.targetFileDigest
                 else -> null
             }
-            val tree = packageTree(dir, allowMetadata = manifest.version == op.oldVersion || op.dataMode == null)
+            val oldTree = !reimport && manifest.version == op.oldVersion
+            val tree = packageTree(dir, allowMetadata = oldTree || op.dataMode == null)
             if (digest != null) check(tree.digest() == digest)
-            val historical = manifest.version == op.oldVersion || op.dataMode == null ||
+            val historical = oldTree || op.dataMode == null ||
                 (op.dataMode == "RESTORE" && digest != null)
             check(validationErrors(dir, manifest, installed = historical).isEmpty())
             return manifest.version
@@ -756,7 +846,7 @@ class ExtensionInstaller(
             ExtensionRules.RecoveryAction.KEEP_PENDING -> return false
             ExtensionRules.RecoveryAction.CLEANUP_STAGING -> Unit
             ExtensionRules.RecoveryAction.FINISH_CLEANUP -> {
-                if (op.operationType == "INSTALL" || op.dataMode == "REINSTALL") clearSelections(op.appId)
+                if (op.operationType == "INSTALL" || reimport || op.dataMode == "REINSTALL") clearSelections(op.appId)
             }
         }
         if (staging.exists() && !staging.deleteRecursively()) return false

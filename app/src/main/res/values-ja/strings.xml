@@ -1227,4 +1227,16 @@
   <string name="extension_trial_stale">以前の成功はこの候補には適用されません</string>
   <string name="extension_trial_previous_failure">旧版で試行に失敗しました。この版は未検証です。</string>
   <string name="extension_trial_not_read">許可したデータから選択した全項目を読み取れませんでした</string>
+  <string name="extension_reimport_hint">パッケージが見つからない拡張機能（%1$d 件）を確認</string>
+  <string name="extension_reimport_missing">パッケージがありません。信頼できる提供元から、記録と同じかそれより新しいバージョンの .evolia または ZIP を選んでください。</string>
+  <string name="extension_reimport_choose">再インポートする ZIP を選択</string>
+  <string name="extension_reimport_action">再インポート</string>
+  <string name="extension_reimport_compare">記録：%1$s（バージョン %2$s）\n選択した ZIP：%3$s（バージョン %4$s）\nID：%5$s\n選択したパッケージのデータスキーマ：%6$d</string>
+  <string name="extension_reimport_source">ID が同じでも提供元が同じとは限りません。信頼できるパッケージだけをインストールしてください。</string>
+  <string name="extension_reimport_impact">以前の権限とアシスタントの選択は引き継がれません。既存データの扱いは別途確認します。インストール後、必要なアシスタントで再度有効にしてください。</string>
+  <string name="extension_reimport_grant">上記のすべての権限を許可</string>
+  <string name="extension_reimport_data">データ構造が一致しても、提供元は確認できません。このパッケージを信頼できる場合に限り、既存の記録の使用を許可してください。</string>
+  <string name="extension_reimport_confirm_data">記録の使用を許可してインストール</string>
+  <string name="extension_reimport_success">%1$s（バージョン %2$s）を再インポートしました。必要なアシスタントで再度有効にしてください。</string>
+  <string name="extension_reimport_invalid">パッケージの状態が変わったか、種類や ID が異なるか、記録より古いバージョンです。元のパッケージまたは一致する新しいバージョンを選び直してください。</string>
 </resources>

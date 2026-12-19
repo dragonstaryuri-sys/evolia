@@ -2940,4 +2940,16 @@ It will show here once you play an episode</string>
   <string name="extension_trial_stale">Earlier pass does not apply to this candidate</string>
   <string name="extension_trial_previous_failure">Previous version failed this test. New version has not been verified.</string>
   <string name="extension_trial_not_read">The test did not read all selected fields from the approved source</string>
+  <string name="extension_reimport_hint">Missing extension packages (%1$d) · Review</string>
+  <string name="extension_reimport_missing">Package missing. Choose a trusted .evolia or ZIP file of the recorded version or a newer one.</string>
+  <string name="extension_reimport_choose">Choose ZIP to reimport</string>
+  <string name="extension_reimport_action">Reimport</string>
+  <string name="extension_reimport_compare">On record: %1$s (v%2$s)\nSelected ZIP: %3$s (v%4$s)\nID: %5$s\nIncoming data schema: %6$d</string>
+  <string name="extension_reimport_source">Matching IDs do not verify the source. Only install packages you trust.</string>
+  <string name="extension_reimport_impact">Previous permissions and assistant selections will be reset. You will be asked separately about any existing data. After installation, enable the extension for the assistants you choose.</string>
+  <string name="extension_reimport_grant">Grant all permissions listed above</string>
+  <string name="extension_reimport_data">The data schema matches, but this does not verify the source. Allow this package to use the existing records only if you trust it.</string>
+  <string name="extension_reimport_confirm_data">Use records and install</string>
+  <string name="extension_reimport_success">Reimported %1$s (v%2$s). Enable it for the assistants you choose.</string>
+  <string name="extension_reimport_invalid">The missing package status changed, the type or ID does not match, or the version is older than recorded. Select the matching original package or a newer version.</string>
 </resources>

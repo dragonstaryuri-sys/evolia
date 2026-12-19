@@ -97,6 +97,11 @@ object ExtensionRules {
 
     enum class InstallDecision { FRESH_INSTALL, UPDATE, SAME_VERSION, DOWNGRADE_BLOCKED, TYPE_CONFLICT }
 
+    /** A missing installation may be repaired with its version or a newer one, never a downgrade. */
+    internal fun canReimport(row: ExtensionEntity, manifest: ExtensionManifest): Boolean =
+        !row.isBuiltin && row.appId == manifest.appId && row.extensionType == manifest.extensionType &&
+            (row.version == manifest.version || compareVersions(manifest.version, row.version) > 0)
+
     /**
      * 同 ID 重复安装判定。
      */
@@ -244,6 +249,26 @@ object ExtensionRules {
     ): RecoveryAction {
         val target = op.targetVersion ?: return RecoveryAction.KEEP_PENDING
         val old = op.oldVersion
+        // The original row already exists and may have exactly the target version. Only the
+        // atomic commit marker (verified by the installer) distinguishes the two sides.
+        if (op.operationType == "REIMPORT") {
+            if (old == null || registered == null || backup != null || op.backupPath != null ||
+                op.oldFileDigest != null || op.targetFileDigest.isNullOrBlank() || op.dataMode == null
+            ) return RecoveryAction.KEEP_PENDING
+            return when (op.operationState) {
+                ExtensionInstallOperationState.DATABASE_COMMITTED ->
+                    if (installed == target && registered == target) RecoveryAction.FINISH_CLEANUP
+                    else RecoveryAction.KEEP_PENDING
+                ExtensionInstallOperationState.FILES_STAGED,
+                ExtensionInstallOperationState.FILES_SWITCHED -> when {
+                    registered != old -> RecoveryAction.KEEP_PENDING
+                    installed == null -> RecoveryAction.CLEANUP_STAGING
+                    installed == target -> RecoveryAction.REMOVE_NEW_INSTALL
+                    else -> RecoveryAction.KEEP_PENDING
+                }
+                else -> RecoveryAction.KEEP_PENDING
+            }
+        }
         val update = when (op.operationType) {
             "UPDATE" -> if (old == null || old == target) return RecoveryAction.KEEP_PENDING else true
             "INSTALL" -> if (old != null || backup != null) return RecoveryAction.KEEP_PENDING else false

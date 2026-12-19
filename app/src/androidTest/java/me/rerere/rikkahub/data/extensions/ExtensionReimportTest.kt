@@ -1,0 +1,256 @@
+package me.rerere.rikkahub.data.extensions
+
+import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.*
+import me.rerere.rikkahub.core.data.db.entity.ExtensionEntity
+import me.rerere.rikkahub.core.data.db.entity.MiniAppDataEntity
+import me.rerere.rikkahub.core.data.model.Assistant
+import me.rerere.rikkahub.data.datastore.Settings
+import org.junit.Assert.*
+import org.junit.Test
+
+/** Synthetic registry, data and packages only. The fixture owns both the Room DB and filesDir. */
+class ExtensionReimportTest {
+    private val app = "sample.costs"
+    private val read = ExtensionPermissions.STORAGE_READ
+
+    private fun fixture(body: suspend ExtensionTestFixture.() -> Unit) = runBlocking(Dispatchers.IO) {
+        withExtensionFixture(body)
+    }
+
+    private fun ExtensionTestFixture.source(version: String, appId: String = app): File {
+        val dir = File(root, "source-$appId-$version")
+        ExtensionTemplates.scaffold("Costs", appId, ExtensionType.MINI_APP, ExtensionTemplates.TEMPLATE_MIXED)
+            .forEach { (path, text) -> File(dir, path).apply { parentFile!!.mkdirs() }.writeText(text) }
+        val file = File(dir, "manifest.json")
+        val raw = Json.parseToJsonElement(file.readText()).jsonObject
+        val tool = raw.getValue("tools").jsonArray.single().jsonObject
+        val scoped = JsonObject(tool + ("permissions" to buildJsonArray { add(read) }))
+        file.writeText(JsonObject(raw + mapOf(
+            "version" to JsonPrimitive(version),
+            "tools" to JsonArray(listOf(scoped)),
+            "storage" to Json.parseToJsonElement("""{"schema_version":1,"collections":[{"name":"costs",
+                "schema":{"type":"object","required":["amount"],"properties":{"amount":{"type":"number"}}}}]}"""),
+        )).toString())
+        return dir
+    }
+
+    private fun ExtensionTestFixture.archive(version: String = "1.0.0", appId: String = app): File {
+        val dir = source(version, appId)
+        val file = File(root, "$appId-$version.zip")
+        ZipOutputStream(file.outputStream()).use { zip ->
+            dir.walkTopDown().filter { it.isFile }.forEach {
+                zip.putNextEntry(ZipEntry(it.relativeTo(dir).invariantSeparatorsPath))
+                zip.write(it.readBytes())
+                zip.closeEntry()
+            }
+        }
+        return file
+    }
+
+    private suspend fun ExtensionTestFixture.removeCode(): ExtensionEntity {
+        val old = installer.installFromDirectory(source("1.0.0"), grantNewPermissions = true)
+        assertTrue(installer.missingPackages().first().isEmpty())
+        val config = checkNotNull(repo.getToolConfig(app, "my_tool"))
+        repo.upsertToolConfig(config.copy(customDescription = "previous"))
+        assertTrue(repo.getPermissions(app).any { it.granted })
+        assertTrue(File(context.filesDir, old.installPath).renameTo(File(root, "removed")))
+        val missing = installer.missingPackages().first().single()
+        assertEquals(old, missing)
+        return missing
+    }
+
+    private suspend fun ExtensionInstaller.install(review: ExtensionZipReview, approval: DataUpgradeApproval? = null) =
+        installFromZip(review.file, ExtensionSourceType.LOCAL_IMPORT, approval = approval, review = review)
+
+    private suspend fun ExtensionInstaller.requireConsent(review: ExtensionZipReview): DataUpgradeReview {
+        val failure = runCatching { install(review) }.exceptionOrNull()
+        assertTrue(failure.toString(), failure is DataUpgradeRequired)
+        val decision = (failure as DataUpgradeRequired).review
+        assertTrue(decision.reimport && decision.canRestore && decision.restoreOnly)
+        return decision
+    }
+
+    private suspend fun ExtensionTestFixture.insertRecord(): MiniAppDataEntity {
+        repo.insertMiniAppData(MiniAppDataEntity(appId = app, collection = "costs", recordId = "row",
+            data = """{"amount":7}""", createdAt = 1L, updatedAt = 1L))
+        return checkNotNull(repo.getMiniAppData(app, "costs", "row"))
+    }
+
+    private suspend fun rejected(action: suspend () -> Unit) {
+        val failure = runCatching { action() }.exceptionOrNull()
+        assertTrue(failure.toString(), failure is ExtensionInstaller.InstallException)
+    }
+
+    @Test fun ordinaryZipRestoresSameVersionWithFreshPermissionsAndSelections() = fixture {
+        val missing = removeCode()
+        val main = Assistant(isMain = true, enabledToolExtensionIds = setOf(app, "other"))
+        val second = Assistant(enabledMiniAppIds = setOf(app))
+        var settings = Settings(assistants = listOf(main, second))
+        val repair = ExtensionInstaller(context, db, repo) { id ->
+            assertEquals(app, id)
+            assertEquals(ExtensionInstallOperationState.DATABASE_COMMITTED,
+                repo.getPendingInstallOperations().single().operationState)
+            assertTrue(repo.observeSettledExtensions().first().isEmpty())
+            settings = settings.withoutExtensionSelection(id)
+        }
+        val review = repair.reviewZip(archive(), null, emptyList())
+        assertEquals(missing, review.missing)
+        assertNull(review.target)
+        assertTrue(read in review.permissions)
+        val restored = repair.install(review)
+        assertEquals(missing.version, restored.version)
+        assertEquals(restored, repo.observeSettledExtensions().first().single())
+        assertTrue(repair.missingPackages().first().isEmpty())
+        assertEquals(main.copy(enabledToolExtensionIds = setOf("other")), settings.assistants[0])
+        assertEquals(second.copy(enabledMiniAppIds = emptySet()), settings.assistants[1])
+        assertNull(checkNotNull(repo.getToolConfig(app, "my_tool")).customDescription)
+        assertTrue(repo.getPermissions(app).none { it.granted })
+        val visible = withTimeout(5_000) {
+            registry.installedExtensions.first { list -> list.any { it.appId == app } }.single()
+        }
+        assertFalse(read in visible.grantsFor())
+        assertFalse(read in visible.grantsFor("my_tool"))
+        assertTrue(registry.getAvailableCatalog(setOf(app)).isEmpty())
+        rejected { repair.install(review) }
+        assertEquals(restored, repo.getExtension(app))
+    }
+
+    @Test fun rejectsWrongPackageDowngradeAndChangesAfterReview() = fixture {
+        val missing = removeCode()
+        val before = repo.getPermissions(app)
+        rejected { installer.reviewZip(archive(appId = "other.costs"), null, emptyList(), missing) }
+        rejected { installer.reviewZip(archive("0.9.0"), null, emptyList(), missing) }
+        val review = installer.reviewZip(archive(), null, emptyList(), missing)
+        val target = File(context.filesDir, missing.installPath)
+        assertTrue(target.mkdir())
+        assertTrue(installer.missingPackages().first().isEmpty())
+        rejected { installer.install(review) }
+        assertTrue(target.delete())
+        review.file.writeBytes(archive("1.0.1").readBytes())
+        rejected { installer.install(review) }
+        assertEquals(missing, installer.missingPackages().first().single())
+        assertEquals(before, repo.getPermissions(app))
+        assertTrue(repo.getPendingInstallOperations().isEmpty())
+    }
+
+    @Test fun matchingSchemaStillNeedsExplicitConsentToGiveANewerPackageExistingData() = fixture {
+        val missing = removeCode()
+        val record = insertRecord()
+        val before = checkNotNull(db.miniAppDataDao().state(app))
+        assertNotNull(before.schemaDigest)
+        val permissions = repo.getPermissions(app)
+        val cleared = mutableListOf<String>()
+        val repair = ExtensionInstaller(context, db, repo) { cleared.add(it) }
+        val review = repair.reviewZip(archive("1.0.1"), null, emptyList(), missing)
+        assertEquals(missing, review.missing)
+        val decision = repair.requireConsent(review)
+        assertTrue(runCatching { decision.confirmDiscard() }.isFailure)
+        assertEquals(missing, repair.missingPackages().first().single())
+        assertTrue(repo.getPendingInstallOperations().isEmpty())
+        assertEquals(before, db.miniAppDataDao().state(app))
+        assertEquals(record, repo.getMiniAppData(app, "costs", "row"))
+        assertEquals(permissions, repo.getPermissions(app))
+        assertTrue(cleared.isEmpty())
+
+        val approval = decision.confirmRestore()
+        assertTrue(runCatching { decision.confirmRestore() }.isFailure)
+        val restored = repair.install(review, approval)
+        assertEquals("1.0.1", restored.version)
+        assertEquals(record, repo.getMiniAppData(app, "costs", "row"))
+        val after = checkNotNull(db.miniAppDataDao().state(app))
+        assertNotEquals(before.lastCommitId, after.lastCommitId)
+        assertEquals(before.copy(lastCommitId = after.lastCommitId), after)
+        assertEquals(listOf(app), cleared)
+        assertTrue(repo.getPermissions(app).none { it.granted })
+        rejected { repair.install(review, approval) }
+    }
+
+    @Test fun staleConsentAndInvalidRecordsBothKeepThePackageMissing() = fixture {
+        val missing = removeCode()
+        val record = insertRecord()
+        val review = installer.reviewZip(archive(), null, emptyList(), missing)
+        val approval = installer.requireConsent(review).confirmRestore()
+        val updated = record.copy(data = """{"amount":8}""", updatedAt = 2L)
+        repo.updateMiniAppData(updated)
+        rejected { installer.install(review, approval) }
+        assertEquals(updated, repo.getMiniAppData(app, "costs", "row"))
+        assertEquals(missing, installer.missingPackages().first().single())
+
+        val invalid = updated.copy(data = "{}", updatedAt = 3L)
+        repo.updateMiniAppData(invalid)
+        val fresh = installer.requireConsent(review).confirmRestore()
+        rejected { installer.install(review, fresh) }
+        assertEquals(invalid, repo.getMiniAppData(app, "costs", "row"))
+        assertEquals(missing, installer.missingPackages().first().single())
+        assertTrue(repo.getPendingInstallOperations().isEmpty())
+        assertTrue(repo.getPermissions(app).any { it.granted })
+    }
+
+    // An Error escapes the installer's normal Exception rollback, simulating process loss.
+    private class InterruptedInstall : Error()
+
+    private suspend fun ExtensionTestFixture.interruptAt(phase: String): ExtensionEntity {
+        val missing = removeCode()
+        val review = installer.reviewZip(archive(), null, emptyList(), missing)
+        installer.checkpoint = { if (it == phase) throw InterruptedInstall() }
+        val failure = runCatching { installer.install(review) }.exceptionOrNull()
+        assertTrue(failure.toString(), failure is InterruptedInstall)
+        val operation = repo.getPendingInstallOperations().single()
+        assertEquals("REIMPORT", operation.operationType)
+        assertEquals(operation.oldVersion, operation.targetVersion)
+        assertNull(operation.backupPath)
+        assertEquals(phase == "committed", db.miniAppDataDao().state(app)?.lastCommitId == operation.operationId)
+        assertTrue(repo.observeSettledExtensions().first().isEmpty())
+        assertTrue(File(context.filesDir, missing.installPath).isDirectory)
+        return missing
+    }
+
+    @Test fun switchedWithoutCommitRollsBackToMissingAndCanRetry() = fixture {
+        val missing = interruptAt("switch")
+        val cleared = mutableListOf<String>()
+        val restarted = ExtensionInstaller(context, db, repo) { cleared.add(it) }
+        repeat(2) { restarted.recoverPendingOperations() }
+        assertEquals(missing, restarted.missingPackages().first().single())
+        assertTrue(cleared.isEmpty())
+        assertTrue(repo.getPermissions(app).any { it.granted })
+        assertEquals("previous", repo.getToolConfig(app, "my_tool")?.customDescription)
+        assertTrue(repo.getPendingInstallOperations().isEmpty())
+        restarted.install(restarted.reviewZip(archive(), null, emptyList(), missing))
+        assertEquals(listOf(app), cleared)
+        assertTrue(restarted.missingPackages().first().isEmpty())
+    }
+
+    @Test fun committedBeforeAssistantCleanupFinishesOnlyOnce() = fixture {
+        val missing = interruptAt("committed")
+        val cleared = mutableListOf<String>()
+        val restarted = ExtensionInstaller(context, db, repo) { cleared.add(it) }
+        repeat(2) { restarted.recoverPendingOperations() }
+        assertEquals(listOf(app), cleared)
+        assertTrue(repo.getPendingInstallOperations().isEmpty())
+        assertTrue(restarted.missingPackages().first().isEmpty())
+        val restored = repo.observeSettledExtensions().first().single()
+        assertEquals(missing.version, restored.version)
+        assertEquals(ExtensionSourceType.LOCAL_IMPORT, restored.sourceType)
+        assertTrue(File(context.filesDir, restored.installPath).isDirectory)
+        assertTrue(repo.getPermissions(app).none { it.granted })
+    }
+
+    @Test fun changedTreeAtSameVersionRemainsQuarantinedDuringRecovery() = fixture {
+        val missing = interruptAt("switch")
+        val script = File(File(context.filesDir, missing.installPath), "tools/my_tool.js")
+        script.appendText("\n// changed")
+        val restarted = ExtensionInstaller(context, db, repo)
+        repeat(2) { restarted.recoverPendingOperations() }
+        assertTrue(script.readText().endsWith("// changed"))
+        assertEquals(1, repo.getPendingInstallOperations().size)
+        assertTrue(repo.observeSettledExtensions().first().isEmpty())
+        assertTrue(restarted.missingPackages().first().isEmpty())
+    }
+}

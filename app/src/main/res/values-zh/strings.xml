@@ -2918,4 +2918,16 @@ Agent 保存的未发布节目会出现在这里</string>
   <string name="extension_trial_stale">先前通过的结果不适用于当前候选</string>
   <string name="extension_trial_previous_failure">旧版试跑失败，当前版本尚未验证</string>
   <string name="extension_trial_not_read">未从已授权来源读到全部所选字段</string>
+  <string name="extension_reimport_hint">有 %1$d 个扩展缺少安装包，前往查看</string>
+  <string name="extension_reimport_missing">安装包缺失。请选择来源可信、版本与记录相同或更高的 .evolia 或 ZIP 扩展包。</string>
+  <string name="extension_reimport_choose">选择 ZIP 重新导入</string>
+  <string name="extension_reimport_action">重新导入</string>
+  <string name="extension_reimport_compare">原记录：%1$s（版本 %2$s）\n所选 ZIP：%3$s（版本 %4$s）\n扩展 ID：%5$s\n新包数据结构版本：%6$d</string>
+  <string name="extension_reimport_source">ID 相同无法证明来源一致。请仅安装你信任的包。</string>
+  <string name="extension_reimport_impact">原有授权和助手选择不会保留。已有数据的处理方式需另行确认。安装后请为需要的助手重新启用扩展。</string>
+  <string name="extension_reimport_grant">授予上方列出的全部权限</string>
+  <string name="extension_reimport_data">数据结构匹配无法证明包的来源。请仅在信任此包时，允许它使用已有记录。</string>
+  <string name="extension_reimport_confirm_data">允许使用记录并安装</string>
+  <string name="extension_reimport_success">已重新导入 %1$s（版本 %2$s）。请为需要的助手重新启用。</string>
+  <string name="extension_reimport_invalid">缺包状态已变、类型或 ID 不符，或版本低于记录。请重新选择匹配的原版或更高版本安装包。</string>
 </resources>

@@ -64,6 +64,7 @@ import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.common.ui.components.ConfirmDialog
 import me.rerere.rikkahub.common.ui.components.EmptyPlaceholder
+import me.rerere.rikkahub.core.data.db.entity.ExtensionEntity
 import me.rerere.rikkahub.data.extensions.ExtensionCreator
 import me.rerere.rikkahub.data.extensions.ExtensionDraftValidator
 import me.rerere.rikkahub.data.extensions.ExtensionImportExport
@@ -77,6 +78,7 @@ import me.rerere.rikkahub.data.extensions.ExtensionType
 import me.rerere.rikkahub.data.extensions.InstalledExtension
 import me.rerere.rikkahub.data.extensions.ExtensionZipReview
 import me.rerere.rikkahub.ui.components.extension.ExtensionPermissionDialog
+import me.rerere.rikkahub.ui.components.extension.packageReviewName
 import me.rerere.rikkahub.ui.components.extension.permissionUsesText
 import me.rerere.rikkahub.ui.components.ui.BetaBadge
 import me.rerere.rikkahub.ui.components.ui.ToastType
@@ -91,6 +93,12 @@ import org.koin.compose.koinInject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+/** Keep the exact row shown before opening SAF. Losing this snapshot requires another selection. */
+private data class PackageSelection(
+    val update: InstalledExtension? = null,
+    val missing: ExtensionEntity? = null,
+)
 
 /**
  * 拓展中心（发现 → 拓展中心，2026-11-20 补充需求第一章）：
@@ -110,7 +118,13 @@ fun ExtensionWorkshopPage(
     val context = LocalContext.current
     val toaster = LocalToaster.current
 
-    val extensions by registry.installedExtensions.collectAsState()
+    val installed by registry.installedExtensions.collectAsState()
+    val missingPackages by remember(installer) { installer.missingPackages() }.collectAsState(initial = emptyList())
+    // The two Room flows can arrive in either order during a repair.
+    val extensions = remember(installed, missingPackages) {
+        val missingIds = missingPackages.mapTo(hashSetOf()) { it.appId }
+        installed.filterNot { it.appId in missingIds }
+    }
 
     // 草稿列表（草稿箱 Tab + 我的拓展「有新版本开发中」角标共用）
     var drafts by remember { mutableStateOf(emptyList<ExtensionCreator.DraftMeta>()) }
@@ -139,7 +153,7 @@ fun ExtensionWorkshopPage(
     var removalReview by remember { mutableStateOf<ExtensionInstaller.RemovalReview?>(null) }
     var updating by remember { mutableStateOf(false) }
     var updateError by remember { mutableStateOf<String?>(null) }
-    var updateSelection by remember { mutableStateOf<InstalledExtension?>(null) }
+    var packageSelection by remember { mutableStateOf<PackageSelection?>(null) }
     var pendingPackage by remember { mutableStateOf<ExtensionZipReview?>(null) }
     // 卡片上直接发起卸载的目标（与详情抽屉内的卸载共用同一确认弹窗）
     var uninstallTarget by remember { mutableStateOf<InstalledExtension?>(null) }
@@ -169,9 +183,12 @@ fun ExtensionWorkshopPage(
         }.onSuccess { ext ->
             toaster.show(
                 message = context.getString(
-                    if (isUpdate) R.string.extension_toast_update_success
-                    else R.string.extension_toast_install_success,
-                    ext.name, ext.version,
+                    when {
+                        request.missing != null -> R.string.extension_reimport_success
+                        isUpdate -> R.string.extension_toast_update_success
+                        else -> R.string.extension_toast_install_success
+                    },
+                    packageReviewName(ext.name), ext.version,
                 ),
                 type = ToastType.Success,
             )
@@ -191,12 +208,13 @@ fun ExtensionWorkshopPage(
         tempFile.delete()
     }
 
-    suspend fun handlePackageUri(uri: android.net.Uri, selected: InstalledExtension?) {
+    suspend fun handlePackageUri(uri: android.net.Uri, selection: PackageSelection) {
+        val selected = selection.update
         if (selected == null) importing = true else updating = true
         try {
             val file = ExtensionImportExport.copyToTempFile(context, uri)
             try {
-                pendingPackage = installer.reviewZip(file, selected, extensions)
+                pendingPackage = installer.reviewZip(file, selected, extensions, missing = selection.missing)
             } catch (failure: Throwable) {
                 file.delete()
                 throw failure
@@ -211,16 +229,25 @@ fun ExtensionWorkshopPage(
         }
     }
 
-    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { scope.launch { handlePackageUri(it, null) } }
-    }
-
-    val updateLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        val selected = updateSelection
-        updateSelection = null
+    val packageLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val selected = packageSelection
+        packageSelection = null
         if (uri != null) {
-            if (selected == null) updateError = context.getString(R.string.extension_zip_changed)
+            // After recreation, never reinterpret a targeted request as a generic import.
+            if (selected == null) importError = context.getString(R.string.extension_zip_changed)
             else scope.launch { handlePackageUri(uri, selected) }
+        }
+    }
+    val canChoosePackage = !importing && !updating && !retrying && packageSelection == null &&
+        pendingPackage == null && upgrade == null
+    fun choosePackage(selection: PackageSelection) {
+        if (!canChoosePackage || packageSelection != null) return
+        packageSelection = selection
+        try {
+            packageLauncher.launch(arrayOf(ExtensionImportExport.MIME_TYPE, "application/octet-stream"))
+        } catch (_: android.content.ActivityNotFoundException) {
+            packageSelection = null
+            importError = context.getString(R.string.extension_import_failed)
         }
     }
 
@@ -236,10 +263,8 @@ fun ExtensionWorkshopPage(
                 navigationIcon = { BackButton() },
                 actions = {
                     IconButton(
-                        onClick = {
-                            importLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
-                        },
-                        enabled = !importing && !updating && updateSelection == null,
+                        onClick = { choosePackage(PackageSelection()) },
+                        enabled = canChoosePackage,
                     ) {
                         Icon(Icons.Rounded.Input, contentDescription = stringResource(R.string.extension_cd_import_package))
                     }
@@ -293,6 +318,11 @@ fun ExtensionWorkshopPage(
                     }
                 }) { Text(stringResource(R.string.extension_recovery_retry, id, pendingRecoveries.size)) }
             }
+            if (missingPackages.isNotEmpty() && pagerState.currentPage != 1) {
+                TextButton(onClick = { scope.launch { pagerState.animateScrollToPage(1) } }) {
+                    Text(stringResource(R.string.extension_reimport_hint, missingPackages.size))
+                }
+            }
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize(),
@@ -301,6 +331,9 @@ fun ExtensionWorkshopPage(
                     0 -> MarketTab()
                     1 -> InstalledExtensionsTab(
                         extensions = extensions,
+                        missingPackages = missingPackages,
+                        canChoosePackage = canChoosePackage,
+                        onReimport = { choosePackage(PackageSelection(missing = it)) },
                         drafts = drafts,
                         onOpenDetail = { sheetExtension = it },
                         onUninstall = {
@@ -472,11 +505,8 @@ fun ExtensionWorkshopPage(
                 item {
                     Spacer(Modifier.height(8.dp))
                     TextButton(
-                        onClick = {
-                            updateSelection = extension
-                            updateLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
-                        },
-                        enabled = !updating && !importing && updateSelection == null,
+                        onClick = { choosePackage(PackageSelection(update = extension)) },
+                        enabled = canChoosePackage,
                     ) {
                         Icon(Icons.Rounded.Refresh, contentDescription = null)
                         Spacer(Modifier.width(4.dp))
@@ -687,12 +717,15 @@ private fun MarketTab() {
 @Composable
 private fun InstalledExtensionsTab(
     extensions: List<InstalledExtension>,
+    missingPackages: List<ExtensionEntity>,
+    canChoosePackage: Boolean,
+    onReimport: (ExtensionEntity) -> Unit,
     drafts: List<ExtensionCreator.DraftMeta>,
     onOpenDetail: (InstalledExtension) -> Unit,
     onUninstall: (InstalledExtension) -> Unit,
 ) {
     val draftByAppId = remember(drafts) { drafts.associateBy { it.appId } }
-    if (extensions.isEmpty()) {
+    if (extensions.isEmpty() && missingPackages.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize()) {
             EmptyPlaceholder(
                 text = stringResource(R.string.extension_installed_empty),
@@ -706,6 +739,26 @@ private fun InstalledExtensionsTab(
         modifier = Modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
     ) {
+        items(missingPackages, key = { "missing:${it.appId}" }) { missing ->
+            Card(
+                shape = AppShapes.CardMedium,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(packageReviewName(missing.name), style = MaterialTheme.typography.titleMedium)
+                    TypeTag(missing.extensionType)
+                    Text("${missing.appId} · v${missing.version}", style = MaterialTheme.typography.labelSmall)
+                    Text(stringResource(R.string.extension_reimport_missing),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(onClick = { onReimport(missing) }, enabled = canChoosePackage) {
+                        Icon(Icons.Rounded.Input, contentDescription = null)
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(R.string.extension_reimport_choose))
+                    }
+                }
+            }
+        }
         items(extensions, key = { it.appId }) { extension ->
             val activeDraft = draftByAppId[extension.appId]
             Card(

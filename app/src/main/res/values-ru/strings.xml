@@ -1227,4 +1227,16 @@
   <string name="extension_trial_stale">Предыдущая успешная проверка неприменима к этой версии</string>
   <string name="extension_trial_previous_failure">Предыдущая версия не прошла проверку. Текущая версия ещё не проверена.</string>
   <string name="extension_trial_not_read">Из разрешённого источника прочитаны не все выбранные поля</string>
+  <string name="extension_reimport_hint">Отсутствуют пакеты расширений (%1$d). Посмотреть</string>
+  <string name="extension_reimport_missing">Пакет отсутствует. Выберите файл .evolia или ZIP из надёжного источника с той же или более новой версией.</string>
+  <string name="extension_reimport_choose">Выбрать ZIP для повторного импорта</string>
+  <string name="extension_reimport_action">Повторный импорт</string>
+  <string name="extension_reimport_compare">В записи: %1$s (версия %2$s)\nВыбранный ZIP: %3$s (версия %4$s)\nID: %5$s\nВерсия схемы данных пакета: %6$d</string>
+  <string name="extension_reimport_source">Совпадение ID не подтверждает источник. Устанавливайте только пакеты, которым доверяете.</string>
+  <string name="extension_reimport_impact">Прежние разрешения и выбор ассистентов не сохранятся. Действия с имеющимися данными нужно подтвердить отдельно. После установки снова включите расширение для нужных ассистентов.</string>
+  <string name="extension_reimport_grant">Предоставить все указанные выше разрешения</string>
+  <string name="extension_reimport_data">Совпадение схемы данных не подтверждает источник пакета. Разрешайте доступ к имеющимся записям, только если доверяете пакету.</string>
+  <string name="extension_reimport_confirm_data">Разрешить доступ и установить</string>
+  <string name="extension_reimport_success">Повторно импортировано расширение %1$s (версия %2$s). Включите его для нужных ассистентов.</string>
+  <string name="extension_reimport_invalid">Состояние пакета изменилось, тип или ID не совпадает либо версия старее указанной в записи. Выберите исходный пакет или подходящую более новую версию.</string>
 </resources>

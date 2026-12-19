@@ -185,6 +185,25 @@ class ExtensionRulesTest {
         operationState = ExtensionInstallOperationState.FILES_STAGED,
     )
 
+    @Test fun missingPackageRecoveryUsesCommitStateEvenWhenVersionsMatch() {
+        for (version in listOf("1", "2")) {
+            val staged = update.copy(operationType = "REIMPORT", targetVersion = version,
+                dataMode = "EMPTY", targetFileDigest = "target")
+            val switched = staged.copy(operationState = ExtensionInstallOperationState.FILES_SWITCHED)
+            val committed = staged.copy(operationState = ExtensionInstallOperationState.DATABASE_COMMITTED)
+            for (op in listOf(staged, switched)) {
+                assertEquals(RecoveryAction.CLEANUP_STAGING, ExtensionRules.decideRecovery(op, "1", null, null))
+                assertEquals(RecoveryAction.REMOVE_NEW_INSTALL, ExtensionRules.decideRecovery(op, "1", version, null))
+                assertEquals(RecoveryAction.KEEP_PENDING, ExtensionRules.decideRecovery(op, "1", version, "1"))
+                assertEquals(RecoveryAction.KEEP_PENDING, ExtensionRules.decideRecovery(op, null, version, null))
+            }
+            assertEquals(RecoveryAction.FINISH_CLEANUP, ExtensionRules.decideRecovery(committed, version, version, null))
+            assertEquals(RecoveryAction.KEEP_PENDING, ExtensionRules.decideRecovery(committed, version, null, null))
+            assertEquals(RecoveryAction.KEEP_PENDING,
+                ExtensionRules.decideRecovery(committed.copy(targetFileDigest = null), version, version, null))
+        }
+    }
+
     @Test fun recoveryUsesCommittedVersionsAcrossBothRenameWindows() {
         assertEquals(RecoveryAction.CLEANUP_STAGING, ExtensionRules.decideRecovery(update, "1", "1", null))
         assertEquals(RecoveryAction.RESTORE_OLD_VERSION, ExtensionRules.decideRecovery(update, "1", null, "1"))

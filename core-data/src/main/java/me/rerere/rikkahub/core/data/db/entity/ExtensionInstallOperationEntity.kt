@@ -22,7 +22,7 @@ data class ExtensionInstallOperationEntity(
     val operationId: String,
     @ColumnInfo("app_id")
     val appId: String,
-    /** INSTALL / UPDATE / UNINSTALL */
+    /** INSTALL / UPDATE / REIMPORT (registration exists, installed directory absent) / UNINSTALL */
     @ColumnInfo("operation_type")
     val operationType: String,
     @ColumnInfo("old_version")

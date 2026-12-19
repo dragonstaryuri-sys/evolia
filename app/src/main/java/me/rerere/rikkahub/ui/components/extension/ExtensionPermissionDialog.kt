@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -46,6 +47,14 @@ internal fun permissionUsesText(context: Context, uses: Collection<PermissionUse
         context.getString(R.string.extension_scope_row, label, permissions.joinToString { permissionDisplayName(context, it.permission) })
     }
 
+// Keep untrusted display names from adding fake rows or changing the direction of review labels.
+private val reviewControlChars = Regex("""[\p{Cc}\p{Zl}\p{Zp}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]""")
+
+internal fun packageReviewName(name: String): String {
+    val display = if (name.length > 96) name.take(96).dropLastWhile { it.isHighSurrogate() } + "…" else name
+    return display.replace(reviewControlChars, " ")
+}
+
 /** Installing and granting access are independent decisions, even for a permission-free update. */
 @Composable
 internal fun ExtensionPermissionDialog(
@@ -54,7 +63,12 @@ internal fun ExtensionPermissionDialog(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    val action = stringResource(if (request.target != null) R.string.extension_action_update else R.string.extension_action_install)
+    val missing = request.missing
+    val action = stringResource(when {
+        missing != null -> R.string.extension_reimport_action
+        request.target != null -> R.string.extension_action_update
+        else -> R.string.extension_action_install
+    })
     var grant by remember(request) { mutableStateOf(false) }
     val declared = ExtensionRules.uses(request.manifest)
     ConfirmDialog(
@@ -65,15 +79,24 @@ internal fun ExtensionPermissionDialog(
         dismissText = stringResource(R.string.cancel),
         content = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.extension_zip_review, request.manifest.name, request.manifest.appId,
-                    request.target?.version ?: "—", request.manifest.version,
-                    request.target?.storageSchemaVersion?.toString() ?: "—", request.manifest.storage?.schemaVersion ?: 1))
+                if (missing != null) {
+                    Text(stringResource(R.string.extension_reimport_source), color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.extension_reimport_compare, packageReviewName(missing.name),
+                        missing.version, packageReviewName(request.manifest.name), request.manifest.version,
+                        request.manifest.appId, request.manifest.storage?.schemaVersion ?: 1))
+                    Text(stringResource(R.string.extension_reimport_impact))
+                } else {
+                    Text(stringResource(R.string.extension_zip_review, packageReviewName(request.manifest.name), request.manifest.appId,
+                        request.target?.version ?: "—", request.manifest.version,
+                        request.target?.storageSchemaVersion?.toString() ?: "—", request.manifest.storage?.schemaVersion ?: 1))
+                }
                 Text(stringResource(R.string.extension_info_permissions))
                 Text(if (declared.isEmpty()) stringResource(R.string.extension_none) else permissionUsesText(context, declared))
                 if (request.addedUses.isNotEmpty()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = grant, onCheckedChange = { grant = it })
-                        Text(stringResource(R.string.extension_scope_grant, permissionUsesText(context, request.addedUses)))
+                        Text(if (missing != null) stringResource(R.string.extension_reimport_grant)
+                            else stringResource(R.string.extension_scope_grant, permissionUsesText(context, request.addedUses)))
                     }
                 }
             }

@@ -1366,4 +1366,16 @@ Agent 保存的未發佈節目會出現在這裡</string>
   <string name="extension_trial_stale">先前通過的結果不適用於目前版本</string>
   <string name="extension_trial_previous_failure">舊版試跑失敗，目前版本尚未驗證</string>
   <string name="extension_trial_not_read">未從已授權來源讀到全部所選欄位</string>
+  <string name="extension_reimport_hint">有 %1$d 個擴充功能缺少安裝套件，前往查看</string>
+  <string name="extension_reimport_missing">缺少安裝套件。請選擇來源可信、與記錄版本相同或較新的 .evolia 或 ZIP 擴充套件。</string>
+  <string name="extension_reimport_choose">選擇 ZIP 重新匯入</string>
+  <string name="extension_reimport_action">重新匯入</string>
+  <string name="extension_reimport_compare">原記錄：%1$s（版本 %2$s）\n所選 ZIP：%3$s（版本 %4$s）\n擴充功能 ID：%5$s\n新套件資料結構版本：%6$d</string>
+  <string name="extension_reimport_source">ID 相同無法證明來源一致。請只安裝你信任的套件。</string>
+  <string name="extension_reimport_impact">原有授權和助理選擇不會保留。若已有資料，需另行確認處理方式。安裝後請為需要的助理重新啟用擴充功能。</string>
+  <string name="extension_reimport_grant">授予上方列出的所有權限</string>
+  <string name="extension_reimport_data">資料結構相符無法證明套件的來源。請只在信任此套件時，允許它使用已有記錄。</string>
+  <string name="extension_reimport_confirm_data">允許使用記錄並安裝</string>
+  <string name="extension_reimport_success">已重新匯入 %1$s（版本 %2$s）。請為需要的助理重新啟用。</string>
+  <string name="extension_reimport_invalid">缺少套件的狀態已變更、類型或 ID 不符，或版本低於記錄。請重新選擇相符的原版或較新版本套件。</string>
 </resources>
