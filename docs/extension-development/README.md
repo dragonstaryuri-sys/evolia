@@ -2,7 +2,7 @@
 
 **设计结论**　沿用用户确认的 `ext_dev(op, args)` 单入口。主 Agent 通过 `open` 真正创建或恢复草稿，宿主返回当前阶段用法。编辑、自测和用户体验共用一个由宿主管理的工作区。校验、运行证据、授权和安装共同指向一份不可变候选内容。发布沿用现有扩展体系，默认不向其他助手授予使用权。
 
-基线为 [master · 2742ee89](https://github.com/dragonstaryuri-sys/evolia/commit/2742ee8927254c49902f570e62630571e4efbd26)。**[阶段 12–15 修复与验收](phase12-15.md)** 汇总当前 Debug 实现、设备回放和限制。[前期交付记录](delivery.md) 保留阶段 0–7 的测量和文件清单。下文保留最初设计与职责划分，历史审查和分阶段记录仅描述当时的代码。首次运行只需安装匹配设备的 Debug 主 APK，在主助手工具中启用扩展开发。详见[单 APK Python 验证](../../tools/python-single-apk/README.md)。
+基线为 [master · 2742ee89](https://github.com/dragonstaryuri-sys/evolia/commit/2742ee8927254c49902f570e62630571e4efbd26)。[备份恢复、迁移与双草稿验证](backup-and-migration.md) 记录阶段 16、18、19 的实现与限制。[阶段 12–15 修复与验收](phase12-15.md) 保留此前 Debug 验收基线。[前期交付记录](delivery.md) 保留阶段 0–7 的测量和文件清单。下文保留最初设计与职责划分，历史审查和分阶段记录仅描述当时的代码。首次运行只需安装匹配设备的 Debug 主 APK，在主助手工具中启用扩展开发。详见[单 APK Python 验证](../../tools/python-single-apk/README.md)。
 
 | 阅读目的 | 文档 |
 |---|---|
@@ -17,7 +17,8 @@
 | 复核中断恢复、Python 隔离、页面交互和脚本测试 | [09　阶段 2C 与运行验证](runtime-results.md) |
 | 使用、验收、复查变更及风险 | [10　前期交付与验收](delivery.md) |
 | 查看第一次审查后的修正 | [11　阶段 8–11 优化](optimization-results.md) |
-| 复审反例、当前行为与分发条件 | [12　阶段 12–15 修复与验收](phase12-15.md) |
+| 复审反例与分发条件 | [12　阶段 12–15 修复与验收](phase12-15.md) |
+| 个人备份、缺包处置、大批量迁移与草稿复测 | [13　阶段 16、18、19](backup-and-migration.md) |
 
 ## 1. 产品范围和成功条件
 
