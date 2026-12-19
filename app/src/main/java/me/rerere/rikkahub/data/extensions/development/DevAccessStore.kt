@@ -1,0 +1,91 @@
+package me.rerere.rikkahub.data.extensions.development
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
+import me.rerere.rikkahub.BuildConfig
+import me.rerere.rikkahub.data.ai.tools.python.PythonWorkerClient
+import java.io.IOException
+import kotlin.uuid.Uuid
+
+/** One instance per SettingsStore. No assistant exports, settings backups or developer-mode override. */
+class DevAccessStore internal constructor(store: DataStore<Preferences>?) : LocalAssistantAccess(store) {
+    companion object {
+        private const val FILE = "extension_development.preferences_pb"
+
+        fun forApp(context: Context): DevAccessStore {
+            val verified = BuildConfig.DEBUG && runCatching { PythonWorkerClient(context).available() }.getOrDefault(false)
+            if (!verified) return DevAccessStore(null)
+            return DevAccessStore(PreferenceDataStoreFactory.create { File(context.noBackupFilesDir, FILE) })
+        }
+    }
+}
+
+/** Each permission has its own local file, observable state and revocation epoch. */
+open class LocalAssistantAccess internal constructor(private val store: DataStore<Preferences>?) {
+    companion object {
+        private val OWNER = stringPreferencesKey("authorized_main_id")
+        internal fun pythonNetwork(context: Context) = LocalAssistantAccess(
+            PreferenceDataStoreFactory.create { File(context.noBackupFilesDir, "python_network.preferences_pb") }
+        )
+    }
+
+    val runtimeReady get() = store != null
+    private val lock = Mutex()
+    private val state = MutableStateFlow(DevGrant())
+    val grant = state.asStateFlow()
+
+    /** Called before publishing an actual settings snapshot, never from the startup cache. */
+    suspend fun bindMain(mainId: Uuid?) {
+        val storage = store ?: return
+        lock.withLock {
+            val old = state.value
+            if (old.epoch != 0L && old.mainId == mainId) return
+            val revoked = DevGrant(mainId, epoch = old.epoch + 1)
+            state.value = revoked
+            try {
+                val saved = storage.edit { prefs ->
+                    // Only the first real snapshot may restore a local grant after process restart.
+                    if (old.epoch != 0L || mainId == null || prefs[OWNER] != mainId.toString()) {
+                        prefs.remove(OWNER)
+                    }
+                }
+                state.value = revoked.copy(enabled = mainId != null && saved[OWNER] == mainId.toString())
+            } catch (_: IOException) {
+                state.value = revoked.copy(storageError = true)
+            }
+        }
+    }
+
+    /** Reject stale UI callbacks. Revoke before disk I/O and grant only after a successful edit. */
+    suspend fun setEnabled(assistantId: Uuid, expectedEpoch: Long, enabled: Boolean) {
+        val storage = store ?: return
+        lock.withLock {
+            val old = state.value
+            if (old.mainId != assistantId || old.epoch != expectedEpoch) return
+            if (old.enabled == enabled && !old.storageError) return
+            val revoked = DevGrant(assistantId, epoch = old.epoch + 1)
+            state.value = revoked
+            withContext(NonCancellable) {
+                try {
+                    storage.edit { prefs ->
+                        if (enabled) prefs[OWNER] = assistantId.toString() else prefs.remove(OWNER)
+                    }
+                    state.value = revoked.copy(enabled = enabled)
+                } catch (_: IOException) {
+                    state.value = revoked.copy(storageError = true)
+                }
+            }
+        }
+    }
+}

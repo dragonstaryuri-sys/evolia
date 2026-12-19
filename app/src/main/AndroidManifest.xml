@@ -79,6 +79,12 @@
 <!--        android:name="google_analytics_default_allow_analytics_storage"-->
 <!--        android:value="false" />-->
 
+    <service
+        android:name=".data.ai.tools.python.IsolatedPythonService"
+        android:exported="false"
+        android:isolatedProcess="true"
+        android:process=":python" />
+
     <!-- Support for per-app language settings -->
     <service
         android:name="androidx.appcompat.app.AppLocalesMetadataHolderService"

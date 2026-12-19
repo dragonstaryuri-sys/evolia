@@ -43,8 +43,6 @@ import me.rerere.rikkahub.service.voice.VoiceCallManager
 import java.util.concurrent.TimeUnit
 import org.koin.androidx.workmanager.koin.workManagerFactory
 import org.koin.core.context.startKoin
-import com.chaquo.python.Python
-import com.chaquo.python.android.AndroidPlatform
 import com.tencent.bugly.crashreport.CrashReport
 import java.time.Instant
 import java.time.LocalDate
@@ -56,6 +54,8 @@ private const val TAG = "EvoliaApp"
 class EvoliaApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        // Isolated script workers must never initialize the host graph, storage or schedulers.
+        if (android.os.Process.isIsolated() || Application.getProcessName() == "$packageName:draft_web") return
         Log.d(TAG, "Application onCreate started!")
 
         // 安全初始化：从 BuildConfig 读取由 local.properties 注入的 ID
@@ -81,10 +81,6 @@ class EvoliaApp : Application() {
             get<me.rerere.rikkahub.service.notification.AiUnreadNotificationManager>().start()
         }.onFailure {
             Log.e(TAG, "AiUnreadNotificationManager start failed", it)
-        }
-
-        if (!Python.isStarted()) {
-            Python.start(AndroidPlatform(this))
         }
 
         DatabaseUtil.setCursorWindowSize(16 * 1024 * 1024)

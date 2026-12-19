@@ -1,3 +1,5 @@
+import com.android.build.api.artifact.SingleArtifact
+import javax.inject.Inject
 import org.apache.tools.ant.taskdefs.condition.Os
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
@@ -187,6 +189,8 @@ android {
     }
     androidResources {
         generateLocaleConfig = true
+        // zipimport initializes encodings and the Java bridge before zlib is available.
+        noCompress += listOf("py", "pyc")
     }
     applicationVariants.all {
         outputs.all {
@@ -437,4 +441,41 @@ dependencies {
     androidTestImplementation(libs.androidx.ui.test.junit4)
     debugImplementation(libs.androidx.ui.tooling)
     debugImplementation(libs.androidx.ui.test.manifest)
+}
+
+// Transform only the merged Python distribution. The regular plugin still resolves wheels,
+// compiles sources and supplies CPython + the Java bridge for the selected variant.
+abstract class PackageIsolatedPython : DefaultTask() {
+    @get:InputDirectory @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val merged: DirectoryProperty
+    @get:InputDirectory @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val scripts: DirectoryProperty
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE)
+    abstract val interpreter: RegularFileProperty
+    @get:OutputDirectory abstract val assets: DirectoryProperty
+    @get:OutputDirectory abstract val jni: DirectoryProperty
+    @get:Inject abstract val processes: ExecOperations
+
+    @TaskAction fun assemble() {
+        val args = interpreter.get().asFile.readLines().filter { it.isNotBlank() }
+        processes.exec {
+            commandLine(args + listOf(
+                scripts.file("package_runtime.py").get().asFile.absolutePath,
+                merged.get().asFile.absolutePath, assets.get().asFile.absolutePath, jni.get().asFile.absolutePath
+            ))
+        }
+    }
+}
+
+androidComponents.onVariants { variant ->
+    val name = variant.name
+    val task = tasks.register<PackageIsolatedPython>("isolate${name.replaceFirstChar { it.uppercase() }}Python") {
+        scripts.set(layout.projectDirectory.dir("src/isolated"))
+        interpreter.set(layout.buildDirectory.file("python/findCommand/$name/command.txt"))
+        dependsOn("find${name.replaceFirstChar { it.uppercase() }}PythonCommand")
+    }
+    variant.artifacts.use(task)
+        .wiredWithDirectories(PackageIsolatedPython::merged, PackageIsolatedPython::assets)
+        .toTransform(SingleArtifact.ASSETS)
+    variant.sources.jniLibs!!.addGeneratedSourceDirectory(task, PackageIsolatedPython::jni)
 }
