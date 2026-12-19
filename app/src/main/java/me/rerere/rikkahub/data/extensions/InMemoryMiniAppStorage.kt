@@ -59,6 +59,12 @@ class InMemoryMiniAppStorage(
         }
     }
 
+    /** Missing required fields outside the user's selection stay absent. Normal writes still validate. */
+    internal fun seedProjection(collection: String, data: JsonObject) {
+        requireCollection(collection)
+        synchronized(lock) { records[key(collection, Uuid.random().toString())] = data }
+    }
+
     override suspend fun insert(appId: String, collection: String, data: JsonObject): String {
         val declared = requireCollection(collection)
         validateData(declared, data)

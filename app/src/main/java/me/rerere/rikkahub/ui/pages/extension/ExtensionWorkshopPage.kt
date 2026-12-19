@@ -17,8 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
@@ -38,7 +37,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -70,13 +68,16 @@ import me.rerere.rikkahub.data.extensions.ExtensionCreator
 import me.rerere.rikkahub.data.extensions.ExtensionDraftValidator
 import me.rerere.rikkahub.data.extensions.ExtensionImportExport
 import me.rerere.rikkahub.data.extensions.ExtensionInstaller
+import me.rerere.rikkahub.data.extensions.DataUpgradeApproval
+import me.rerere.rikkahub.data.extensions.DataUpgradeRequired
 import me.rerere.rikkahub.data.extensions.ExtensionRegistry
+import me.rerere.rikkahub.data.extensions.ExtensionRules
 import me.rerere.rikkahub.data.extensions.ExtensionSourceType
 import me.rerere.rikkahub.data.extensions.ExtensionType
 import me.rerere.rikkahub.data.extensions.InstalledExtension
+import me.rerere.rikkahub.data.extensions.ExtensionZipReview
 import me.rerere.rikkahub.ui.components.extension.ExtensionPermissionDialog
-import me.rerere.rikkahub.ui.components.extension.PendingExtensionPermissionRequest
-import me.rerere.rikkahub.ui.components.extension.permissionDisplayName
+import me.rerere.rikkahub.ui.components.extension.permissionUsesText
 import me.rerere.rikkahub.ui.components.ui.BetaBadge
 import me.rerere.rikkahub.ui.components.ui.ToastType
 
@@ -87,7 +88,6 @@ import me.rerere.rikkahub.ui.components.nav.OneUITopAppBar
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.theme.AppShapes
 import org.koin.compose.koinInject
-import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -113,11 +113,14 @@ fun ExtensionWorkshopPage(
     val extensions by registry.installedExtensions.collectAsState()
 
     // 草稿列表（草稿箱 Tab + 我的拓展「有新版本开发中」角标共用）
-    var drafts by remember { mutableStateOf(creator.listDrafts()) }
+    var drafts by remember { mutableStateOf(emptyList<ExtensionCreator.DraftMeta>()) }
     var refreshKey by remember { mutableIntStateOf(0) }
+    var pendingRecoveries by remember { mutableStateOf(emptyList<String>()) }
+    var retrying by remember { mutableStateOf(false) }
     // 返回本页 / 删除草稿 / 新建草稿后刷新
     androidx.compose.runtime.LaunchedEffect(refreshKey) {
-        withContext(Dispatchers.IO) { drafts = creator.listDrafts() }
+        drafts = creator.listDrafts()
+        pendingRecoveries = installer.pendingRecoveries()
     }
 
     val pagerState = rememberPagerState { 3 }
@@ -133,29 +136,35 @@ fun ExtensionWorkshopPage(
     var sheetExtension by remember { mutableStateOf<InstalledExtension?>(null) }
     var showUninstallDialog by remember { mutableStateOf(false) }
     var uninstallDeleteData by remember { mutableStateOf(false) }
+    var removalReview by remember { mutableStateOf<ExtensionInstaller.RemovalReview?>(null) }
     var updating by remember { mutableStateOf(false) }
     var updateError by remember { mutableStateOf<String?>(null) }
-    // 安装/更新权限确认（2026-11-19）：安装前预扫描 manifest，需要新授权的
-    // 权限先弹窗；被拒则放弃本次安装/更新
-    var pendingPermissionRequest by remember { mutableStateOf<PendingExtensionPermissionRequest?>(null) }
+    var updateSelection by remember { mutableStateOf<InstalledExtension?>(null) }
+    var pendingPackage by remember { mutableStateOf<ExtensionZipReview?>(null) }
     // 卡片上直接发起卸载的目标（与详情抽屉内的卸载共用同一确认弹窗）
     var uninstallTarget by remember { mutableStateOf<InstalledExtension?>(null) }
     // 二次确认删除的草稿（草稿箱 Tab）
     var draftDeleteTarget by remember { mutableStateOf<ExtensionCreator.DraftMeta?>(null) }
     // 导出选项弹窗（2026-11-20 补充需求第五章：导出时选择二次开发权限）
-    var showExportDialog by remember { mutableStateOf(false) }
-    var exportAllowModification by remember { mutableStateOf(true) }
     // 待导出的目标（弹窗确认后交给 SAF launcher）
     var exportTarget by remember { mutableStateOf<InstalledExtension?>(null) }
 
-    /** 安装临时包并按结果提示；[grantNewPermissions] = 用户已在弹窗中同意授权 */
-    suspend fun installZipPackage(tempFile: File, isUpdate: Boolean, grantNewPermissions: Boolean) {
+    var upgrade by remember { mutableStateOf<PendingDataUpgrade?>(null) }
+    upgrade?.let { ExtensionDataUpgradeDialog(it, installer) { upgrade = null } }
+
+    suspend fun installZipPackage(
+        request: ExtensionZipReview, grantNewPermissions: Boolean, approval: DataUpgradeApproval? = null,
+    ) {
+        val tempFile = request.file
+        val isUpdate = request.isUpdate
         if (isUpdate) updating = true else importing = true
         runCatching {
             installer.installFromZip(
                 zipFile = tempFile,
                 sourceType = ExtensionSourceType.LOCAL_IMPORT,
                 grantNewPermissions = grantNewPermissions,
+                approval = approval,
+                review = request,
             )
         }.onSuccess { ext ->
             toaster.show(
@@ -167,6 +176,14 @@ fun ExtensionWorkshopPage(
                 type = ToastType.Success,
             )
         }.onFailure { e ->
+            refreshKey++
+            if (e is DataUpgradeRequired) {
+                upgrade = PendingDataUpgrade(e.review, cancel = { tempFile.delete() }) { confirmed ->
+                    scope.launch { installZipPackage(request, grantNewPermissions, confirmed) }
+                }
+                if (isUpdate) updating = false else importing = false
+                return
+            }
             if (isUpdate) updateError = e.message ?: context.getString(R.string.extension_update_failed)
             else importError = e.message ?: context.getString(R.string.extension_import_failed)
         }
@@ -174,80 +191,37 @@ fun ExtensionWorkshopPage(
         tempFile.delete()
     }
 
-    /** 导入 .evolia：复制 → 预扫描权限 → 无新增权限直接安装，否则弹权限确认 */
-    suspend fun handlePackageUri(uri: android.net.Uri, isUpdate: Boolean) {
-        val tempFile = runCatching { ExtensionImportExport.copyToTempFile(context, uri) }
-            .onFailure { e ->
-                if (isUpdate) updateError = e.message ?: context.getString(R.string.extension_update_failed)
-                else importError = e.message ?: context.getString(R.string.extension_import_failed)
+    suspend fun handlePackageUri(uri: android.net.Uri, selected: InstalledExtension?) {
+        if (selected == null) importing = true else updating = true
+        try {
+            val file = ExtensionImportExport.copyToTempFile(context, uri)
+            try {
+                pendingPackage = installer.reviewZip(file, selected, extensions)
+            } catch (failure: Throwable) {
+                file.delete()
+                throw failure
             }
-            .getOrNull() ?: return
-        val manifest = ExtensionImportExport.readManifestFromZip(tempFile)
-        if (manifest == null) {
-            // 预扫描失败：交给 Installer 完整校验，由其给出准确错误
-            installZipPackage(tempFile, isUpdate, grantNewPermissions = false)
-            return
-        }
-        val needGrant = ExtensionImportExport.permissionsNeedingGrant(manifest, extensions)
-        if (needGrant.isEmpty()) {
-            installZipPackage(tempFile, isUpdate, grantNewPermissions = false)
-        } else {
-            pendingPermissionRequest = PendingExtensionPermissionRequest(
-                manifest = manifest,
-                permissions = needGrant,
-                isUpdate = isUpdate,
-                tempZipFile = tempFile,
-            )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (selected != null) updateError = e.message ?: context.getString(R.string.extension_update_failed)
+            else importError = e.message ?: context.getString(R.string.extension_import_failed)
+        } finally {
+            if (selected == null) importing = false else updating = false
         }
     }
 
-    val importLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        uri?.let { scope.launch { handlePackageUri(it, isUpdate = false) } }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let { scope.launch { handlePackageUri(it, null) } }
     }
 
-    val exportLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/zip")
-    ) { uri ->
-        val target = exportTarget
-        if (uri != null && target != null) {
-            val allowModification = exportAllowModification
-            scope.launch {
-                runCatching {
-                    val tempFile = File(context.cacheDir, "export_${target.appId.takeLast(8)}.evolia")
-                    withContext(Dispatchers.IO) {
-                        ExtensionImportExport.exportToZip(
-                            context = context,
-                            appId = target.appId,
-                            targetFile = tempFile,
-                            allowModification = allowModification,
-                        )
-                    }
-                    context.contentResolver.openOutputStream(uri)?.use { out ->
-                        tempFile.inputStream().use { input -> input.copyTo(out) }
-                    }
-                    tempFile.delete()
-                }.onSuccess {
-                    toaster.show(
-                        message = context.getString(R.string.extension_toast_export_success),
-                        type = ToastType.Success,
-                    )
-                }.onFailure { e ->
-                    toaster.show(
-                        message = context.getString(R.string.extension_toast_export_failed, e.message ?: ""),
-                        type = ToastType.Error,
-                    )
-                }
-            }
+    val updateLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val selected = updateSelection
+        updateSelection = null
+        if (uri != null) {
+            if (selected == null) updateError = context.getString(R.string.extension_zip_changed)
+            else scope.launch { handlePackageUri(uri, selected) }
         }
-        exportTarget = null
-    }
-
-    val updateLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        uri?.let { scope.launch { handlePackageUri(it, isUpdate = true) } }
     }
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -265,7 +239,7 @@ fun ExtensionWorkshopPage(
                         onClick = {
                             importLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
                         },
-                        enabled = !importing,
+                        enabled = !importing && !updating && updateSelection == null,
                     ) {
                         Icon(Icons.Rounded.Input, contentDescription = stringResource(R.string.extension_cd_import_package))
                     }
@@ -301,6 +275,24 @@ fun ExtensionWorkshopPage(
         },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            pendingRecoveries.firstOrNull()?.let { id ->
+                TextButton(enabled = !retrying, onClick = {
+                    retrying = true
+                    scope.launch {
+                        try {
+                            for (appId in pendingRecoveries) {
+                                try { installer.retryRecovery(appId) }
+                                catch (_: ExtensionInstaller.InstallException) {
+                                    updateError = context.getString(R.string.extension_recovery_help, appId)
+                                }
+                            }
+                        } finally {
+                            refreshKey++
+                            retrying = false
+                        }
+                    }
+                }) { Text(stringResource(R.string.extension_recovery_retry, id, pendingRecoveries.size)) }
+            }
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize(),
@@ -327,13 +319,11 @@ fun ExtensionWorkshopPage(
     }
 
     // ---------- 扩展管理抽屉（权限 / 开发新版本 / 更新 / 导出 / 卸载 / 打开） ----------
-    val sheetPermissions = remember(sheetExtension) {
-        sheetExtension?.let { ext ->
-            (ext.manifest.permissions + ext.tools.flatMap { it.permissions }).distinct()
-        } ?: emptyList()
-    }
     val sheetDraft = sheetExtension?.let { ext -> drafts.firstOrNull { it.appId == ext.appId } }
     sheetExtension?.let { extension ->
+        val current = extensions.singleOrNull { it.appId == extension.appId &&
+            it.installedAt == extension.installedAt && it.version == extension.version }
+        val sheetPermissions = ExtensionRules.uses(extension.manifest)
         ModalBottomSheet(
             onDismissRequest = { sheetExtension = null },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -359,7 +349,7 @@ fun ExtensionWorkshopPage(
                             }
                         )
                         InfoRow(stringResource(R.string.extension_info_source), sourceLabel(extension.sourceType))
-                        // 2026-11-20：二次开发权限随包展示（能力层判定见 ExtensionCreator.requireEditable）
+                        // 二次开发权限随包展示，工作区操作会再次核对实际安装记录。
                         InfoRow(
                             stringResource(R.string.extension_info_modification),
                             if (extension.manifest.isModificationAllowed) {
@@ -368,12 +358,24 @@ fun ExtensionWorkshopPage(
                                 stringResource(R.string.extension_modification_denied)
                             }
                         )
-                        // 2026-11-19：权限改为基本信息内只读展示（授权状态见设置-小应用）
-                        InfoRow(
-                            stringResource(R.string.extension_info_permissions),
-                            sheetPermissions.ifEmpty { listOf(context.getString(R.string.extension_none)) }
-                                .joinToString(", ") { permissionDisplayName(context, it) }
-                        )
+                        Text(stringResource(R.string.extension_info_permissions))
+                        if (sheetPermissions.isEmpty()) Text(stringResource(R.string.extension_none))
+                        sheetPermissions.forEach { use ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                androidx.compose.material3.Checkbox(
+                                    checked = use.key in current?.grantedKeys.orEmpty(),
+                                    enabled = current != null,
+                                    onCheckedChange = { granted ->
+                                        if (current != null) scope.launch {
+                                            if (!registry.grantPermission(current, use, granted)) {
+                                                updateError = context.getString(R.string.extension_zip_changed)
+                                            }
+                                        }
+                                    },
+                                )
+                                Text(permissionUsesText(context, listOf(use)))
+                            }
+                        }
                         InfoRow(
                             stringResource(R.string.extension_info_installed_at),
                             SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
@@ -402,14 +404,13 @@ fun ExtensionWorkshopPage(
                                 scope.launch {
                                     runCatching {
                                         withContext(Dispatchers.IO) {
-                                            creator.createDraftFromInstalled(extension.appId)
+                                            creator.createDraftFromInstalled(extension.appId, extension.version)
                                         }
                                     }.onSuccess { meta ->
                                         navController.navigate(Screen.ExtensionCreator(meta.draftId))
                                     }.onFailure { e ->
                                         toaster.show(
-                                            message = e.message
-                                                ?: context.getString(R.string.extension_toast_create_dev_failed),
+                                            message = context.getString(workspaceErrorText(e)),
                                             type = ToastType.Error,
                                         )
                                     }
@@ -472,9 +473,10 @@ fun ExtensionWorkshopPage(
                     Spacer(Modifier.height(8.dp))
                     TextButton(
                         onClick = {
+                            updateSelection = extension
                             updateLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
                         },
-                        enabled = !updating,
+                        enabled = !updating && !importing && updateSelection == null,
                     ) {
                         Icon(Icons.Rounded.Refresh, contentDescription = null)
                         Spacer(Modifier.width(4.dp))
@@ -483,8 +485,7 @@ fun ExtensionWorkshopPage(
                     TextButton(
                         onClick = {
                             exportTarget = extension
-                            exportAllowModification = true
-                            showExportDialog = true
+                            sheetExtension = null
                         },
                     ) {
                         Icon(Icons.Rounded.FileUpload, contentDescription = null)
@@ -501,70 +502,8 @@ fun ExtensionWorkshopPage(
         }
     }
 
-    // ---------- 导出选项弹窗（二次开发权限随包携带） ----------
-    if (showExportDialog) {
-        AlertDialog(
-            onDismissRequest = { showExportDialog = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            shape = AppShapes.Dialog,
-            title = { Text(stringResource(R.string.extension_export_package)) },
-            text = {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    Text(
-                        stringResource(R.string.extension_export_dialog_body),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth().clickable { exportAllowModification = true },
-                    ) {
-                        RadioButton(selected = exportAllowModification, onClick = { exportAllowModification = true })
-                        Column {
-                            Text(stringResource(R.string.extension_export_allow), style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                stringResource(R.string.extension_export_allow_desc),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth().clickable { exportAllowModification = false },
-                    ) {
-                        RadioButton(selected = !exportAllowModification, onClick = { exportAllowModification = false })
-                        Column {
-                            Text(stringResource(R.string.extension_export_deny), style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                stringResource(R.string.extension_export_deny_desc),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    showExportDialog = false
-                    val target = exportTarget
-                    if (target != null) {
-                        sheetExtension = null
-                        exportLauncher.launch("${target.appId}_${target.version}.evolia")
-                    }
-                }) { Text(stringResource(R.string.extension_action_export)) }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    showExportDialog = false
-                    exportTarget = null
-                }) { Text(stringResource(R.string.cancel)) }
-            },
-        )
+    exportTarget?.let { target ->
+        ExtensionExportDialog(target) { exportTarget = null }
     }
 
     // ---------- 草稿删除二次确认（需求一.3） ----------
@@ -574,7 +513,9 @@ fun ExtensionWorkshopPage(
             onConfirm = {
                 draftDeleteTarget = null
                 scope.launch {
-                    withContext(Dispatchers.IO) { creator.deleteDraft(target.draftId) }
+                    runCatching { creator.deleteDraft(target.draftId, target.rev) }.onFailure {
+                        toaster.show(context.getString(workspaceErrorText(it)), type = ToastType.Error)
+                    }
                     refreshKey++
                 }
             },
@@ -600,7 +541,7 @@ fun ExtensionWorkshopPage(
                         navController.navigate(Screen.ExtensionCreator(meta.draftId))
                     }.onFailure { e ->
                         toaster.show(
-                            message = e.message ?: context.getString(R.string.extension_toast_create_failed),
+                            message = context.getString(workspaceErrorText(e)),
                             type = ToastType.Error,
                         )
                     }
@@ -610,41 +551,60 @@ fun ExtensionWorkshopPage(
     }
 
     // ---------- 卸载确认（数据保留选择，详设 14.5；卡片与详情抽屉共用） ----------
+    fun uninstall(appId: String, review: ExtensionInstaller.RemovalReview?, expected: InstalledExtension? = null) {
+        scope.launch {
+            runCatching { installer.uninstall(appId, review, expected) }
+                .onSuccess {
+                    toaster.show(message = context.getString(R.string.extension_toast_uninstalled), type = ToastType.Success)
+                }.onFailure { e ->
+                    toaster.show(message = context.getString(R.string.extension_toast_uninstall_failed, e.message ?: ""),
+                        type = ToastType.Error)
+                }
+        }
+    }
+    removalReview?.let { review ->
+        ConfirmDialog(
+            onDismissRequest = { removalReview = null },
+            onConfirm = {
+                removalReview = null
+                uninstall(review.appId, review)
+            },
+            title = stringResource(R.string.extension_clear_title),
+            text = stringResource(R.string.extension_clear_impact, review.name, review.version, review.count),
+            confirmText = stringResource(R.string.extension_clear_confirm),
+            dismissText = stringResource(R.string.cancel),
+            dangerous = true,
+        )
+    }
     if (showUninstallDialog) {
         val target = uninstallTarget ?: sheetExtension
         // Phase 1.7: 迁移共享 ConfirmDialog（dangerous=true，内嵌「同时删除数据」开关走 content 槽）
         ConfirmDialog(
             onDismissRequest = {
                 uninstallTarget = null
+                uninstallDeleteData = false
                 showUninstallDialog = false
             },
             onConfirm = {
-                val appId = target?.appId ?: return@ConfirmDialog
-                // 确认后立即收起确认弹窗与详情抽屉，再异步执行卸载，
-                // 结果用顶部 Toast（toolbar 形式）提示
+                val selected = target ?: return@ConfirmDialog
+                val deleteData = uninstallDeleteData
                 showUninstallDialog = false
+                uninstallDeleteData = false
                 sheetExtension = null
                 uninstallTarget = null
-                val deleteData = uninstallDeleteData
-                scope.launch {
-                    runCatching { installer.uninstall(appId, deleteMiniAppData = deleteData) }
-                        .onSuccess {
-                            toaster.show(
-                                message = context.getString(R.string.extension_toast_uninstalled),
-                                type = ToastType.Success,
-                            )
-                        }
+                if (!deleteData) uninstall(selected.appId, null, selected)
+                else scope.launch {
+                    runCatching { installer.reviewRemoval(selected.appId, selected.version, selected.installedAt) }
+                        .onSuccess { removalReview = it }
                         .onFailure { e ->
-                            toaster.show(
-                                message = context.getString(R.string.extension_toast_uninstall_failed, e.message ?: ""),
-                                type = ToastType.Error,
-                            )
+                            toaster.show(message = context.getString(R.string.extension_toast_uninstall_failed, e.message ?: ""),
+                                type = ToastType.Error)
                         }
                 }
             },
             title = stringResource(R.string.extension_uninstall_title),
             text = stringResource(R.string.extension_uninstall_text, target?.name.orEmpty()),
-            confirmText = stringResource(R.string.extension_uninstall),
+            confirmText = stringResource(if (uninstallDeleteData) R.string.extension_clear_review else R.string.extension_uninstall),
             dismissText = stringResource(R.string.cancel),
             dangerous = true,
             content = {
@@ -677,7 +637,7 @@ fun ExtensionWorkshopPage(
             titleContentColor = MaterialTheme.colorScheme.onSurface,
             textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             shape = AppShapes.Dialog,
-            title = { Text(stringResource(R.string.extension_import_failed)) },
+            title = { Text(stringResource(if (updateError != null) R.string.extension_update_failed else R.string.extension_import_failed)) },
             text = { Text(error) },
             confirmButton = {
                 TextButton(onClick = {
@@ -688,28 +648,22 @@ fun ExtensionWorkshopPage(
         )
     }
 
-    // ---------- 安装/更新权限确认弹窗（拒绝则不安装/放弃更新） ----------
-    pendingPermissionRequest?.let { request ->
+    // Confirm every package, including permission-free updates. Keep the same review across migration prompts.
+    pendingPackage?.let { request ->
+        var submitted by remember(request) { mutableStateOf(false) }
+        androidx.compose.runtime.DisposableEffect(request) {
+            onDispose { if (!submitted) request.file.delete() }
+        }
         ExtensionPermissionDialog(
-            request = request,
-            onConfirm = { confirmed ->
-                pendingPermissionRequest = null
-                val temp = confirmed.tempZipFile
-                if (temp != null) {
-                    scope.launch { installZipPackage(temp, confirmed.isUpdate, grantNewPermissions = true) }
+            request = request.review,
+            onDismiss = { pendingPackage = null },
+            onConfirm = { grant ->
+                if (!submitted) {
+                    submitted = true
+                    pendingPackage = null
+                    sheetExtension = null
+                    scope.launch { installZipPackage(request, grant) }
                 }
-            },
-            onDismiss = { dismissed ->
-                dismissed.tempZipFile?.delete()
-                pendingPermissionRequest = null
-                val action = context.getString(
-                    if (dismissed.isUpdate) R.string.extension_action_update
-                    else R.string.extension_action_install
-                )
-                toaster.show(
-                    message = context.getString(R.string.extension_permission_denied_toast, action),
-                    type = ToastType.Warning,
-                )
             },
         )
     }
@@ -861,6 +815,10 @@ private fun DraftsTab(
                             Spacer(Modifier.width(8.dp))
                             TypeTag(draft.extensionType)
                         }
+                        androidx.compose.foundation.text.selection.SelectionContainer {
+                            Text(draft.draftId, style = MaterialTheme.typography.labelSmall,
+                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+                        }
                         val base = draft.baseVersion
                         val basedOn = if (base != null) {
                             stringResource(R.string.extension_based_on, base)
@@ -939,7 +897,7 @@ private fun InfoRow(label: String, value: String) {
 }
 
 @Composable
-private fun sourceLabel(sourceType: String): String = when (sourceType) {
+internal fun sourceLabel(sourceType: String): String = when (sourceType) {
     "LOCAL_CREATED" -> stringResource(R.string.extension_source_local_created)
     "LOCAL_IMPORT" -> stringResource(R.string.extension_source_local_import)
     "GITHUB" -> "GitHub"

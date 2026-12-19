@@ -34,7 +34,7 @@ import me.rerere.rikkahub.data.extensions.InMemoryMiniAppStorage
 import me.rerere.rikkahub.data.extensions.ManifestValidator
 import me.rerere.rikkahub.data.extensions.MiniAppBridgeSession
 import me.rerere.rikkahub.data.extensions.PreviewMiniAppRuntimePolicy
-import me.rerere.rikkahub.data.extensions.ZipPackageReader
+import me.rerere.rikkahub.data.extensions.WorkspaceSnapshot
 import me.rerere.rikkahub.ui.components.miniapp.MiniAppWebView
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.nav.OneUITopAppBar
@@ -66,17 +66,19 @@ fun MiniAppPreviewPage(
     val workspaceDir = remember(draftId) {
         File(ExtensionCreator.workspacesRoot(application), draftId)
     }
-    val draft = remember(draftId) { creator.getDraft(draftId) }
-    val manifest = remember(draftId) {
-        runCatching { ZipPackageReader().parseManifestFromDirectory(workspaceDir) }.getOrNull()
+    var snapshot by remember(draftId) { mutableStateOf<WorkspaceSnapshot?>(null) }
+    LaunchedEffect(draftId) {
+        snapshot = runCatching { creator.workspace.open(draftId) }.getOrNull()
     }
+    val draft = snapshot?.meta
+    val manifest = snapshot?.manifest
     val entry = manifest?.frontend?.entry?.takeIf { it.isNotBlank() } ?: "web/index.html"
 
     // 一次性会话状态（原生弹窗 / 关闭请求；预览态无授权弹窗）
     var dialogRequest by remember { mutableStateOf<DialogRequest?>(null) }
     var closeRequested by remember { mutableStateOf(false) }
 
-    val session = remember(draftId, manifest) {
+    val session = remember(draftId, snapshot?.rev, manifest) {
         manifest?.let { parsed ->
             MiniAppBridgeSession(
                 appId = parsed.appId,

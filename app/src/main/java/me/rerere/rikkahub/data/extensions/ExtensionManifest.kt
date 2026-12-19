@@ -125,9 +125,14 @@ data class InstalledExtension(
     val storageSchemaVersion: Int,
     /** tool_id → 本地运行配置（enable / custom_description） */
     val toolConfigs: Map<String, ToolConfigSnapshot>,
-    /** 已授权权限集合 */
+    /** Names granted to every declared consumer. Use grantsFor for runtime checks. */
     val grantedPermissions: Set<String>,
     val createdAt: Long,
     val updatedAt: Long,
     val installedAt: Long,
-)
+    internal val grantedKeys: Set<String> = ExtensionRules.uses(manifest)
+        .filter { it.permission in grantedPermissions }.mapTo(mutableSetOf()) { it.key },
+) {
+    internal fun grantsFor(toolId: String? = null): Set<String> = ExtensionRules.uses(manifest)
+        .filter { it.toolId == toolId && it.key in grantedKeys }.mapTo(mutableSetOf()) { it.permission }
+}

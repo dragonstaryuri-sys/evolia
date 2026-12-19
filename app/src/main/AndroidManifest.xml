@@ -85,6 +85,21 @@
         android:isolatedProcess="true"
         android:process=":python" />
 
+    <service
+        android:name=".data.extensions.runtime.DraftScriptService"
+        android:exported="false"
+        android:isolatedProcess="true"
+        android:process=":draft_script" />
+
+    <activity
+        android:name=".data.extensions.runtime.DraftPageActivity"
+        android:process=":draft_web"
+        android:excludeFromRecents="true"
+        android:taskAffinity=""
+        android:noHistory="true"
+        android:exported="false"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+
     <!-- Support for per-app language settings -->
     <service
         android:name="androidx.appcompat.app.AppLocalesMetadataHolderService"

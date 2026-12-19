@@ -24,6 +24,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Extension Tool Runtime（详设第九章）：隔离执行扩展提供的 JavaScript 工具代码。
@@ -120,8 +121,9 @@ class ExtensionToolRuntime(
             Thread(runnable, "evolia-ext-tool").apply { isDaemon = true }
         }
 
+        val live = AtomicBoolean(true)
         val resultFuture = executor.submit(java.util.concurrent.Callable<ExecutionResult> {
-            runToolScript(request, logs)
+            runToolScript(request, logs, live)
         })
 
         val result = try {
@@ -138,6 +140,7 @@ class ExtensionToolRuntime(
             )
         } finally {
             // shutdownNow 无法终止已陷入 native 循环的线程；daemon 线程随进程退出
+            live.set(false)
             executor.shutdownNow()
         }
 
@@ -150,7 +153,7 @@ class ExtensionToolRuntime(
         )
     }
 
-    private fun runToolScript(request: ToolExecutionRequest, logs: MutableList<String>): ExecutionResult {
+    private fun runToolScript(request: ToolExecutionRequest, logs: MutableList<String>, live: AtomicBoolean): ExecutionResult {
         var jsContext: QuickJSContext? = null
         try {
             jsContext = QuickJSContext.create()
@@ -166,7 +169,7 @@ class ExtensionToolRuntime(
                 override fun error(msg: String?) = appendLog(logs, "error", msg)
             })
 
-            injectSdk(ctx, request)
+            injectSdk(ctx, request, live)
 
             val fullCode = buildString {
                 appendLine(ExtensionSdkPrelude.SDK_PRELUDE)
@@ -240,13 +243,20 @@ class ExtensionToolRuntime(
      * 由 SDK_PRELUDE 包装为友好 API。同步阻塞桥接：QuickJS 线程等待原生
      * 服务在 IO 线程完成，无 Promise/事件循环。
      */
-    private fun injectSdk(ctx: QuickJSContext, request: ToolExecutionRequest) {
+    private fun injectSdk(ctx: QuickJSContext, request: ToolExecutionRequest, live: AtomicBoolean) {
         val global = ctx.globalObject
 
         fun native(name: String, handler: suspend (String) -> String) {
             global.setProperty(name, JSCallFunction { args ->
                 val raw = args.firstOrNull() as? String ?: "{}"
-                runBlocking { withContext(Dispatchers.IO) { handler(raw) } }
+                // Native execution may outlive a timeout. A callback that started on time holds
+                // its own lease until the host operation returns. All later callbacks are refused.
+                val lease = ExtensionUse.read(request.appId)
+                if (lease == null) """{"ok":false,"code":"EXTENSION_BUSY"}"""
+                else lease.use {
+                    if (!live.get()) """{"ok":false,"code":"EXECUTION_TIMEOUT"}"""
+                    else runBlocking { withContext(Dispatchers.IO) { handler(raw) } }
+                }
             })
         }
 
@@ -301,7 +311,7 @@ class ExtensionToolRuntime(
                     "当前扩展未获得 storage.read 权限"
                 )
             }
-            handleStorage(raw) { appId, collection, recordId, data ->
+            handleStorage(request.appId, raw) { appId, collection, recordId, data ->
                 val item = storage.get(appId, collection, recordId)
                 okEnvelope(item)
             }
@@ -314,7 +324,7 @@ class ExtensionToolRuntime(
                     "当前扩展未获得 storage.read 权限"
                 )
             }
-            handleStorage(raw) { appId, collection, _, _ ->
+            handleStorage(request.appId, raw) { appId, collection, _, _ ->
                 val params = runCatching { JsonInstant.parseToJsonElement(raw) as? JsonObject }.getOrNull()
                     ?: JsonObject(emptyMap())
                 val page = (params["page"] as? JsonPrimitive)?.let { it.content.toIntOrNull() } ?: 1
@@ -343,7 +353,7 @@ class ExtensionToolRuntime(
                     "当前扩展未获得 storage.write 权限"
                 )
             }
-            handleStorage(raw) { appId, collection, _, data ->
+            handleStorage(request.appId, raw) { appId, collection, _, data ->
                 val recordId = storage.insert(appId, collection, data)
                 okEnvelope(JsonPrimitive(recordId))
             }
@@ -356,7 +366,7 @@ class ExtensionToolRuntime(
                     "当前扩展未获得 storage.write 权限"
                 )
             }
-            handleStorage(raw) { appId, collection, recordId, data ->
+            handleStorage(request.appId, raw) { appId, collection, recordId, data ->
                 val updated = storage.update(appId, collection, recordId, data)
                 okEnvelope(JsonPrimitive(updated))
             }
@@ -369,7 +379,7 @@ class ExtensionToolRuntime(
                     "当前扩展未获得 storage.write 权限"
                 )
             }
-            handleStorage(raw) { appId, collection, recordId, _ ->
+            handleStorage(request.appId, raw) { appId, collection, recordId, _ ->
                 val deleted = storage.delete(appId, collection, recordId)
                 okEnvelope(JsonPrimitive(deleted))
             }
@@ -394,6 +404,7 @@ class ExtensionToolRuntime(
     }
 
     private suspend fun handleStorage(
+        appId: String,
         raw: String,
         handler: suspend (appId: String, collection: String, recordId: String, data: JsonObject) -> String,
     ): String {
@@ -408,13 +419,12 @@ class ExtensionToolRuntime(
         val collection = (params["collection"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
         val recordId = (params["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
         val data = (params["data"] as? JsonObject) ?: JsonObject(emptyMap())
-        val appId = (params["app_id"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
-        if (appId.isBlank() || collection.isBlank()) {
+        if ("app_id" in params || collection.isBlank()) {
             return JsonInstant.encodeToString(
                 buildJsonObject {
                     put("ok", false)
                     put("code", ExtensionToolError.INVALID_ARGUMENTS)
-                    put("message", "缺少 collection 或 app_id")
+                    put("message", ExtensionToolError.INVALID_ARGUMENTS)
                 }
             )
         }

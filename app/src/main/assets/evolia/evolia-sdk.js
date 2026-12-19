@@ -76,6 +76,10 @@
     version: 'phase1',
     mode: 'mini_app',
 
+    network: {
+      request: function (options) { return call('network.request', options || {}); }
+    },
+
     /** Mini App 私有数据 CRUD（自动绑定当前 app_id） */
     storage: {
       get: function (collection, id) { return call('storage.get', { collection: collection, id: id }); },
@@ -117,6 +121,7 @@
     }
   };
 
+  Object.freeze(Evolia.network);
   Object.freeze(Evolia.storage);
   Object.freeze(Evolia.ui);
   Object.freeze(Evolia.navigation);
