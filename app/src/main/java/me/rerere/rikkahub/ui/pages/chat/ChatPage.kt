@@ -163,6 +163,9 @@ fun ChatPage(
     val isConversationLoaded by vm.isConversationLoaded.collectAsStateWithLifecycle()
     val loadingJob by vm.conversationJob.collectAsStateWithLifecycle()
     val currentChatModel by vm.currentChatModel.collectAsStateWithLifecycle()
+    if (isConversationLoaded && currentChatModel != null) {
+        me.rerere.rikkahub.ui.pages.extension.DevelopmentReviewDialog(conversation.id, vm::canReviewDevelopment)
+    }
     val enableWebSearch by vm.enableWebSearch.collectAsStateWithLifecycle()
     val currentSearchMode by vm.currentSearchMode.collectAsStateWithLifecycle()
 

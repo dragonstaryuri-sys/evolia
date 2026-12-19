@@ -29,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -44,6 +45,8 @@ import me.rerere.rikkahub.core.data.model.LocalToolOption
 import me.rerere.rikkahub.core.data.model.Assistant
 import me.rerere.rikkahub.core.data.model.AssistantSearchMode
 import me.rerere.rikkahub.data.datastore.SecretKeyManager
+import me.rerere.rikkahub.data.datastore.SettingsStore
+import kotlinx.coroutines.launch
 import me.rerere.rikkahub.data.extensions.ExtensionRegistry
 import me.rerere.rikkahub.data.extensions.ExtensionType
 import me.rerere.rikkahub.ui.components.ai.ExtensionPickerButton
@@ -365,6 +368,29 @@ fun AssistantToolsSubPage(
                         )
                     }
                 )
+                if (pythonOption != null) {
+                    val access = koinInject<SettingsStore>().pythonNetworkAccess
+                    val grant by access.grant.collectAsStateWithLifecycle()
+                    val scope = rememberCoroutineScope()
+                    val epoch = grant.epoch
+                    SettingGroupItem(
+                        title = stringResource(R.string.assistant_page_local_tools_python_internet_title),
+                        subtitle = stringResource(
+                            if (grant.storageError) R.string.python_network_storage_error
+                            else R.string.assistant_page_local_tools_python_internet_desc
+                        ),
+                        trailing = {
+                            HapticSwitch(
+                                checked = grant.mainId == assistant.id && grant.enabled,
+                                enabled = grant.mainId == assistant.id,
+                                optimistic = false,
+                                onCheckedChange = { enabled ->
+                                    scope.launch { access.setEnabled(assistant.id, epoch, enabled) }
+                                },
+                            )
+                        },
+                    )
+                }
             }
         }
 
@@ -547,10 +573,35 @@ fun AssistantToolsSubPage(
         // ═══════════════════════════════════════════════════════════════════
         val extensionRegistry = koinInject<ExtensionRegistry>()
         val installedExtensions = extensionRegistry.installedExtensions.value
-        if (pickerCandidates(installedExtensions, ExtensionType.MINI_APP).isNotEmpty() ||
+        val devAccess = koinInject<SettingsStore>().extensionDevAccess
+        val canConfigureDev = devAccess.runtimeReady && assistant.isMain &&
+            settings.assistants.singleOrNull { it.isMain }?.id == assistant.id
+        if (canConfigureDev || pickerCandidates(installedExtensions, ExtensionType.MINI_APP).isNotEmpty() ||
             pickerCandidates(installedExtensions, ExtensionType.TOOL).isNotEmpty()
         ) {
             SettingsGroup(title = stringResource(R.string.assistant_tools_extension_title), badge = { BetaBadge() }) {
+                if (canConfigureDev) {
+                    val grant by devAccess.grant.collectAsStateWithLifecycle()
+                    val scope = rememberCoroutineScope()
+                    val epoch = grant.epoch
+                    SettingGroupItem(
+                        title = stringResource(R.string.assistant_extension_dev),
+                        subtitle = stringResource(
+                            if (grant.storageError) R.string.assistant_extension_dev_storage_error
+                            else R.string.assistant_extension_dev_desc
+                        ),
+                        trailing = {
+                            HapticSwitch(
+                                checked = grant.mainId == assistant.id && grant.enabled,
+                                enabled = grant.mainId == assistant.id,
+                                optimistic = false,
+                                onCheckedChange = { enabled ->
+                                    scope.launch { devAccess.setEnabled(assistant.id, epoch, enabled) }
+                                },
+                            )
+                        },
+                    )
+                }
                 if (pickerCandidates(installedExtensions, ExtensionType.MINI_APP).isNotEmpty()) {
                     SettingGroupItem(
                         title = stringResource(R.string.extension_kind_mini_apps),

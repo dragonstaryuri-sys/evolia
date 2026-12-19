@@ -49,6 +49,7 @@ import me.rerere.rikkahub.core.data.repository.FavoriteRepository
 import me.rerere.rikkahub.core.data.repository.CallRecordRepository
 import me.rerere.rikkahub.core.data.db.entity.CallRecordEntity
 import me.rerere.rikkahub.service.ChatService
+import me.rerere.rikkahub.data.extensions.development.DevOrigin
 import me.rerere.rikkahub.service.voice.VoiceCallManager
 import me.rerere.rikkahub.service.voice.VoiceMessagePlayer
 import me.rerere.rikkahub.data.ai.transformers.AudioToTextTransformer
@@ -244,7 +245,7 @@ class ChatVM(
     private suspend fun maybeTriggerAIAfterAsr(targetId: Uuid, markPending: Boolean = true) {
         if (pendingASRNodeIds.isEmpty()) {
             // 没有待完成的 ASR → 立即触发
-            chatService.triggerAIResponse(conversationId = targetId)
+            chatService.triggerAIResponse(conversationId = targetId, devOrigin = DevOrigin.USER_CHAT)
             _hasPendingUserMessagesForAI.set(false)
         } else {
             if (markPending) {
@@ -265,7 +266,7 @@ class ChatVM(
         pendingASRNodeIds.remove(nodeId)
         refreshVoiceTranscribingState()
         if (pendingASRNodeIds.isEmpty() && _hasPendingUserMessagesForAI.compareAndSet(true, false)) {
-            chatService.triggerAIResponse(conversationId = targetId)
+            chatService.triggerAIResponse(conversationId = targetId, devOrigin = DevOrigin.USER_CHAT)
         }
     }
 
@@ -574,6 +575,13 @@ class ChatVM(
      */
     private val _currentAssistantHint = MutableStateFlow(anchorRouteAssistantId)
     private val _currentActiveId = MutableStateFlow(anchorConversationId)
+
+    internal fun canReviewDevelopment(owner: me.rerere.rikkahub.data.extensions.WorkspaceOwner, epoch: Long): Boolean {
+        val id = _currentActiveId.value
+        return id.toString() == owner.conversation && isConversationLoaded.value &&
+            currentChatModel.value?.abilities?.contains(me.rerere.ai.provider.ModelAbility.TOOL) == true &&
+            chatService.canReviewDevelopment(id, owner.assistant, epoch)
+    }
 
     // --- 未读角标联动（状态唯一事实源在 ChatService，AGENTS.md 未读规则） ---
 
@@ -1186,6 +1194,7 @@ class ChatVM(
     ): Exception? = try {
         chatService.sendMessage(
             conversationId = targetId,
+            devOrigin = DevOrigin.USER_CHAT,
             content = content,
             answer = answer,
             includeSkipContextMessages = true
@@ -1344,7 +1353,7 @@ class ChatVM(
             val nodeId = sentNodeId
             if (nodeId == null) {
                 // 理论上不会发生：sendMessage 不抛异常就会插入节点
-                chatService.triggerAIResponse(conversationId = targetId)
+                chatService.triggerAIResponse(conversationId = targetId, devOrigin = DevOrigin.USER_CHAT)
                 return@launch
             }
 

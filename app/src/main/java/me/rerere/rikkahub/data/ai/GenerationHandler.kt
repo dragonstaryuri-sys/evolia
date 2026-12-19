@@ -51,6 +51,11 @@ import me.rerere.rikkahub.R
 import me.rerere.rikkahub.core.data.model.Avatar
 import me.rerere.rikkahub.core.data.ai.prompts.DEFAULT_LEARNING_MODE_PROMPT
 import me.rerere.rikkahub.data.ai.tools.TemporarySessionToolRules
+import me.rerere.rikkahub.data.extensions.development.ExtensionDevTools
+import me.rerere.rikkahub.data.extensions.development.handleDevCall
+import me.rerere.rikkahub.data.extensions.development.pairGoogleDevCalls
+import me.rerere.rikkahub.data.extensions.development.withDevTools
+import me.rerere.rikkahub.data.extensions.development.withoutDevOverrides
 import me.rerere.rikkahub.data.ai.transformers.InputMessageTransformer
 import me.rerere.rikkahub.data.ai.transformers.MessageTransformer
 import me.rerere.rikkahub.data.ai.transformers.OutputMessageTransformer
@@ -406,9 +411,15 @@ class GenerationHandler(
         isTemporarySession: () -> Boolean = { false },
         callId: String? = null,
         activity: ActivitySink? = null,
+        devTools: ExtensionDevTools? = null,
     ): Flow<GenerationChunk> = flow {
         val provider = model.findProvider(settings.providers) ?: error("Provider not found")
         val providerImpl = providerManager.getProviderByType(provider)
+        val devSession = devTools?.takeIf {
+            it.belongsTo(assistant.id, conversationId) && assistant.isMain &&
+                responseMessageSource == MessageSource.NORMAL && ModelAbility.TOOL in model.abilities &&
+                !skipContextForResponse && !isTemporarySession() && !isCallMode() && callId == null
+        }
 
         // 请求级标识：关联同一次用户请求内的多个工具调用轮次（日志用，不含用户内容）
         val requestTag = "req-" + Uuid.random().toString().take(8)
@@ -422,12 +433,13 @@ class GenerationHandler(
             source = ActivitySource.HARNESS,
             title = "正在整理上下文",
         )
+        val ordinaryTools = tools.filterNot { it.name == ExtensionDevTools.NAME }
         val contextSnapshot = computeContextSnapshot(
             assistant = assistant,
             settings = settings,
             messages = messages,
             model = model,
-            tools = tools,
+            tools = ordinaryTools,
             memories = memories ?: emptyList(),
             lastArchivedMessageTime = lastArchivedMessageTime,
             enabledModeIds = enabledModeIds,
@@ -760,7 +772,7 @@ class GenerationHandler(
                         )
                     )
                 }
-                addAll(tools)
+                addAll(ordinaryTools)
         }
 
         // ===== 工具调用循环保护（Part 3.4）=====
@@ -818,6 +830,7 @@ class GenerationHandler(
                 providerImpl = providerImpl,
                 provider = provider,
                 tools = toolsInternal,
+                devTools = devSession,
                 forceFinal = toolPhase == ToolPhase.FORCE_FINAL,
                 lastArchivedMessageTime = lastArchivedMessageTime,
                 stream = assistant.streamOutput,
@@ -844,6 +857,7 @@ class GenerationHandler(
                 model = model,
                 assistant = assistant
             )
+            if (provider is ProviderSetting.Google) currentMessages = currentMessages.pairGoogleDevCalls()
             emit(GenerationChunk.Messages(currentMessages))
 
             // ===== 方案A：FORCE_FINAL 只允许一次模型请求 =====
@@ -866,7 +880,9 @@ class GenerationHandler(
             // 不同参数的连续调用（如换关键词的再次搜索）不受影响；仅拦截轮次超限与
             // 「相同工具+相同参数」的连续异常重复。
             val callFingerprints = toolCalls.map { toolCall ->
-                val normalizedArgs = runCatching {
+                val normalizedArgs = if (toolCall.toolName == ExtensionDevTools.NAME) {
+                    toolCall.arguments.trim()
+                } else runCatching {
                     sanitizeToolCallArguments(toolCall.arguments.ifBlank { "{}" })
                 }.getOrDefault("{}").trim()
                 ToolLoopGuard.ToolCallFingerprint(
@@ -887,6 +903,26 @@ class GenerationHandler(
             val results = arrayListOf<UIMessagePart.ToolResult>()
             toolCalls.forEachIndexed { callIndex, toolCall ->
                 val decision = callDecisions[callIndex]
+                // Dedicated dispatcher owns this name even for unsolicited calls. Never repair
+                // its input into an executable request, or fall through to a same-name tool.
+                if (toolCall.toolName == ExtensionDevTools.NAME) {
+                    val allowed = !isTemporarySession() && !isCallMode() && callId == null
+                    val result = handleDevCall(
+                        devSession.takeIf { allowed }, toolCall,
+                        blocked = decision is ToolLoopGuard.CallDecision.Block,
+                        activity = activity,
+                    )
+                    results += result
+                    // Some adapters parse ToolCall.arguments on the next request. Replace only
+                    // this newly rejected call's arguments, never a past turn or its results.
+                    if (result.arguments == JsonObject(emptyMap())) {
+                        val last = currentMessages.last()
+                        currentMessages = currentMessages.dropLast(1) + last.copy(parts = last.parts.map {
+                            if (it === toolCall) toolCall.copy(arguments = "{}") else it
+                        })
+                    }
+                    return@forEachIndexed
+                }
                 if (decision is ToolLoopGuard.CallDecision.Block) {
                     Log.w(
                         TAG,
@@ -2371,6 +2407,7 @@ class GenerationHandler(
         providerImpl: Provider<ProviderSetting>,
         provider: ProviderSetting,
         tools: List<Tool>,
+        devTools: ExtensionDevTools?,
         forceFinal: Boolean = false,
         lastArchivedMessageTime: Long,
         stream: Boolean,
@@ -2451,7 +2488,7 @@ class GenerationHandler(
             customBody = buildList {
                 addAll(assistant.customBodies)
                 addAll(model.customBodies)
-            }.let { if (forceFinal) ToolLoopFinalizer.filterForbiddenCustomBody(it) else it },
+            }.withoutDevOverrides().let { if (forceFinal) ToolLoopFinalizer.filterForbiddenCustomBody(it) else it },
             // 供 Provider 层派生 OkHttp readTimeout：思考阶段 SSE 可能长时间不下发任何字节，
             // 沿用全局 60s readTimeout 会误断连接；与应用层 chatGenerationTimeoutMinutes 兜底对齐。
             generationTimeoutMinutes = settings.chatGenerationTimeoutMinutes,
@@ -2459,7 +2496,7 @@ class GenerationHandler(
         if (stream) {
             aiLoggingManager.addLog(
                 AILogging.Generation(
-                    params = params,
+                    params = params.withDevTools(devTools, forceFinal),
                     messages = currentMessages,
                     providerSetting = provider,
                     stream = true
@@ -2493,7 +2530,7 @@ class GenerationHandler(
                 providerImpl.streamText(
                     providerSetting = provider,
                     messages = internalMessages,
-                    params = params,
+                    params = params.withDevTools(devTools, forceFinal),
                 ).collect {
                     if (!receivedAnyChunk) {
                         receivedAnyChunk = true
@@ -2553,7 +2590,7 @@ class GenerationHandler(
         } else {
             aiLoggingManager.addLog(
                 AILogging.Generation(
-                    params = params,
+                    params = params.withDevTools(devTools, forceFinal),
                     messages = currentMessages,
                     providerSetting = provider,
                     stream = false
@@ -2569,7 +2606,7 @@ class GenerationHandler(
                 providerImpl.generateText(
                     providerSetting = provider,
                     messages = internalMessages,
-                    params = params,
+                    params = params.withDevTools(devTools, forceFinal),
                 )
             }
             nonStreamWaitingId?.let { activity?.complete(it) }
