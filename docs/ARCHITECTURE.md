@@ -86,6 +86,31 @@
 | Python 沙箱与分层存储 | `AGENTS.md` §5（`PythonSandbox` / `upload` / `images` 目录） |
 | 统一沙盒命令工具 `sandbox_command` | `AGENTS.md` §6（解析器 / 安全层 / 执行器） |
 | 桌面浮岛小组件与关系记忆 | `AGENTS.md` §7（Glance / 纪念日 / 每日寄语 / 里程碑） |
+| 主助手扩展开发 | [AGENTS.md 第 8 节](../AGENTS.md#8-主助手扩展开发与安装恢复) · [实施与验收](extension-development/delivery.md) |
+| 扩展安装与恢复 | `ExtensionInstaller` → `ExtensionRules.decideRecovery` → `ExtensionDAO.observeSettledExtensions` → `ExtensionRegistry` |
+| 人工编辑与 Agent 草稿读写 | `DraftEditorState` / `ExtensionDevTools` → `WorkspaceService` → `WorkspaceDisk` · [阶段 2A](extension-development/phase2a-results.md) |
+| 授权资源和候选校验 | `WorkspaceOperations` → `WorkspaceService` → `WorkspaceCandidates` → `CandidateValidator` · [阶段 2B](extension-development/phase2b-results.md) |
+| 候选自测和报告 | `WorkspaceService` → `DraftToolTests` / `DraftPageTests` → `IsolatedDraftEngine` / `AndroidDraftPageEngine`。主应用中的 `DraftCapabilities` 代理临时存储与公共网络，混合测试可共享一个临时集合 |
+| 用户审阅 | `WorkspaceReview` / `ExportReview` → `DevelopmentReviewDialog`。用当前聊天目标和授权代次复核，工具调用与用户决定分离。敏感测试由 `PrivateTestSession` 代理本机数据投影和一次性服务请求 |
+| 正式交付 | `WorkspaceService.publish` → `ExtensionInstaller` → `ExtensionRegistry` → `SettingsStore`。助手选用与安装分开确认，备份恢复不重放决策。人工及会话导出共用 `ExtensionExportDialog` 和 `ExtensionPackageExport` |
+| Python 单 APK 隔离 | `LocalTools.eval_python` → `PythonExecution` → `PythonWorkerClient` → 未导出、独立 UID 的 `IsolatedPythonService`。通过 `PythonExchange` 传工作副本，按需交给 `PythonNetwork` 代理。见[构建与回归](../tools/python-single-apk/README.md) |
+| 业务数据升级 | `AppDatabase.MIGRATION_50_51` → `extension_data_state`。变更由 `MiniAppDataDAO` 同事务推进修订。安装器核对 `ExtensionDataPlan`、文件集、业务修订及提交 ID。备份恢复不复制安装操作日志 |
+
+`ChatVM` 标明用户发送来源，`ChatService` 捕获本机授权并在主助手会话中装配开发入口。`GenerationHandler` 在每次请求、重试和工具执行前复核资格。`ext_dev` 与已安装扩展的 `call_extension_tool` 分开，沿用现有 ToolCall、ToolResult 和 Activity 结构。Debug 在检查应用内隔离服务声明并得到本机用户授权后提供入口。Python 联网另行授权。Release 暂不开放。
+
+`discover` 按可二开的安装版本及草稿列出身份摘要。`open` 请求接管时绑定申请会话与当前修订，同名或冲突时须明确目标。人工编辑和对话开发共享 `ExtensionCreator` 持有的工作区服务。助手与会话身份来自宿主，独立于草稿文件。写入按加载时的修订提交，发生冲突时人工编辑器保留输入。工作区摘要用于核对写入中断后的文件状态。安装和导出均排除 `workspace.json`。
+
+`ext_dev` 的设备回放使用合成数据。文本分页绑定任务和修订，资源引用由宿主签发并绑定原始文件摘要。`check` 先在锁内复制并核对文件清单，随后在锁外校验只读副本，最后重新核对任务、修订和摘要。缺少必需检查时返回 `NOT_RUN`。静态结果不等同于运行、安装或授权记录。
+
+自测报告分成两类。当前候选的运行证据由 `WorkspaceService` 持有，换版或进程结束后失效。`WorkspaceTestArchive` 持久保存脱敏历史及场景首次失败，供复测和用户核对变更。工具按正常、参数拦截、执行异常分别覆盖，页面断言应证明可观察变化，联合测试核对实际读写。模拟网络和对话框会标明，敏感试跑的授权范围及状态单独记录。
+
+安装器先记录备份意图，再切换文件。数据库版本和提交标记同事务更新。启动和异常恢复都核对数据库与目录，未完成操作从注册快照排除，保留无法确定归属或版本的文件。当前为 Room 51。正式页面及工具持有 `ExtensionUse` 读租约，升级和卸载申请独占。正式存储由宿主绑定应用 ID，超时后拒绝新的宿主回调。
+
+更新通过目标身份和包摘要复核。保留数据卸载把可验证的包标识写入原有数据状态，恢复须由用户确认，原包恢复后再进行异构升级。`RecordMigration` 在隔离服务转换临时副本，`MigrationReadback` 使用新版入口约定执行只读断言，预演与确认复核同一审阅。清空重装需二次确认。升级保留助手选择，重新安装须重新选择。提交结果不明确时保留原会话回执，禁止凭回执授予权限。详见[阶段 12–15 回归](extension-development/phase12-15.md)。
+
+- 组装模型请求时只把该次允许保留的工具名交给文本协议适配器。自定义数组替换后保留宿主真实声明，关闭或撤销不在新请求中补回。助手、会话和工具执行检查不变。
+- `WorkspaceService` 分开返回安装版与草稿，版本过期时保留原件。接管与导出记录结果，文件确认不允许相互替换。页面按节点排除自回显，授权联调按实际投影来源、安装内容和断言历史判定，成功和用户授权不可跨候选复用。
+- `PermissionUse` 以页面或工具 ID 区分能力使用方。旧表权限按旧清单映射，升级不扩大到其他使用方。旧安装读取时仅兼容重复列表，新包严格验证。宿主迁移与读回通过 `MigrationPayload` 传输有界大记录，不放宽普通脚本限制。导出按过滤后的文件树检查静态依赖，保存前与重新解包后分别校验。
 
 ---
 

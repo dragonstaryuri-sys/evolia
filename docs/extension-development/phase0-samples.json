@@ -1,0 +1,656 @@
+{
+  "CHAT": {
+    "request": {
+      "model": "fixture",
+      "messages": [
+        {
+          "role": "user",
+          "content": "请创建记账工具，并验证午餐记录。"
+        },
+        {
+          "role": "assistant",
+          "content": null,
+          "tool_calls": [
+            {
+              "id": "call_0",
+              "type": "function",
+              "function": {
+                "name": "ext_dev",
+                "arguments": "{\"op\":\"open\",\"args\":{\"type\":\"tool\",\"name\":\"记账\"}}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "name": "ext_dev",
+          "tool_call_id": "call_0",
+          "content": "{\"ok\":true,\"marker\":\"step_done_0\",\"draft\":\"d1\",\"rev\":1}"
+        },
+        {
+          "role": "assistant",
+          "content": null,
+          "tool_calls": [
+            {
+              "id": "call_1",
+              "type": "function",
+              "function": {
+                "name": "ext_dev",
+                "arguments": "{\"op\":\"write\",\"args\":{\"draft\":\"d1\",\"rev\":1,\"path\":\"main.js\",\"content\":\"const title = \\\"午餐\\\";\\nreturn [1,2];\\n\"}}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "name": "ext_dev",
+          "tool_call_id": "call_1",
+          "content": "{\"ok\":true,\"marker\":\"step_done_1\",\"draft\":\"d1\",\"rev\":2}"
+        },
+        {
+          "role": "assistant",
+          "content": null,
+          "tool_calls": [
+            {
+              "id": "call_2",
+              "type": "function",
+              "function": {
+                "name": "ext_dev",
+                "arguments": "{\"op\":\"check\",\"args\":{\"draft\":\"d1\",\"rev\":2}}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "name": "ext_dev",
+          "tool_call_id": "call_2",
+          "content": "{\"ok\":true,\"marker\":\"step_done_2\",\"draft\":\"d1\",\"rev\":2}"
+        }
+      ],
+      "stream": false,
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "ext_dev",
+            "description": "仅用于在 Evolia 内创建、修改、自测和交付 Mini App 或工具扩展。新建用 open(type,name)。",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "op": {
+                  "type": "string"
+                },
+                "args": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "op",
+                "args"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "reply": {
+      "id": "m3",
+      "choices": [
+        {
+          "index": 0,
+          "finish_reason": "tool_calls",
+          "message": {
+            "role": "assistant",
+            "tool_calls": [
+              {
+                "type": "function",
+                "id": "call_3",
+                "function": {
+                  "name": "ext_dev",
+                  "arguments": "{\"op\":\"test\",\"args\":{\"draft\":\"d1\",\"rev\":2,\"tool_id\":\"add\",\"cases\":[{\"input\":{\"tags\":[\"餐饮\",\"午餐\"],\"amount\":12.5}},{\"input\":{}}]}}"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "parsed": {
+      "op": "test",
+      "args": {
+        "draft": "d1",
+        "rev": 2,
+        "tool_id": "add",
+        "cases": [
+          {
+            "input": {
+              "tags": [
+                "餐饮",
+                "午餐"
+              ],
+              "amount": 12.5
+            }
+          },
+          {
+            "input": {}
+          }
+        ]
+      }
+    },
+    "accepted": true
+  },
+  "RESPONSES": {
+    "request": {
+      "model": "fixture",
+      "stream": false,
+      "input": [
+        {
+          "role": "user",
+          "content": "请创建记账工具，并验证午餐记录。"
+        },
+        {
+          "type": "function_call",
+          "call_id": "call_0",
+          "name": "ext_dev",
+          "arguments": "{\"op\":\"open\",\"args\":{\"type\":\"tool\",\"name\":\"记账\"}}"
+        },
+        {
+          "type": "function_call_output",
+          "call_id": "call_0",
+          "output": "{\"ok\":true,\"marker\":\"step_done_0\",\"draft\":\"d1\",\"rev\":1}"
+        },
+        {
+          "type": "function_call",
+          "call_id": "call_1",
+          "name": "ext_dev",
+          "arguments": "{\"op\":\"write\",\"args\":{\"draft\":\"d1\",\"rev\":1,\"path\":\"main.js\",\"content\":\"const title = \\\"午餐\\\";\\nreturn [1,2];\\n\"}}"
+        },
+        {
+          "type": "function_call_output",
+          "call_id": "call_1",
+          "output": "{\"ok\":true,\"marker\":\"step_done_1\",\"draft\":\"d1\",\"rev\":2}"
+        },
+        {
+          "type": "function_call",
+          "call_id": "call_2",
+          "name": "ext_dev",
+          "arguments": "{\"op\":\"check\",\"args\":{\"draft\":\"d1\",\"rev\":2}}"
+        },
+        {
+          "type": "function_call_output",
+          "call_id": "call_2",
+          "output": "{\"ok\":true,\"marker\":\"step_done_2\",\"draft\":\"d1\",\"rev\":2}"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "name": "ext_dev",
+          "description": "仅用于在 Evolia 内创建、修改、自测和交付 Mini App 或工具扩展。新建用 open(type,name)。",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string"
+              },
+              "args": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "op",
+              "args"
+            ]
+          }
+        }
+      ]
+    },
+    "reply": {
+      "id": "m3",
+      "output": [
+        {
+          "type": "function_call",
+          "call_id": "call_3",
+          "name": "ext_dev",
+          "arguments": "{\"op\":\"test\",\"args\":{\"draft\":\"d1\",\"rev\":2,\"tool_id\":\"add\",\"cases\":[{\"input\":{\"tags\":[\"餐饮\",\"午餐\"],\"amount\":12.5}},{\"input\":{}}]}}"
+        }
+      ]
+    },
+    "parsed": {
+      "op": "test",
+      "args": {
+        "draft": "d1",
+        "rev": 2,
+        "tool_id": "add",
+        "cases": [
+          {
+            "input": {
+              "tags": [
+                "餐饮",
+                "午餐"
+              ],
+              "amount": 12.5
+            }
+          },
+          {
+            "input": {}
+          }
+        ]
+      }
+    },
+    "accepted": true
+  },
+  "CLAUDE": {
+    "request": {
+      "model": "fixture",
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "请创建记账工具，并验证午餐记录。"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "tool_use",
+              "id": "call_0",
+              "name": "ext_dev",
+              "input": {
+                "op": "open",
+                "args": {
+                  "type": "tool",
+                  "name": "记账"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "call_0",
+              "content": "{\"ok\":true,\"marker\":\"step_done_0\",\"draft\":\"d1\",\"rev\":1}"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "tool_use",
+              "id": "call_1",
+              "name": "ext_dev",
+              "input": {
+                "op": "write",
+                "args": {
+                  "draft": "d1",
+                  "rev": 1,
+                  "path": "main.js",
+                  "content": "const title = \"午餐\";\nreturn [1,2];\n"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "call_1",
+              "content": "{\"ok\":true,\"marker\":\"step_done_1\",\"draft\":\"d1\",\"rev\":2}"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "tool_use",
+              "id": "call_2",
+              "name": "ext_dev",
+              "input": {
+                "op": "check",
+                "args": {
+                  "draft": "d1",
+                  "rev": 2
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "call_2",
+              "content": "{\"ok\":true,\"marker\":\"step_done_2\",\"draft\":\"d1\",\"rev\":2}"
+            }
+          ]
+        }
+      ],
+      "max_tokens": 64000,
+      "stream": false,
+      "tools": [
+        {
+          "name": "ext_dev",
+          "description": "仅用于在 Evolia 内创建、修改、自测和交付 Mini App 或工具扩展。新建用 open(type,name)。",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string"
+              },
+              "args": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "op",
+              "args"
+            ]
+          }
+        }
+      ]
+    },
+    "reply": {
+      "id": "m3",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "call_3",
+          "name": "ext_dev",
+          "input": {
+            "op": "test",
+            "args": {
+              "draft": "d1",
+              "rev": 2,
+              "tool_id": "add",
+              "cases": [
+                {
+                  "input": {
+                    "tags": [
+                      "餐饮",
+                      "午餐"
+                    ],
+                    "amount": 12.5
+                  }
+                },
+                {
+                  "input": {}
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "stop_reason": "tool_use"
+    },
+    "parsed": {
+      "op": "test",
+      "args": {
+        "draft": "d1",
+        "rev": 2,
+        "tool_id": "add",
+        "cases": [
+          {
+            "input": {
+              "tags": [
+                "餐饮",
+                "午餐"
+              ],
+              "amount": 12.5
+            }
+          },
+          {
+            "input": {}
+          }
+        ]
+      }
+    },
+    "accepted": true
+  },
+  "GOOGLE": {
+    "request": {
+      "generationConfig": {},
+      "contents": [
+        {
+          "role": "user",
+          "parts": [
+            {
+              "text": "请创建记账工具，并验证午餐记录。"
+            }
+          ]
+        },
+        {
+          "role": "model",
+          "parts": [
+            {
+              "functionCall": {
+                "name": "ext_dev",
+                "args": {
+                  "op": "open",
+                  "args": {
+                    "type": "tool",
+                    "name": "记账"
+                  }
+                }
+              },
+              "thoughtSignature": null
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "parts": [
+            {
+              "functionResponse": {
+                "name": "ext_dev",
+                "response": {
+                  "result": {
+                    "ok": true,
+                    "marker": "step_done_0",
+                    "draft": "d1",
+                    "rev": 1
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "model",
+          "parts": [
+            {
+              "functionCall": {
+                "name": "ext_dev",
+                "args": {
+                  "op": "write",
+                  "args": {
+                    "draft": "d1",
+                    "rev": 1,
+                    "path": "main.js",
+                    "content": "const title = \"午餐\";\nreturn [1,2];\n"
+                  }
+                }
+              },
+              "thoughtSignature": null
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "parts": [
+            {
+              "functionResponse": {
+                "name": "ext_dev",
+                "response": {
+                  "result": {
+                    "ok": true,
+                    "marker": "step_done_1",
+                    "draft": "d1",
+                    "rev": 2
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "model",
+          "parts": [
+            {
+              "functionCall": {
+                "name": "ext_dev",
+                "args": {
+                  "op": "check",
+                  "args": {
+                    "draft": "d1",
+                    "rev": 2
+                  }
+                }
+              },
+              "thoughtSignature": null
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "parts": [
+            {
+              "functionResponse": {
+                "name": "ext_dev",
+                "response": {
+                  "result": {
+                    "ok": true,
+                    "marker": "step_done_2",
+                    "draft": "d1",
+                    "rev": 2
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "tools": [
+        {
+          "functionDeclarations": [
+            {
+              "name": "ext_dev",
+              "description": "仅用于在 Evolia 内创建、修改、自测和交付 Mini App 或工具扩展。新建用 open(type,name)。",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "type": "string"
+                  },
+                  "args": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "op",
+                  "args"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "safetySettings": [
+        {
+          "category": "HARM_CATEGORY_HARASSMENT",
+          "threshold": "OFF"
+        },
+        {
+          "category": "HARM_CATEGORY_HATE_SPEECH",
+          "threshold": "OFF"
+        },
+        {
+          "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+          "threshold": "OFF"
+        },
+        {
+          "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+          "threshold": "OFF"
+        },
+        {
+          "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+          "threshold": "OFF"
+        }
+      ]
+    },
+    "reply": {
+      "candidates": [
+        {
+          "content": {
+            "role": "model",
+            "parts": [
+              {
+                "functionCall": {
+                  "name": "ext_dev",
+                  "args": {
+                    "op": "test",
+                    "args": {
+                      "draft": "d1",
+                      "rev": 2,
+                      "tool_id": "add",
+                      "cases": [
+                        {
+                          "input": {
+                            "tags": [
+                              "餐饮",
+                              "午餐"
+                            ],
+                            "amount": 12.5
+                          }
+                        },
+                        {
+                          "input": {}
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "usageMetadata": {}
+    },
+    "parsed": {
+      "op": "test",
+      "args": {
+        "draft": "d1",
+        "rev": 2,
+        "tool_id": "add",
+        "cases": [
+          {
+            "input": {
+              "tags": [
+                "餐饮",
+                "午餐"
+              ],
+              "amount": 12.5
+            }
+          },
+          {
+            "input": {}
+          }
+        ]
+      }
+    },
+    "accepted": true
+  }
+}

@@ -44,7 +44,7 @@ Windows PowerShell（本仓库开发环境）：
 
 ```powershell
 # 编译 Debug APK
-.\gradlew assembleDebug
+.\gradlew :app:assembleDebug
 
 # 编译 Release APK（需要签名配置）
 .\gradlew assembleRelease
@@ -63,9 +63,12 @@ Windows PowerShell（本仓库开发环境）：
 macOS / Linux：
 
 ```bash
-./gradlew assembleDebug
-./gradlew test
+sh gradlew :app:assembleDebug
+sh gradlew :app:testDebugUnitTest :ai:testDebugUnitTest :app:assembleDebugAndroidTest
+sh gradlew test
 ```
+
+`:app:assembleDebug` 生成主应用 Debug APK。根任务 `assembleDebug` 还会打包各库的 AAR。在基线 `2742ee89` 和本分支上，`:common:bundleDebugAar` 均因直接依赖本地 `common/libs/libwebrtc.aar` 失败。排查 CI 时请区分这两种构建范围。全仓示例测试的已知问题见[扩展开发验收记录](extension-development/phase12-15.md)。
 
 ---
 
@@ -117,6 +120,18 @@ macOS / Linux：
 ### Q3：Chaquopy / Python 沙盒相关报错
 
 Chaquopy 的 Pillow **未编译 libwebp**，无法直接打开 webp 文件。需要 PNG 时由 agent 调用 `sandbox_command convert <file>`（详见 `AGENTS.md` §5.3）。
+
+Python 已打入主 APK。以 ARM64 Debug 为例，先将 `ANDROID_SERIAL` 设为专用测试设备，再执行以下命令。
+
+```sh
+sh gradlew :app:assembleDebug
+python3 tools/python-single-apk/verify.py app/build/outputs/apk/debug/*.apk
+adb -s "$ANDROID_SERIAL" install -r -t app/build/outputs/apk/debug/*_arm64-v8a-debug.apk
+```
+
+匹配设备 ABI 的主 APK 只需安装一份。旧独立组件不会被调用，升级不需要清空主应用数据。开发者运行仪器测试才需要另装 Android 测试包。遇到加载失败先检查构建期的 Python 3.11、原生库和 ABI 索引，禁止在主进程重试。参见[单包运行和验证](../tools/python-single-apk/README.md)。
+
+主助手的工具设置中有两个独立授权。执行环境下的 Python 联网默认关闭，只支持受限的公网 HTTPS 请求。扩展分组的“扩展开发”仅 Debug 提供，关闭后停止新增注入，保留对话、已安装版本和历史草稿。
 
 ### Q4：如何添加上游 LastChat 的更新参考
 

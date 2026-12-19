@@ -34,7 +34,7 @@ import me.rerere.rikkahub.data.extensions.development.ExtensionDevTools
 /**
  * Agent 活动文案单一来源（UI 层）。
  *
- * 规范（AGENTS.md `1.11）：
+ * 规范（AGENTS.md §1.11）：
  * - 文案一律通过 stringResource 出多语言，禁止在数据层 / UI 层硬编码展示文案；
  * - 数据层只上报结构化信息（toolName / param / detail），可爱文案由本文件按类型解析；
  * - 新增工具无需新增活动状态：未命中逐工具映射时自动落入通用兜底句式。

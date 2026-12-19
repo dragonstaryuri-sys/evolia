@@ -348,7 +348,7 @@ Progress Update 不能替代 Harness 真实事件；Thought Summary 与 Reasonin
 | 用户发的图片 | `upload/` | `user_img_<时间戳>_N.webp` | 压缩 webp，消息引用它；文件管理「我的附件」组可见 |
 | 用户发的非图片 | `upload/` | `user_file_<时间戳>_N.<ext>` | 按 MIME 推断扩展名；消息引用 |
 | agent 生图 | `images/` 根（平铺） | `<timestamp>_<model>_N.png` | **保留原 png，不再转 webp、不再分 UUID 子目录、无双写** |
-| agent 自己产出 | `python_sandbox/<hash>/` | 自由 | eval_python / sandbox_command 直接写 |
+| agent 自己产出 | `python_sandbox/<hash>/` | 自由 | eval_python 成功后提交，sandbox_command 直接写 |
 
 - **附件不再预加载进沙箱**：`getPythonTools` 不再复制附件副本。agent 要用附件时，
   通过 `import_attachment` 按需导入沙箱（导入历史消息引用的文件）。
@@ -599,3 +599,64 @@ Progress Update 不能替代 Harness 真实事件；Thought Summary 与 Reasonin
    与 Glance widget（`IslandWidgetContent`）布局代码独立，每次改 widget 布局必须同步预览，
    反之亦然。预览的岛高/形象宽/Y 偏移必须调用同一套常量推导函数，不允许独立计算。
 
+---
+
+## 8. 主助手扩展开发与安装恢复
+
+入口在 `app/.../data/extensions/development/`。`DevAccessStore.forApp` 仅在 Debug 启动时检查应用内 Python 服务已启用、未导出且声明隔离进程后提供设置。用户仍需在本机明确开启，Release 暂不注册。旧版 WebView 若无所需能力，拒绝自动页面测试与预览。详见[阶段 1 验证记录](docs/extension-development/phase1-results.md)和[阶段 2A 工作区](docs/extension-development/phase2a-results.md)。
+
+### 8.1 开发入口与撤销
+
+- `ChatVM` 的用户发送路径传入 `USER_CHAT`。`ChatService` 在等待合并消息前捕获本机授权代次，按会话归属、主助手和触发来源创建 `DevTurn`。`MessageSource.NORMAL` 也可能来自后台。未标注来源、普通助手、临时会话、通话、重生成、定时任务和回调均没有开发能力。`USER_EXPLICIT_RESUME` 留给后续用户显式继续。
+- `DevAccessPolicy` 同时检查原授权与当前状态。换主助手或撤销后不能靠重新开启恢复旧回合。开关仅由宿主设置页控制，不写入助手模板、共享设置或模型参数。
+- `GenerationHandler` 在每次交给 Provider 时重新检查入口，包括流式、非流式和重试。`FORCE_FINAL` 始终不带工具。保留 `ext_dev` 名称，过滤同名声明、系统提示来源和自定义工具字段。历史消息保持原样。`TextGenerationParams.retainedToolNames` 仅在本次发出请求时指定宿主保留的声明，不持久化。自定义 `tools` 仍可替换其他声明，四种文本协议都必须保留本次获准的宿主 `ext_dev`，撤销后不再补回。
+- `handleDevCall` 在通用参数修复前判定输入，拒绝时仍返回配对结果。Google 的缺失 ID 只在当次响应组装后补齐，保留签名和原有 ID。新增动作须同步 `DevOperationCatalog`、参数校验、帮助、执行与六语活动文案。只有真实执行才上报 `TOOL_EXECUTING`，活动参数限已知动作名。
+
+### 8.2 安装恢复
+
+- `ExtensionInstaller` 用同一把锁串行执行安装、卸载与恢复。先写操作记录和预期备份路径，再移动正式目录。注册、版本信息和 `DATABASE_COMMITTED` 必须在同一个 Room 事务内写入。
+- 恢复要兼容旧日志的路径缺失和提交标记滞后。按宿主目录规则核对路径、包身份、入口、版本和数据库记录，再调用 `ExtensionRules.decideRecovery`。无法确认时保留文件和日志，暂停对该扩展的安装与卸载。注册快照使用 `observeSettledExtensions`，随未完成日志变化重新加载。
+- 不批量删除备份，不在恢复时清空 Mini App 数据。覆盖升级中断的复测需同时检查正式目录、注册表、最新版本记录、合成数据行及再次恢复的结果。
+
+### 8.3 草稿工作区
+
+- `ExtensionCreator` 保留人工入口，`ChatService` 给授权回合传入同一实例的 `WorkspaceService`。草稿操作在 `Dispatchers.IO` 上串行执行。编辑、校验、安装和删除均须携带实际加载的修订，禁止临写前重新取版本替代基线。
+- `DraftEditorState` 在首次输入时登记未保存编辑。保存期间有新输入只推进基线，继续保留新文本。冲突时不切换文件、预览或安装。用户选择基于新版继续后，只有明确点保存才能写盘。宿主确认接管时复查授权代次、接收身份、文件摘要与修订。人工实际保存会解除旧会话的工作区归属。
+- `WorkspaceDisk` 在 `filesDir/extensions/workspaces/<draft>/workspace.json` 保留旧字段，并维护固定身份、基础包指纹、文件摘要与修订。日志、回执、归属和活动指针位于 `noBackupFilesDir/extension-dev/`。禁止在模型参数里传入执行身份或批准结果。禁止把工作区元数据放入安装目录或导出包。
+- 先写意图，再原子替换文件，最后推进元数据和回执。恢复仅接受变更前或变更后的摘要。两者都不匹配时保留现场。基础扩展缺失、已变化或禁止修改时只允许人工查看，不能当成全新草稿。
+
+- `discover(name?,cursor?,scope?)` 分列草稿和安装版的身份摘要，不授予访问权。仅 `scope=export` 可见禁止二开的安装条目，不允许以此打开源码。若草稿基础过期，可用明确的 `open(app_id,version)` 从指定版本重建副本，保留旧稿。重名先由用户明确目标。接管绑定会话、任务和修订，已有其他申请时不得挪用其请求 ID。人工编辑器仅在文件选择和编辑序列没有变化且无脏输入时跟进 Agent 的修订。接管或文件覆盖的待确认入口在草稿编辑器。`status(request_id)` 只给原申请会话返回接管决议。并行文件请求不得替换首个待决操作，冲突返回 `CONFIRMATION_BUSY`。资源在编辑器及 `status` 里共用不含路径的别名，只有绑定任务的 `source_ref` 可用于写入。
+
+### 8.4 授权资源和候选校验
+
+- 操作签名、参数组合、帮助示例和按需参数 Schema 由 `DevOperationCatalog` 维护。实际分发在 `WorkspaceOperations.kt`。列表、搜索和分段读取的游标绑定任务、修订与查询条件。分页不绕过逐次授权。
+- 宿主选择的资源在打开选择器之前绑定接收任务，返回后重新核实，模型只持有 `source_ref`。流式读取限制大小并复查摘要。删除非空文件或覆盖已有非空资源必须经用户确认，同一修订、同一任务和同一输入才能消费一次确认。禁止用路径、URI 或模型传入的许可代替。
+- `check` 先在锁内冻结 `noBackupFilesDir/extension-dev/candidates/` 下的只读副本，在锁外扫描后再核对当前任务、修订和文件摘要。旧副本须等读者释放才能回收。校验结果只适用于对应策略、基础版本及候选内容。混合包分别检查前端与每个工具，共享脚本只编译一次。缺少编译能力返回 `NOT_RUN`，禁止推断已测试或允许发布。详见[阶段 2B](docs/extension-development/phase2b-results.md)。
+
+### 8.5 草稿自测及独立运行环境
+
+- `WorkspaceService` 只向当前已校验的 PASS/WARN 候选发放读租约。执行不持工作区锁，回收时重新检查身份、授权、修订和内容。安装证据绑定当前候选和调用 ID，仅在内存有效。`WorkspaceTestArchive` 单独保存最近 64 次普通测试的脱敏摘要及每个场景首次失败，旧报告只能复查。取消、设备能力缺失和未执行均不能当成运行通过。
+- `EvoliaApp` 在隔离进程与专用 `:draft_web` 进程跳过主应用初始化。草稿脚本通过 `IsolatedDraftEngine` 在非导出的 `:draft_script` 隔离服务中逐例编译或执行。源码走只读管道，SDK 仅调用主应用中的权限代理。严禁在失败时改用主进程执行。
+- `DraftPageActivity` 只接收宿主发起的一次前台测试。每次使用不同的 WebView 数据目录和来源。只允许固定动作和来源受限的主框架消息桥。命名进程共享主应用 UID，禁止向页面传入真实数据或凭证。网页动作成功、DOM 断言、宿主记录数量、工具执行结果分别验证。页面与工具联合测试只共享本次合成数据。自动对话框须匹配预定文字与顺序，关闭只能在末步核实。预览仅用宿主固定标题和按钮，不能代替授权。
+- 所有助手的 `eval_python` 必须经过 `PythonExecution → PythonWorkerClient → IsolatedPythonService`。只使用主 APK 中未导出的 `:python` 隔离服务。启动解释器前核对发送 UID、`Process.isIsolated()`，每次调用使用全新进程，进程退出后才允许提交。不在宿主启动解释器，不重放脚本，不使用旧伴随包，禁止清除宿主应用数据。
+- `app/src/isolated/` 负责把当前构建变体的 Chaquopy 资产、ABI 索引和原生模块打入 APK。升级 Chaquopy、Python 或 ABI 前复核生成器、加载顺序和[单包测试](tools/python-single-apk/README.md)。Python 文件适配只提供路径兼容性。隔离依赖系统 UID 和宿主校验。只交换当前助手工作目录的快照，排除缓存，拒绝链接、越界、重复与超额数据，脚本报错、超时、取消或输入摘要变化时丢弃暂存结果。遵守第 5 节目录约定。
+- Python 公网权限独立于扩展开发和草稿授权。默认关闭，保存在本机 noBackup 目录，绑定启用 Python 的唯一主助手及授权代次。请求由宿主限制为公网 HTTPS 443 GET/HEAD，禁止重定向、宿主凭证和任意请求头。撤销后旧任务不能重新获取权限。
+
+### 8.6 业务数据版本与恢复
+
+- Room 51 新增 `extension_data_state`。按 appId 记录业务结构版本、解析后结构摘要、数据修订和上次提交 ID。`MIGRATION_50_51` 按扩展、历史和数据的并集回填。无法判明旧版本时保留未知，不猜测为 v1。保留数据卸载时须保留结构信息。
+- `MiniAppDataDAO` 对每次真实变更在同一事务推进修订。只读、插入冲突、未命中、事务失败均不推进。升级预检以持久化数据修订为准，不能仅比较应用版本。不要在 Room 事务内执行迁移脚本或等待用户确认。
+- `ExtensionInstaller` 核对新旧文件摘要、业务版本和修订，提交时删除已不再声明的权限。启动恢复兼容旧日志，新日志要求校验文件集和提交 ID。备份恢复保留业务版本，禁止重放其他设备的安装日志。详见[运行验证](docs/extension-development/runtime-results.md)。
+
+- 保留卸载在 `lastCommitId` 记录可核验的原包标识，恢复须核对原包、结构和记录修订并取得用户确认。缺少可信标识时不自动接入。升级前复核手动选择的目标、类型、版本和安装身份。保留数据后仍不得降级结构。卸载及重新安装时清理旧助手选择，普通升级保留。
+- 迁移预演需旧包、完整逐版脚本和新版 `MigrationReadback`。在隔离进程按批转换副本，调用新版读取逻辑逐条断言，宿主只开放对本批目标行的一次读取。预演开始、读回、提交前持续复查原审阅。清空重装仍需二次确认，且重新选择权限和助手。迁移按 UTF-8 序列化后的大小划分完整记录。只允许宿主发起的迁移与新版读回走受限只读共享内存，单条业务数据仍限 256 KiB，普通脚本和 SDK 消息保留原限额。
+
+### 8.7 审阅、交付与导出
+
+- `PermissionUse` 按页面或工具 ID 和权限名计算新增作用域、展示与授权。页面只使用清单顶层权限。存量无分域记录只能按原始清单解释，不能把工具权限转给新增页面或新工具。旧安装和可核对的原件恢复仅在 Schema 位置去除重复 `required`、`enum`。新包严格校验。
+
+- `DevelopmentReviewDialog` 使用当前会话 ID、主助手、本机授权代次和通话状态复核资格。`preview`、带 `access` 的 `test`、`request_install`、`request_export` 立即返回 `pending`，禁止挂起生成循环等用户。关闭开关后保留历史结果。过期、撤销、重启后不能重放旧许可。
+- 页面预览只用离线临时存储，不产生通过记录。敏感测试只允许隔离 QuickJS，主机分别征求集合字段与密钥代用授权。只可使用用户选择的服务，按固定路径执行单次 GET，模型结果仅含状态。禁止记录请求头、原始数据及凭证。
+- Agent 草稿只能发布完成必要测试的同一候选。页面核对动作和可观察变化，工具区分正常、参数拦截及脚本异常，混合包核对共享记录。修正预期、退役旧用例、不适用项和未验证的敏感试跑均需用户逐项决定。真实断言失败按安装内容保留，拒绝授权或仅修改测试说明均不能消除。改期望复测通过需另行确认。授权投影仅在工具读取到本次投影且覆盖申请字段时才可算作验证成功。页面按实际节点排除输入回显，`reload` 仅重载当前入口并保留本次临时存储。`ExtensionInstaller` 在切换和提交前复核权限。处理清除或迁移时先返回 UI，再持新批准执行。助手选用在 Registry 核对后独立更新，失败保留已安装版本。区分等待数据决策、失败、过期、撤销、结果未知、已安装及启用情况。回执仅供原会话查询，不能用于授权。
+- `ExtensionUse` 按 appId 保护正式 WebView、工具及其宿主回调。安装和卸载遇到使用中的版本时拒绝切换。正式工具的存储目标来自宿主，脚本不接受 `app_id` 参数。
+- `ExtensionExportDialog` 复用人工与会话入口。先核对用户审阅的版本和文件集，再按可发布文件规则生成包、检查敏感值并解包复验。导出标记和目标 URI 只能由用户决定。核对可见源码、资源清单和已知敏感标记，不能承诺识别媒体或混淆代码内的任意信息。隐私过滤后要按页面和样式的相对路径重验静态引用，缺失时先提示修正，禁止为补齐资源而放宽过滤。导出与接管只落盘有界状态回执，不落地授权。详见[阶段 12–15 验证](docs/extension-development/phase12-15.md)。
