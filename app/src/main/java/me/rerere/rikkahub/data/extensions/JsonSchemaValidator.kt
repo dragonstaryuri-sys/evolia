@@ -32,24 +32,32 @@ object JsonSchemaValidator {
 
     private val SUPPORTED_TYPES = setOf("object", "string", "number", "integer", "boolean", "array")
 
+    /** A repeated requirement or enum value in an old installation has identical meaning.
+     * Only visit schema positions. Defaults, examples and enum values are ordinary user JSON.
+     * Never use this on a new or edited package. The normalized result still needs validation. */
+    internal fun installedSchema(schema: JsonObject): JsonObject {
+        fun child(value: JsonElement) = if (value is JsonObject) installedSchema(value) else value
+        return JsonObject(schema.mapValues { (key, value) ->
+            when (key) {
+                "required", "enum" -> if (value is JsonArray) JsonArray(value.distinct()) else value
+                "properties" -> if (value is JsonObject) JsonObject(value.mapValues { child(it.value) }) else value
+                "items" -> child(value)
+                else -> value
+            }
+        })
+    }
+
     /**
      * 校验 [value] 是否符合 [schema]，返回错误列表（空列表 = 合法）。
      */
     fun validate(value: JsonElement, schema: JsonObject, path: String = "$"): List<String> {
+        val structure = validateSchemaStructure(schema, path)
+        return if (structure.isNotEmpty()) structure else validateValue(value, schema, path)
+    }
+
+    private fun validateValue(value: JsonElement, schema: JsonObject, path: String): List<String> {
         val errors = mutableListOf<String>()
-
-        // 不支持的关键字必须报错
-        schema.keys.forEach { key ->
-            if (key !in SUPPORTED_KEYWORDS && key !in ANNOTATION_KEYWORDS) {
-                errors.add("$path: Schema 使用了不支持的关键字「$key」，当前校验器不支持该约束")
-            }
-        }
-
         val type = (schema["type"] as? JsonPrimitive)?.takeIf { it.isString }?.content
-        if (type != null && type !in SUPPORTED_TYPES) {
-            errors.add("$path: 不支持的数据类型「$type」")
-            return errors
-        }
 
         if (type != null && !matchesType(value, type)) {
             errors.add("$path: 类型应为「$type」，实际为 ${describeType(value)}")
@@ -79,16 +87,14 @@ object JsonSchemaValidator {
                         }
                         val child = value[key]
                         if (child != null) {
-                            errors.addAll(validate(child, sub, "$path.$key"))
+                            errors.addAll(validateValue(child, sub, "$path.$key"))
                         }
                     }
-                    // additionalProperties = false 时禁止未声明字段
-                    val forbidExtra = (schema["additionalProperties"] as? JsonPrimitive)?.booleanOrNull == false
-                    if (forbidExtra && properties.isNotEmpty()) {
-                        val extra = value.keys.filterNot { it in properties.keys }
-                        if (extra.isNotEmpty()) {
-                            errors.add("$path: 存在未在 Schema 中声明的字段「${extra.joinToString("、")}」")
-                        }
+                }
+                if (schema["additionalProperties"] == JsonPrimitive(false)) {
+                    val extra = value.keys - properties?.keys.orEmpty()
+                    if (extra.isNotEmpty()) {
+                        errors.add("$path: 存在未在 Schema 中声明的字段「${extra.joinToString("、")}」")
                     }
                 }
             }
@@ -97,7 +103,7 @@ object JsonSchemaValidator {
                 val items = schema["items"] as? JsonObject
                 if (items != null) {
                     value.forEachIndexed { index, element ->
-                        errors.addAll(validate(element, items, "$path[$index]"))
+                        errors.addAll(validateValue(element, items, "$path[$index]"))
                     }
                 }
                 val minItems = (schema["minItems"] as? JsonPrimitive)?.longOrNull
@@ -113,16 +119,17 @@ object JsonSchemaValidator {
             is JsonPrimitive -> {
                 if (value.isString) {
                     val minLength = (schema["minLength"] as? JsonPrimitive)?.longOrNull
-                    if (minLength != null && value.content.length < minLength) {
+                    val length = value.content.codePointCount(0, value.content.length)
+                    if (minLength != null && length < minLength) {
                         errors.add("$path: 长度不能少于 $minLength 个字符")
                     }
                     val maxLength = (schema["maxLength"] as? JsonPrimitive)?.longOrNull
-                    if (maxLength != null && value.content.length > maxLength) {
+                    if (maxLength != null && length > maxLength) {
                         errors.add("$path: 长度不能超过 $maxLength 个字符")
                     }
                 }
                 val minimum = (schema["minimum"] as? JsonPrimitive)?.doubleOrNull
-                val num = value.doubleOrNull
+                val num = value.takeUnless { it.isString }?.doubleOrNull
                 if (minimum != null && num != null && num < minimum) {
                     errors.add("$path: 数值不能小于 $minimum")
                 }
@@ -163,31 +170,51 @@ object JsonSchemaValidator {
         }
 
         val type = (obj["type"] as? JsonPrimitive)?.takeIf { it.isString }?.content
-        if (type != null && type !in SUPPORTED_TYPES) {
-            errors.add("$path: 不支持的数据类型「$type」")
+        if ("type" in obj && (type == null || type !in SUPPORTED_TYPES)) {
+            errors.add("$path: 不支持的数据类型「${obj["type"]}」")
         }
 
-        (obj["required"] as? JsonArray)?.forEach { r ->
-            if (r !is JsonPrimitive || !r.isString) {
+        obj["required"]?.let { required ->
+            if (required !is JsonArray || required.any { it !is JsonPrimitive || !it.isString }) {
                 errors.add("$path.required: 必须为字符串数组")
+            } else if (required.toSet().size != required.size) {
+                errors.add("$path.required: DUPLICATE_KEY")
+            } else if (obj["additionalProperties"] == JsonPrimitive(false)) {
+                val keys = (obj["properties"] as? JsonObject)?.keys.orEmpty()
+                if (required.any { (it as JsonPrimitive).content !in keys }) errors.add("$path.required: UNKNOWN_PROPERTY")
             }
+        }
+        obj["additionalProperties"]?.let {
+            if (it !is JsonPrimitive || it.isString || it.booleanOrNull == null)
+                errors.add("$path.additionalProperties: BOOLEAN_REQUIRED")
+        }
+        obj["enum"]?.let {
+            if (it !is JsonArray || it.isEmpty() || it.toSet().size != it.size) errors.add("$path.enum: INVALID_ENUM")
+        }
+        for (keyword in listOf("minItems", "maxItems", "minLength", "maxLength")) {
+            val limit = obj[keyword] ?: continue
+            if (limit !is JsonPrimitive || limit.isString || (limit.longOrNull ?: -1L) < 0L)
+                errors.add("$path.$keyword: NON_NEGATIVE_INTEGER_REQUIRED")
+        }
+        for (keyword in listOf("minimum", "maximum")) {
+            val limit = obj[keyword] ?: continue
+            if (limit !is JsonPrimitive || limit.isString || limit.doubleOrNull?.isFinite() != true)
+                errors.add("$path.$keyword: FINITE_NUMBER_REQUIRED")
         }
 
         val properties = obj["properties"]
         if (properties != null && properties !is JsonObject) {
             errors.add("$path.properties: 必须是对象")
         }
-        properties?.let { props ->
-            (props as JsonObject).forEach { (key, sub) ->
-                errors.addAll(validateSchemaStructure(sub, "$path.properties.$key"))
-            }
+        (properties as? JsonObject)?.forEach { (key, sub) ->
+            errors.addAll(validateSchemaStructure(sub, "$path.properties.$key"))
         }
 
         val items = obj["items"]
         if (items != null && items !is JsonObject) {
             errors.add("$path.items: 必须是 Schema 对象")
         }
-        items?.let { errors.addAll(validateSchemaStructure(it, "$path.items")) }
+        if (items is JsonObject) errors.addAll(validateSchemaStructure(items, "$path.items"))
 
         return errors
     }
@@ -201,7 +228,7 @@ object JsonSchemaValidator {
             val d = value.doubleOrNull
             d != null && d % 1.0 == 0.0
         }
-        "number" -> value is JsonPrimitive && !value.isString && value.doubleOrNull != null
+        "number" -> value is JsonPrimitive && !value.isString && value.doubleOrNull?.isFinite() == true
         else -> false
     }
 

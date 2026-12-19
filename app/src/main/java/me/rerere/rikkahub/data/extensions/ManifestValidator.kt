@@ -11,6 +11,30 @@ import kotlinx.serialization.json.JsonPrimitive
  */
 object ManifestValidator {
 
+    /** Only in-memory schemas are adapted. Keep raw files and business schema fingerprints intact. */
+    internal fun installedManifest(manifest: ExtensionManifest): ExtensionManifest {
+        fun schema(value: kotlinx.serialization.json.JsonElement?) =
+            if (value is JsonObject) JsonSchemaValidator.installedSchema(value) else value
+        return manifest.copy(
+            tools = manifest.tools.map { it.copy(schema = schema(it.schema)) },
+            storage = manifest.storage?.let { storage ->
+                storage.copy(collections = storage.collections.map { it.copy(schema = schema(it.schema)) })
+            },
+        )
+    }
+
+    internal fun storageIssues(version: Int, names: List<String>) = buildList {
+        if (version < 1) add("storage.schema_version: POSITIVE_INTEGER_REQUIRED")
+        if (names.toSet().size != names.size) add("storage.collections: DUPLICATE_COLLECTION")
+    }
+
+    // Legacy packages may omit a schema or infer the type from properties. An explicit root
+    // must accept objects because the bridge always passes a record or named arguments.
+    private fun objectSchemaIssues(schema: JsonObject): List<String> = buildList {
+        addAll(JsonSchemaValidator.validateSchemaStructure(schema))
+        if ("type" in schema && schema["type"] != JsonPrimitive("object")) add("$.type: OBJECT_REQUIRED")
+    }
+
     /**
      * @param manifest 已解析的 Manifest
      * @param fileExists 包内相对路径是否存在（含 manifest 引用的所有资源）
@@ -100,7 +124,7 @@ object ManifestValidator {
                     errors.add("Tool「${tool.toolId}」Schema 校验失败：$error")
                 } else if (resolved != null) {
                     errors.addAll(
-                        JsonSchemaValidator.validateSchemaStructure(resolved)
+                        objectSchemaIssues(resolved)
                             .map { "Tool「${tool.toolId}」Schema 不合法：$it" }
                     )
                 }
@@ -113,6 +137,9 @@ object ManifestValidator {
         }
 
         // 10. 数据集合定义
+        manifest.storage?.let { storage ->
+            errors.addAll(storageIssues(storage.schemaVersion, storage.collections.map { it.name }))
+        }
         manifest.storage?.collections?.forEach { collection ->
             if (!Regex(ExtensionConstants.COLLECTION_NAME_REGEX).matches(collection.name)) {
                 errors.add("数据集合「${collection.name}」命名不合法：需小写字母开头，仅含小写字母/数字/下划线")
@@ -124,7 +151,7 @@ object ManifestValidator {
             resolved?.first?.let { schema ->
                 if (schema != null) {
                     errors.addAll(
-                        JsonSchemaValidator.validateSchemaStructure(schema)
+                        objectSchemaIssues(schema)
                             .map { "数据集合「${collection.name}」Schema 不合法：$it" }
                     )
                 }
