@@ -1,0 +1,11 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- Only the explicit runtime probe. Skip EvoliaApp's unconditional startup in this APK. -->
+    <application android:name="android.app.Application" tools:replace="android:name">
+        <service
+            android:name="me.rerere.rikkahub.phase0.IsolatedProbeService"
+            android:exported="false"
+            android:isolatedProcess="true"
+            android:process=":phase0_runtime" />
+    </application>
+</manifest>

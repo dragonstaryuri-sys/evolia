@@ -80,6 +80,8 @@ class ActivityTrackerTest {
                 val id = startTool("search_web")
                 delay(50)
                 tracker.complete(id)
+                // 执行态和等待延续态的 ID 与状态相同。先观察中间的完成态，避免命中旧的执行态。
+                awaitDisplay { it?.eventId == id && isHeldTool(it) }
                 startWaiting() // 工具结果发回模型，进入下一轮等待
 
                 // 真实当前活动是「等待模型」，不受展示层影响
@@ -95,6 +97,7 @@ class ActivityTrackerTest {
                 val stored = tracker.events.value.last { it.eventId == id }
                 assertEquals(ActivityStatus.COMPLETED, stored.status)
                 assertNotNull(stored.endTimeMs)
+                assertEquals(stored.startTimeMs, shown.startTimeMs)
                 assertTrue(stored.endTimeMs!! > stored.startTimeMs)
             } finally {
                 job.cancel()

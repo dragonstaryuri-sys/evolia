@@ -1,0 +1,168 @@
+package me.rerere.rikkahub.data.extensions.development
+
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.*
+import me.rerere.ai.activity.ActivityTracker
+import me.rerere.ai.ui.UIMessagePart
+import me.rerere.rikkahub.data.extensions.WorkspaceService
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import kotlin.uuid.Uuid
+
+class ExtensionDevWorkspaceTest {
+    @get:Rule val temp = TemporaryFolder()
+    private val main = Uuid.random()
+    private val chat = Uuid.random()
+    private var grant = DevGrant(main, true, 1)
+    private val tracker = ActivityTracker("host")
+    private val workspace by lazy { WorkspaceService(File(temp.root, "drafts"), File(temp.root, "local"), { null }) }
+
+    private fun session(conversation: Uuid = chat) = checkNotNull(ExtensionDevTools.beginWithWorkspace(
+        workspace, DevTurn(main, conversation, "host", DevRequest(DevOrigin.USER_CHAT, grant)), { grant },
+    ) { DevEnvironment(main, main, false, false, true, true) })
+
+    private suspend fun call(
+        dev: ExtensionDevTools, id: String, op: String, fields: String,
+    ): JsonObject {
+        val raw = """{"op":"$op","args":{$fields}}"""
+        val result = handleDevCall(dev, UIMessagePart.ToolCall(id, "ext_dev", raw), false, tracker)
+        assertEquals(id, result.toolCallId)
+        return result.content.jsonObject
+    }
+
+    @Test fun modelCannotControlOwnershipOrWriteOutsideTheBoundRevision() = runBlocking {
+        val dev = session()
+        assertTrue("write(" in dev.definition.description)
+        assertFalse("install(" in dev.definition.description)
+        val created = call(dev, "create", "open", """"name":"Book","type":"mini_app"""")
+        val ref = """"draft":${created.getValue("draft")}"""
+        assertEquals(JsonPrimitive(1), created["rev"])
+        val other = session(Uuid.random())
+        assertEquals(JsonPrimitive("DENIED"), call(other, "x", "status", ref)["code"])
+        assertEquals(JsonPrimitive("TAKEOVER_REQUIRED"), call(other, "y", "open", ref)["code"])
+        assertEquals(JsonPrimitive("DENIED"), call(other, "z", "read", """$ref,"path":"manifest.json"""")["code"])
+        val fields = """$ref,"path":"README.md","content":"safe","rev":1"""
+        val saved = call(dev, "save", "write", fields)
+        assertEquals(JsonPrimitive(2), saved["rev"])
+        assertEquals(saved, call(dev, "save", "write", fields))
+        val stale = call(dev, "save2", "write", fields)
+        assertEquals(JsonPrimitive("REV_CONFLICT"), stale["code"])
+        assertEquals(JsonPrimitive(2), stale["current_rev"])
+        assertEquals(JsonPrimitive(1), stale["expected_rev"])
+        for (path in listOf("workspace.json", "../private.txt", "/absolute")) {
+            val response = call(dev, path, "write", """$ref,"rev":2,"path":"$path","content":"don't echo"""")
+            assertEquals(JsonPrimitive("INVALID_PATH"), response["code"])
+            assertFalse(response.toString().contains("don't echo"))
+        }
+        grant = grant.copy(epoch = 3)
+        assertEquals(JsonPrimitive("DENIED"), call(dev, "late", "write", fields)["code"])
+        val read = call(session(), "current", "read", """$ref,"path":"README.md"""")
+        assertEquals(JsonPrimitive("safe"), read["content"])
+    }
+
+    @Test fun protocolOnlyDescribesImplementedOperationsAndRejectsAmbiguousFields() = runBlocking {
+        val dev = session()
+        val help = call(dev, "help", "help", """"topics":["open","read","write","status"]""")
+        assertEquals(4, help.getValue("topics").jsonArray.size)
+        assertEquals(JsonPrimitive("UNKNOWN_OP"), call(dev, "test", "test", "")["code"])
+        for (fields in listOf(
+            """"draft":"someone","name":"x","type":"mini_app"""",
+            """"type":"mini_app","name":"x","owner":"someone"""",
+            """"draft":"someone","confirmed":true""",
+            """"type":"mini_app","name":"x","template":"empty_tool"""",
+        )) assertEquals(JsonPrimitive("INVALID_ARGUMENTS"), call(dev, "x", "open", fields)["code"])
+        val args = """"draft":"d","path":"a","content":"b""""
+        for (value in listOf("0", "-1", "1.5", "\"1\"", "null", "true")) {
+            val response = call(dev, "y", "write", "$args,\"rev\":$value")
+            assertEquals(JsonPrimitive("INVALID_ARGUMENTS"), response["code"])
+        }
+        assertTrue(workspace.list().isEmpty())
+        assertEquals(listOf("help"), tracker.events.value.map { it.param })
+    }
+
+    @Test fun helpExamplesValidateAndSdkTopicsStayOutOfTheBaseDeclaration() = runBlocking {
+        val dev = session()
+        assertFalse("storage.list" in dev.definition.description)
+        val topics = listOf("open", "list", "search", "read", "write", "patch", "copy", "move",
+            "asset", "delete", "check", "status")
+        for (topic in topics) {
+            val result = call(dev, topic, "help", """"topic":"$topic"""")
+            val info = result.getValue("topics").jsonArray.single().jsonObject
+            val example = info.getValue("example").jsonObject
+            val schema = info.getValue("args_schema").jsonObject
+            if (topic == "open") assertEquals(3, schema.getValue("oneOf").jsonArray.size)
+            else if (topic == "status") assertEquals(2, schema.getValue("oneOf").jsonArray.size)
+            else assertEquals(JsonPrimitive(false), schema["additionalProperties"])
+            assertNull(topic, DevOperationCatalog.validate(example, true))
+        }
+        val response = call(dev, "sdk", "help", """"topics":["mini_app.sdk","tool.sdk","manifest","assets","storage","network"]""")
+        val entries = response.getValue("topics").jsonArray
+        assertEquals(6, entries.size)
+        assertTrue("window.Evolia" in entries[0].toString())
+        assertTrue("synchronous lowercase evolia" in entries[1].toString())
+        assertTrue(workspace.list().isEmpty())
+    }
+
+    @Test fun testHelpEnumeratesExactlyTheAcceptedErrorCodes() {
+        val help = DevOperationCatalog.help(buildJsonObject { put("topic", "test") }, true, true)
+        val schema = help.getValue("topics").jsonArray.single().jsonObject.getValue("args_schema").toString()
+        val codes = me.rerere.rikkahub.data.extensions.runtime.DraftToolTests.errorCodes
+        assertTrue(schema.contains(""""code":{"type":"string","enum":${JsonArray(codes.map(::JsonPrimitive))}"""))
+        fun invalid(code: String) = DevOperationCatalog.validate(Json.parseToJsonElement(
+            """{"op":"test","args":{"draft":"d1","rev":1,"tool_id":"total","cases":[{"input":{},"expect":{"code":"$code"}}]}}"""
+        ).jsonObject, true, true)
+        for (code in codes) assertNull(invalid(code))
+        assertNotNull(invalid("INVALID_INPUT"))
+    }
+
+    @Test fun rejectsInvalidRangesSourcesAndApprovalFieldsBeforeExecution() = runBlocking {
+        val dev = session()
+        val read = """"draft":"x","path":"a","range":"""
+        val write = """"draft":"x","path":"a","rev":1"""
+        for ((op, args) in listOf(
+            "read" to read + """{"start":0}""",
+            "read" to read + """{"start":3,"end":2}""",
+            "read" to read + """{"start":1,"count":20}""",
+            "read" to read + """{"start":"1"}""",
+            "move" to """$write,"to":"y","overwrite":true""",
+            "delete" to """$write,"confirmed":true""",
+            "asset" to """$write,"source_ref":"content://something"""",
+            "patch" to """$write,"old":"","new":"new"""",
+            "check" to """"draft":"d1","rev":1,"approved":true""",
+            "open" to """"app_id":"example","draft":"y"""",
+            "search" to """"draft":"x","query":" """",
+        )) assertEquals(op, JsonPrimitive("INVALID_ARGUMENTS"), call(dev, op, op, args)["code"])
+        assertTrue(tracker.events.value.isEmpty())
+    }
+
+    @Test fun fileOpsThroughDispatcherReturnPairedResultsAndNeverInlineBinary() = runBlocking {
+        val dev = session()
+        val draft = call(dev, "o", "open", """"type":"mini_app","name":"test","template":"mixed_miniapp"""")
+        val id = draft.getValue("draft").jsonPrimitive.content
+        val ref = """"draft":"$id""""
+        val target = workspace.assetTarget(id, main.toString(), 1)
+        val bytes = byteArrayOf(0, -1, 7)
+        val source = workspace.offerAsset(target, grant.epoch, { grant.epoch }) { bytes.inputStream() }
+        val status = call(dev, "s", "status", ref)
+        assertEquals(JsonPrimitive(source), status.getValue("assets").jsonArray.single().jsonObject["source_ref"])
+        val asset = call(dev, "a", "asset", """$ref,"rev":1,"path":"a.png","source_ref":"$source"""")
+        assertEquals(JsonPrimitive(2), asset["rev"])
+        val read = call(dev, "r", "read", """$ref,"path":"a.png"""")
+        assertEquals(JsonPrimitive(true), read["binary"])
+        assertNull(read["content"])
+        assertEquals(JsonPrimitive(3), call(dev, "c", "copy", """$ref,"rev":2,"path":"a.png","to":"b.png"""")["rev"])
+        assertEquals(JsonPrimitive(4), call(dev, "m", "move", """$ref,"rev":3,"path":"b.png","to":"c.png"""")["rev"])
+        val pending = call(dev, "d", "delete", """$ref,"rev":4,"path":"c.png"""")
+        assertEquals(JsonPrimitive("pending"), pending["status"])
+        assertEquals(JsonPrimitive(workspace.decisions.value.getValue(id).id), pending["request_id"])
+        val result = call(dev, "check", "check", """$ref,"rev":4""")
+        assertEquals(JsonPrimitive("NOT_RUN"), result["level"])
+        assertEquals(2, result.getValue("required_tests").jsonArray.size)
+        assertTrue(call(dev, "ls", "list", ref).getValue("files").jsonArray.size >= 6)
+        val matches = call(dev, "find", "search", """$ref,"query":"my_tool"""")
+        assertTrue(matches.getValue("matches").jsonArray.isNotEmpty())
+    }
+}
