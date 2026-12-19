@@ -5,6 +5,7 @@ import org.jsoup.Jsoup
 import kotlinx.serialization.json.*
 import me.rerere.rikkahub.core.data.db.entity.MiniAppDataEntity
 import me.rerere.rikkahub.data.extensions.runtime.DraftScriptEngine
+import me.rerere.rikkahub.data.extensions.runtime.ScriptWire
 
 /** A reader belonging to the target app, not a second copy of the migration.
  * Pages import readback.js next to their entry. Tools define verifyMigrated in their entry.
@@ -44,7 +45,7 @@ internal class MigrationReadback private constructor(private val source: String)
     suspend fun verify(
         rows: List<MiniAppDataEntity>, engine: DraftScriptEngine, authorize: () -> Unit,
     ) {
-        require(rows.isNotEmpty() && rows.size <= 32)
+        require(rows.isNotEmpty() && rows.size <= ScriptWire.MAX_CALLS)
         val pending = rows.associateBy { it.collection to it.recordId }.toMutableMap()
         val args = buildJsonObject {
             put("readback", buildJsonArray {

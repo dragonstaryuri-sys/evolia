@@ -1387,8 +1387,15 @@ Agent 保存的未發佈節目會出現在這裡</string>
   <string name="extension_reimport_confirm_data">允許使用記錄並安裝</string>
   <string name="extension_reimport_success">已重新匯入 %1$s（版本 %2$s）。請為需要的助理重新啟用。</string>
   <string name="extension_reimport_invalid">缺少套件的狀態已變更、類型或 ID 不符，或版本低於記錄。請重新選擇相符的原版或較新版本套件。</string>
+  <string name="extension_restore_invalid_row">第 %1$d 筆記錄與安裝套件的資料結構不符。原資料已保留。可取消並修復資料，或選擇重新安裝後另行確認清除。</string>
+  <string name="extension_migration_progress">已驗證 %1$d 筆，共 %2$d 筆</string>
+  <string name="extension_migration_space">預演所需空間不足。請釋出儲存空間後再試。原記錄未變更。</string>
+  <string name="extension_migration_conflict">移轉後同一集合中出現重複的記錄 ID。請檢查移轉指令碼。原記錄未變更。</string>
+  <string name="extension_migration_retry">重新預演</string>
+  <string name="extension_commit_failed">安裝未完成。請檢查儲存空間，重新核對資料後再試。</string>
   <string name="extension_backup_pending">備份中有可用的擴充套件。請核對來源和權限後再還原。</string>
   <string name="extension_backup_review">檢閱並還原</string>
   <string name="extension_backup_unavailable">無法驗證備份中的擴充套件，請選擇可信任的 ZIP 檔案。</string>
+  <string name="extension_migration_expired">審閱已過期或授權已撤銷，原資料未變更。請取消並重新開啟安裝審閱。</string>
   <string name="extension_backup_collision">本機擴充套件與備份衝突，或有安裝尚未完成。請先完成安裝復原，或匯出衝突的擴充套件並解除安裝後再試。</string>
 </resources>

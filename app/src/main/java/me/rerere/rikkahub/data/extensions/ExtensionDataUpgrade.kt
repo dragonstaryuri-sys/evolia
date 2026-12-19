@@ -6,14 +6,16 @@ import android.os.SystemClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
 import me.rerere.rikkahub.core.data.db.dao.MiniAppDataDAO
 import me.rerere.rikkahub.core.data.db.entity.ExtensionDataStateEntity
 import me.rerere.rikkahub.core.data.db.entity.MiniAppDataEntity
 import me.rerere.rikkahub.data.extensions.runtime.DraftScriptEngine
 import me.rerere.rikkahub.data.extensions.runtime.MigrationPayload
+import me.rerere.rikkahub.data.extensions.runtime.ScriptWire
 
 /** Never serialized. File identities and the exact business revision bind both confirmation steps. */
 internal data class UpgradeIdentity(
@@ -26,15 +28,23 @@ internal class DataUpgradeRequired(val review: DataUpgradeReview, message: Strin
 
 internal class DataUpgradeApproval internal constructor(
     private val identity: UpgradeIdentity, private val expires: Long,
-    internal val migrated: List<MiniAppDataEntity>?,
+    internal val migrated: MigrationStage?,
     internal val restoring: Boolean = false,
+    internal val invalidRestore: Boolean = false,
     private val permitted: (() -> Boolean)? = null,
 ) {
     private val consumed = AtomicBoolean()
+    val count get() = identity.count
     val clearing get() = migrated == null && !restoring
     fun claim(current: UpgradeIdentity): Boolean =
         consumed.compareAndSet(false, true) && current == identity && SystemClock.elapsedRealtime() < expires &&
             permitted?.invoke() != false
+
+    fun checkLive() = check(SystemClock.elapsedRealtime() < expires && permitted?.invoke() != false)
+
+    fun cancel() {
+        if (consumed.compareAndSet(false, true)) migrated?.cancel()
+    }
 }
 
 internal class DataUpgradeReview(
@@ -45,16 +55,22 @@ internal class DataUpgradeReview(
     private val requiresSession: Boolean = false,
     val restoreOnly: Boolean = false,
     val reimport: Boolean = false,
+    val invalidRecord: Long? = null,
+    private val cache: File? = null,
+    openedAt: Long = SystemClock.elapsedRealtime(),
 ) {
-    private val expires = SystemClock.elapsedRealtime() + 300_000L
+    private val expires = minOf(openedAt, SystemClock.elapsedRealtime()) + 300_000L
     private val answered = AtomicBoolean()
     val missingReader get() = scripts != null && readback == null
-    val canMigrate get() = scripts != null && readback != null && identity.count in 1L..10_000L
-    private fun live(permitted: (() -> Boolean)?) {
-        check(SystemClock.elapsedRealtime() < expires)
-        // A dialog outlives the first install coroutine. The originating review must still be active.
-        check(permitted?.invoke() ?: !requiresSession)
-    }
+    val canMigrate get() = scripts != null && readback != null && identity.count > 0 && cache != null
+    private val completedRows = MutableStateFlow(0L)
+    val processed = completedRows.asStateFlow()
+    // The dialog may outlive the originating session. UI and worker use the same fixed deadline.
+    fun remainingMs(permitted: (() -> Boolean)?): Long =
+        if (permitted?.invoke() ?: !requiresSession) (expires - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+        else 0L
+
+    private fun live(permitted: (() -> Boolean)?) = check(remainingMs(permitted) > 0)
 
     /** Retained original or separately authorized reimport. No script runs to reattach unchanged data. */
     fun confirmRestore(permitted: (() -> Boolean)? = null): DataUpgradeApproval {
@@ -67,7 +83,7 @@ internal class DataUpgradeReview(
     fun confirmDiscard(permitted: (() -> Boolean)? = null): DataUpgradeApproval {
         live(permitted)
         check(!restoreOnly && answered.compareAndSet(false, true))
-        return DataUpgradeApproval(identity, expires, null, permitted = permitted)
+        return DataUpgradeApproval(identity, expires, null, invalidRestore = invalidRecord != null, permitted = permitted)
     }
 
     /** A separate UI action precedes access to any real row. The runner has no SDK or network. */
@@ -76,42 +92,54 @@ internal class DataUpgradeReview(
     ): DataUpgradeApproval = withContext(Dispatchers.IO) {
         check(canMigrate && !answered.get())
         val appId = identity.appId
-        suspend fun verify() {
+        suspend fun verify(checkCount: Boolean = false) {
             live(permitted)
-            check(!dao.pending(appId) && dao.state(appId) == identity.state && dao.countAll(appId) == identity.count)
+            check(!dao.pending(appId) && dao.state(appId) == identity.state)
+            if (checkCount) check(dao.countAll(appId) == identity.count)
             live(permitted)
         }
-        verify()
-        val converted = withTimeoutOrNull(120_000) {
-            val transformed = ArrayList<MiniAppDataEntity>()
-            val keys = mutableSetOf<Pair<String, String>>()
-            var bytes = 0L
-            var cursor = Long.MIN_VALUE
-            while (transformed.size.toLong() < identity.count) {
+        completedRows.value = 0
+        verify(checkCount = true)
+        val ctx = currentCoroutineContext()
+        val authorize = {
+            live(permitted)
+            ctx.ensureActive()
+        }
+        val converted = MigrationStage.create(checkNotNull(cache), expires) { append ->
+            val rows = ArrayList<MiniAppDataEntity>()
+            var bytes = 0
+            var transformed = 0L
+            suspend fun flush() {
+                if (rows.isEmpty()) return
                 verify()
-                val rows = dao.page(appId, cursor, 32)
-                live(permitted)
-                check(rows.isNotEmpty())
-                val ctx = currentCoroutineContext()
-                val batch = RecordMigration.convert(rows, checkNotNull(scripts), collections, engine) {
-                    live(permitted)
-                    ctx.ensureActive()
+                RecordMigration.convert(rows, checkNotNull(scripts), collections, engine, authorize) { batch ->
+                    checkNotNull(readback).verify(batch, engine, authorize)
+                    append(batch)
+                    transformed += batch.size
+                    completedRows.value = transformed
                 }
-                checkNotNull(readback).verify(batch, engine) {
-                    live(permitted)
-                    ctx.ensureActive()
-                }
-                for (item in batch) {
-                    bytes += item.data.encodeToByteArray().size
-                    check(bytes <= 16L * 1024 * 1024 && keys.add(item.collection to item.recordId))
-                    transformed.add(item)
-                }
-                cursor = rows.last().id
+                rows.clear()
+                bytes = 0
             }
-            transformed
-        } ?: error("MIGRATION_TIMEOUT")
-        verify()
-        check(converted.size.toLong() == identity.count && answered.compareAndSet(false, true))
+            // Small DAO pages bound the number of large strings resident before batching.
+            // Keep both input bytes and the reader's SDK calls bounded, even for many tiny rows.
+            var cursor = Long.MIN_VALUE
+            while (transformed + rows.size < identity.count) {
+                authorize()
+                val page = dao.page(appId, cursor, 16)
+                check(page.isNotEmpty())
+                for (row in page) {
+                    val size = row.data.encodeToByteArray().size
+                    if (rows.size == ScriptWire.MAX_CALLS || bytes + size > MiniAppStorageRules.MAX_DATA_BYTES) flush()
+                    rows.add(row)
+                    bytes += size
+                }
+                cursor = page.last().id
+            }
+            flush()
+            verify(checkCount = true)
+            check(transformed == identity.count && answered.compareAndSet(false, true))
+        }
         DataUpgradeApproval(identity, expires, converted, permitted = permitted)
     }
 }
@@ -152,8 +180,9 @@ internal object RecordMigration {
     suspend fun convert(
         records: List<MiniAppDataEntity>, scripts: List<String>, collections: List<ResolvedCollection>,
         engine: DraftScriptEngine, authorize: () -> Unit,
-    ): List<MiniAppDataEntity> {
-        require(scripts.isNotEmpty() && records.isNotEmpty() && records.size <= 32)
+        emit: suspend (List<MiniAppDataEntity>) -> Unit,
+    ) {
+        require(scripts.isNotEmpty() && records.isNotEmpty() && records.size <= ScriptWire.MAX_CALLS)
         val targets = collections.associateBy { it.name }
         val input = records.map { record ->
             buildJsonObject {
@@ -164,10 +193,11 @@ internal object RecordMigration {
         }
         // Split between whole rows, measuring the encoded envelope (including escaping and ids).
         // A single legal record fits even when larger than an ordinary draft tool message.
-        suspend fun split(): List<MiniAppDataEntity> {
+        suspend fun split() {
             check(records.size > 1) { "MIGRATION_RECORD_LIMIT" }
-            return convert(records.take(records.size / 2), scripts, collections, engine, authorize) +
-                convert(records.drop(records.size / 2), scripts, collections, engine, authorize)
+            // A script may expand a tiny input. Read back and stage the first half before the next.
+            convert(records.take(records.size / 2), scripts, collections, engine, authorize, emit)
+            convert(records.drop(records.size / 2), scripts, collections, engine, authorize, emit)
         }
         var current = input
         for (script in scripts) {
@@ -197,12 +227,12 @@ internal object RecordMigration {
                 JsonObject(row + ("id" to JsonPrimitive(records[index].recordId)))
             }
         }
-        return current.mapIndexed { index, item ->
+        emit(current.mapIndexed { index, item ->
             val collection = item.getValue("collection").jsonPrimitive.content
             val data = item.getValue("data").jsonObject
             val target = targets.getValue(collection)
             MiniAppStorageRules.validateData(target, data)
             records[index].copy(collection = collection, data = data.toString())
-        }
+        })
     }
 }

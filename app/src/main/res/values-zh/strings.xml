@@ -2939,8 +2939,15 @@ Agent 保存的未发布节目会出现在这里</string>
   <string name="extension_reimport_confirm_data">允许使用记录并安装</string>
   <string name="extension_reimport_success">已重新导入 %1$s（版本 %2$s）。请为需要的助手重新启用。</string>
   <string name="extension_reimport_invalid">缺包状态已变、类型或 ID 不符，或版本低于记录。请重新选择匹配的原版或更高版本安装包。</string>
+  <string name="extension_restore_invalid_row">第 %1$d 条记录与安装包的数据结构不符。原数据已保留。可取消并修复数据，或选择重装后另行确认清除。</string>
+  <string name="extension_migration_progress">已核验 %1$d 条，共 %2$d 条</string>
+  <string name="extension_migration_space">预演所需空间不足。请释放存储空间后重试。原记录未更改。</string>
+  <string name="extension_migration_conflict">迁移后同一集合中出现重复记录 ID。请检查迁移脚本。原记录未更改。</string>
+  <string name="extension_migration_retry">重新预演</string>
+  <string name="extension_commit_failed">安装未完成。请检查存储空间，重新核对数据后再试。</string>
   <string name="extension_backup_pending">备份中有可用的扩展包。请核对来源和权限后再恢复。</string>
   <string name="extension_backup_review">审阅并恢复</string>
   <string name="extension_backup_unavailable">备份中的扩展包未通过校验，请选择可信的 ZIP 文件。</string>
+  <string name="extension_migration_expired">审阅已过期或授权已撤销，原数据未更改。请取消并重新打开安装审阅。</string>
   <string name="extension_backup_collision">本机扩展与备份冲突，或有安装尚未完成。请先完成安装恢复，或导出冲突的扩展并卸载后再试。</string>
 </resources>

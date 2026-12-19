@@ -41,8 +41,11 @@ class ExtensionReimportTest {
         return dir
     }
 
-    private fun ExtensionTestFixture.archive(version: String = "1.0.0", appId: String = app): File {
+    private fun ExtensionTestFixture.archive(
+        version: String = "1.0.0", appId: String = app, change: (File) -> Unit = {},
+    ): File {
         val dir = source(version, appId)
+        change(dir)
         val file = File(root, "$appId-$version.zip")
         ZipOutputStream(file.outputStream()).use { zip ->
             dir.walkTopDown().filter { it.isFile }.forEach {
@@ -186,11 +189,70 @@ class ExtensionReimportTest {
         val invalid = updated.copy(data = "{}", updatedAt = 3L)
         repo.updateMiniAppData(invalid)
         val fresh = installer.requireConsent(review).confirmRestore()
-        rejected { installer.install(review, fresh) }
+        val decision = runCatching { installer.install(review, fresh) }.exceptionOrNull()
+        val discard = (decision as DataUpgradeRequired).review
+        assertEquals(1L, discard.invalidRecord)
+        assertFalse(discard.canRestore || discard.canMigrate || discard.restoreOnly)
         assertEquals(invalid, repo.getMiniAppData(app, "costs", "row"))
         assertEquals(missing, installer.missingPackages().first().single())
         assertTrue(repo.getPendingInstallOperations().isEmpty())
         assertTrue(repo.getPermissions(app).any { it.granted })
+    }
+
+    @Test fun corruptRowsAreKeptOnCancelAndDiscardBindsToTheReviewedRevision() = fixture {
+        val missing = removeCode()
+        val bad = insertRecord().copy(data = "{}")
+        repo.updateMiniAppData(bad)
+        val review = installer.reviewZip(archive(), null, emptyList(), missing)
+        suspend fun invalid(): DataUpgradeReview {
+            val approval = installer.requireConsent(review).confirmRestore()
+            val failed = runCatching { installer.install(review, approval) }.exceptionOrNull()
+            return (failed as DataUpgradeRequired).review
+        }
+        invalid() // Back out of the irreversible confirmation.
+        assertEquals(bad, repo.getMiniAppData(app, "costs", "row"))
+        val stale = invalid().confirmDiscard()
+        val later = bad.copy(updatedAt = 99)
+        repo.updateMiniAppData(later)
+        rejected { installer.install(review, stale) }
+        assertEquals(later, repo.getMiniAppData(app, "costs", "row"))
+        assertEquals(missing, installer.missingPackages().first().single())
+        val decision = invalid()
+        val approval = decision.confirmDiscard()
+        assertTrue(runCatching { decision.confirmDiscard() }.isFailure)
+        installer.install(review, approval)
+        assertEquals(0L, db.miniAppDataDao().countAll(app))
+        assertTrue(installer.missingPackages().first().isEmpty())
+        assertTrue(repo.getPendingInstallOperations().isEmpty())
+        assertTrue(repo.getPermissions(app).none { it.granted })
+    }
+
+    @Test fun missingCodeCanMigrateToNewSchemaWithoutDroppingExistingData() = fixture {
+        val missing = removeCode()
+        val original = insertRecord()
+        val zip = archive("1.1.0") { dir ->
+            val file = File(dir, "manifest.json")
+            val parsed = Json.parseToJsonElement(file.readText()).jsonObject
+            val storage = Json.parseToJsonElement("""{"schema_version":2,"collections":[{"name":"expenses"}]}""")
+            file.writeText(JsonObject(parsed + ("storage" to storage)).toString())
+            val html = File(dir, parsed.getValue("frontend").jsonObject.getValue("entry").jsonPrimitive.content)
+            html.appendText("""<script src="readback.js"></script>""")
+            File(html.parentFile, "readback.js").writeText(
+                "function verifyMigrated(c,id,data){return c==='expenses' && data.amount===7}"
+            )
+            File(dir, "migrations/1_to_2.js").apply { parentFile!!.mkdirs() }.writeText(
+                "function migrate(r){return {collection:'expenses',data:r.data}}"
+            )
+        }
+        val review = installer.reviewZip(zip, null, emptyList(), missing)
+        val decision = (runCatching { installer.install(review) }.exceptionOrNull() as DataUpgradeRequired).review
+        assertTrue(decision.canMigrate && decision.reimport)
+        val approval = installer.previewMigration(decision)
+        assertEquals(original, repo.getMiniAppData(app, "costs", "row"))
+        installer.install(review, approval)
+        assertEquals(original.copy(collection = "expenses"), repo.getMiniAppData(app, "expenses", "row"))
+        assertEquals(2, db.miniAppDataDao().state(app)?.schemaVersion)
+        assertTrue(installer.missingPackages().first().isEmpty())
     }
 
     // An Error escapes the installer's normal Exception rollback, simulating process loss.

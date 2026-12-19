@@ -1248,8 +1248,15 @@
   <string name="extension_reimport_confirm_data">Разрешить доступ и установить</string>
   <string name="extension_reimport_success">Повторно импортировано расширение %1$s (версия %2$s). Включите его для нужных ассистентов.</string>
   <string name="extension_reimport_invalid">Состояние пакета изменилось, тип или ID не совпадает либо версия старее указанной в записи. Выберите исходный пакет или подходящую более новую версию.</string>
+  <string name="extension_restore_invalid_row">Запись № %1$d не соответствует структуре данных пакета. Исходные данные сохранены. Отмените установку и исправьте данные или выберите переустановку и отдельно подтвердите удаление.</string>
+  <string name="extension_migration_progress">Проверено %1$d из %2$d записей</string>
+  <string name="extension_migration_space">Недостаточно места для проверки. Освободите место и повторите попытку. Исходные данные не изменены.</string>
+  <string name="extension_migration_conflict">После переноса в одной коллекции появились записи с одинаковым ID. Проверьте скрипт переноса. Исходные данные не изменены.</string>
+  <string name="extension_migration_retry">Повторить проверку</string>
+  <string name="extension_commit_failed">Не удалось завершить установку. Проверьте свободное место и данные перед повторной попыткой.</string>
   <string name="extension_backup_pending">Копия расширения есть в резервной копии. Перед восстановлением проверьте источник и разрешения.</string>
   <string name="extension_backup_review">Проверить и восстановить</string>
   <string name="extension_backup_unavailable">Не удалось проверить расширение из резервной копии. Выберите ZIP-файл из надёжного источника.</string>
+  <string name="extension_migration_expired">Срок проверки истёк или разрешение отозвано. Исходные данные не изменены. Отмените действие и снова откройте окно проверки установки.</string>
   <string name="extension_backup_collision">Локальные расширения конфликтуют с резервной копией или установка не завершена. Завершите восстановление или экспортируйте и удалите конфликтующие расширения, затем повторите попытку.</string>
 </resources>

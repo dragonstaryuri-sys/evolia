@@ -2961,8 +2961,15 @@ It will show here once you play an episode</string>
   <string name="extension_reimport_confirm_data">Use records and install</string>
   <string name="extension_reimport_success">Reimported %1$s (v%2$s). Enable it for the assistants you choose.</string>
   <string name="extension_reimport_invalid">The missing package status changed, the type or ID does not match, or the version is older than recorded. Select the matching original package or a newer version.</string>
+  <string name="extension_restore_invalid_row">Record %1$d does not match this package. Your data is unchanged. Cancel to repair the records or choose a clean reinstall and confirm deletion separately.</string>
+  <string name="extension_migration_progress">Verified %1$d of %2$d records</string>
+  <string name="extension_migration_space">There is not enough space for the preview. Free up storage and try again. Your data is unchanged.</string>
+  <string name="extension_migration_conflict">The migration produced duplicate record IDs in a collection. Check the script. Your data is unchanged.</string>
+  <string name="extension_migration_retry">Retry preview</string>
+  <string name="extension_commit_failed">Installation could not finish. Check available storage and review the data before retrying.</string>
   <string name="extension_backup_pending">A copy is available in your backup. Check its source and permissions before restoring.</string>
   <string name="extension_backup_review">Review and restore</string>
   <string name="extension_backup_unavailable">Could not verify the backup copy. Select a trusted ZIP file.</string>
+  <string name="extension_migration_expired">This review expired or access was revoked. Your data is unchanged. Cancel and reopen the installation review to continue.</string>
   <string name="extension_backup_collision">Local extensions conflict with the backup or have unfinished installs. Finish recovery or export the affected extensions before removing them and retrying.</string>
 </resources>

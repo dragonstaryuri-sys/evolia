@@ -1,7 +1,9 @@
 package me.rerere.rikkahub.data.extensions
 
 import android.content.ContextWrapper
+import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
+import androidx.room.withTransaction
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -50,7 +52,10 @@ class ExtensionInstallRecoveryRegressionTest {
         val dbName = "recovery-$id.db"
         val host = InstrumentationRegistry.getInstrumentation().targetContext
         val root = File(host.cacheDir, "recovery-$id").apply { check(mkdir()) }
-        val context = object : ContextWrapper(host) { override fun getFilesDir() = root }
+        val context = object : ContextWrapper(host) {
+            override fun getFilesDir() = root
+            override fun getCacheDir() = File(root, "cache").apply { mkdirs() }
+        }
         val db = Room.databaseBuilder(host, AppDatabase::class.java, dbName).build()
         val repo = ExtensionRepository(db.extensionDao(), db.extensionToolConfigDao(), db.miniAppDataDao(), db.miniAppVersionDao())
         val installer = ExtensionInstaller(context, db, repo)
@@ -325,6 +330,88 @@ class ExtensionInstallRecoveryRegressionTest {
         verifyVersion("1.0.1")
     }
 
+    @Test fun migrationStreamsAcrossTenThousandRowsAndTheOldMemoryCap() = fixture(retainMarker = false) {
+        changeSchema("function migrate(r){return {collection:'costs',data:r.data}}")
+        val dao = db.miniAppDataDao()
+        val payload = """{"text":"${"x".repeat(1700)}"}"""
+        db.withTransaction {
+            for (n in 1L..10_000L) {
+                val row = MiniAppDataEntity(appId = appId, collection = "items", recordId = "bulk-$n",
+                    data = payload, createdAt = n, updatedAt = n + 1)
+                assertEquals(n + 1, dao.insertRow(row))
+            }
+            assertEquals(1, dao.advance(appId, 1L))
+        }
+        val request = review()
+        assertTrue(request.canMigrate)
+        assertEquals(10_001L, request.identity.count)
+        val approval = installer.previewMigration(request)
+        assertEquals(10_001L, request.processed.value)
+        assertEquals(10_001, dao.count(appId, "items"))
+        assertEquals(0, dao.count(appId, "costs"))
+        installer.installFromDirectory(source, approval = approval)
+        assertEquals(0, dao.count(appId, "items"))
+        assertEquals(10_001, dao.count(appId, "costs"))
+        assertEquals("{}", dao.get(appId, "costs", "marker")?.data)
+        var cursor = 1L
+        while (cursor < 10_001L) {
+            val rows = dao.page(appId, cursor, 128)
+            assertTrue(rows.isNotEmpty())
+            for (row in rows) {
+                assertEquals(MiniAppDataEntity(cursor + 1, appId, "costs", "bulk-$cursor",
+                    payload, cursor, cursor + 1), row)
+                cursor++
+            }
+        }
+        assertEquals(10_001L, cursor)
+        assertEquals(3L, dao.state(appId)?.dataRevision)
+        assertTrue(context.cacheDir.listFiles().isNullOrEmpty())
+        verifyVersion("1.0.1")
+    }
+
+    @Test fun expiredOrRevokedMigrationCannotBeRetriedOrConfirmed() = fixture {
+        changeSchema("function migrate(r){return {collection:'costs',data:r.data}}")
+        val info = review().identity
+        val expired = DataUpgradeReview(info, null, emptyList(), canRestore = true,
+            openedAt = android.os.SystemClock.elapsedRealtime() - 300_000L)
+        assertEquals(0L, expired.remainingMs(null))
+        assertTrue(runCatching { expired.confirmRestore() }.isFailure)
+        assertTrue(runCatching { expired.confirmDiscard() }.isFailure)
+
+        val pending = review()
+        var allowed = true
+        assertTrue(pending.remainingMs { allowed } in 1L..300_000L)
+        val preview = installer.previewMigration(pending) { allowed }
+        allowed = false
+        assertEquals(0L, pending.remainingMs { allowed })
+        preview.cancel()
+        allowed = true
+        assertFalse(preview.claim(info))
+        val retry = review()
+        assertTrue(runCatching { installer.previewMigration(retry) { false } }.isFailure)
+        assertTrue(runCatching { retry.confirmDiscard { false } }.isFailure)
+        assertEquals(0L, retry.processed.value)
+        verifyVersion("1.0.0")
+    }
+
+    @Test fun stagedRowsCannotBeChangedOrReplayedAfterApproval() = fixture {
+        changeSchema("function migrate(r){return {collection:'costs',data:r.data}}")
+        val cancelled = installer.previewMigration(review())
+        cancelled.cancel()
+        assertTrue(runCatching { installer.installFromDirectory(source, approval = cancelled) }.isFailure)
+        verifyVersion("1.0.0")
+        val decision = installer.previewMigration(review())
+        val file = context.cacheDir.listFiles()!!.single { it.extension == "db" }
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { staged ->
+            staged.execSQL("UPDATE rows_to_apply SET data = '{\"tampered\":true}'")
+        }
+        assertTrue(runCatching { installer.installFromDirectory(source, approval = decision) }.isFailure)
+        assertFalse(file.exists())
+        assertEquals(1L, db.miniAppDataDao().countAll(appId))
+        assertNull(repo.getMiniAppData(appId, "costs", "marker"))
+        verifyVersion("1.0.0")
+    }
+
     @Test fun migrationPreservesIdsAndValuesAndOnlyCommitsReviewedRows() = fixture(retainMarker = false) {
         changeSchema("function migrate(r){return {collection:'costs',data:r.data}}")
         val id = repo.insertMiniAppData(MiniAppDataEntity(appId = appId, collection = "items",
@@ -482,7 +569,10 @@ class ExtensionInstallRecoveryRegressionTest {
         """.trimIndent())
         val failure = runCatching { installer.installFromDirectory(source) }.exceptionOrNull()
         assertTrue(failure.toString(), failure is ExtensionInstaller.InstallException)
-        assertTrue(failure.toString(), failure?.message.orEmpty().contains("abort commit marker"))
+        // The localized UI error must not expose raw SQLite messages, but the cause is still traceable.
+        assertTrue(failure.toString(), generateSequence(failure) { it.cause }.drop(1)
+            .any { it.message.orEmpty().contains("abort commit marker") })
+        assertFalse(failure?.message.orEmpty().contains("abort commit marker"))
         verifyVersion("1.0.0")
         sql.execSQL("DROP TRIGGER fixture_abort")
         installer.installFromDirectory(source)

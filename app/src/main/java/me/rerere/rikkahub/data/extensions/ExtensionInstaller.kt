@@ -126,8 +126,10 @@ class ExtensionInstaller(
         review: ExtensionZipReview,
     ): ExtensionEntity = installMutex.withLock {
         withContext(Dispatchers.IO) {
-            installInternal(zipFile = zipFile, sourceDir = null, sourceType, sourceUri, grantNewPermissions,
-                approval, review = review.review)
+            approval?.migrated.use {
+                installInternal(zipFile = zipFile, sourceDir = null, sourceType, sourceUri, grantNewPermissions,
+                    approval, review = review.review)
+            }
         }
     }
 
@@ -144,7 +146,9 @@ class ExtensionInstaller(
         review: ExtensionInstallReview? = null,
     ): ExtensionEntity = installMutex.withLock {
         withContext(Dispatchers.IO) {
-            installInternal(zipFile = null, sourceDir = sourceDir, sourceType, null, grantNewPermissions, approval, guard, review)
+            approval?.migrated.use {
+                installInternal(zipFile = null, sourceDir = sourceDir, sourceType, null, grantNewPermissions, approval, guard, review)
+            }
         }
     }
 
@@ -346,12 +350,13 @@ class ExtensionInstaller(
             plan = when {
                 approval != null -> {
                     if (!approval.claim(identity) || direct != null || count < 1 ||
-                        state == null || (approval.restoring && !canRestore) || (reattach && !approval.restoring) ||
+                        state == null || (approval.restoring && !canRestore) ||
+                        (reattach && !approval.restoring && !(approval.clearing && approval.invalidRestore)) ||
                         (!approval.restoring && state.dataRevision == Long.MAX_VALUE)) {
                         throw InstallException(context.getString(R.string.extension_data_changed))
                     }
                     if (approval.restoring) {
-                        if (reattach) verifyRestoredRows(manifest.appId, count, resolvedCollections)
+                        if (reattach) verifyRestoredRows(identity, resolvedCollections, approval)
                         ExtensionDataPlan(state, state.copy(schemaDigest = rewrite, lastCommitId = operationId), "RESTORE")
                     }
                     else ExtensionDataPlan(state, state.copy(schemaVersion = schemaVersion, schemaDigest = rewrite,
@@ -370,6 +375,7 @@ class ExtensionInstaller(
                     val scripts = from?.let { RecordMigration.scripts(stagingDir, incoming, it, schemaVersion) }
                     throw DataUpgradeRequired(DataUpgradeReview(identity, scripts, resolvedCollections,
                         canRestore = canRestore, restoreOnly = needsOriginal || reattach, reimport = reimport,
+                        cache = context.cacheDir,
                         requiresSession = guard != null, readback = if (scripts != null)
                             MigrationReadback.from(stagingDir, manifest, incoming) else null),
                         context.getString(R.string.extension_data_migration_required))
@@ -472,19 +478,19 @@ class ExtensionInstaller(
                     data.hasData(manifest.appId) != (plan.mode != "EMPTY")) {
                     throw InstallException(context.getString(R.string.extension_data_changed))
                 }
+                approval?.checkLive()
                 if (approval != null && !approval.restoring) {
                     val removed = data.clearRows(manifest.appId)
-                    check(removed > 0)
+                    check(removed > 0 && removed.toLong() == approval.count)
                     if (approval.clearing) {
                         repository.deleteToolConfigsByAppId(manifest.appId)
                         repository.deletePermissionsByAppId(manifest.appId)
                         repository.deleteMiniAppVersionsByAppId(manifest.appId)
                         repository.deleteExtension(manifest.appId)
                     } else {
-                        val records = checkNotNull(approval.migrated)
-                        check(records.size == removed)
-                        for (row in records) {
-                            check(row.appId == manifest.appId && data.insertRow(row) == row.id)
+                        checkNotNull(approval.migrated).applyTo(data, manifest.appId, approval.count) {
+                            approval.checkLive()
+                            guard?.authorize()
                         }
                     }
                 }
@@ -528,6 +534,7 @@ class ExtensionInstaller(
                     )
                 }
                 guard?.authorize()
+                approval?.checkLive()
                 data.saveState(plan.next)
                 checkpoint("transaction")
                 // The version rows and commit marker must become durable together.
@@ -538,7 +545,7 @@ class ExtensionInstaller(
         } catch (e: Exception) {
             recoverAfterFailure(operationId, e)
             if (e is CancellationException) throw e
-            throw InstallException("安装数据写入失败：${e.message}", e)
+            throw InstallException(context.getString(R.string.extension_commit_failed), e)
         }
 
         checkpoint("committed")
@@ -559,22 +566,42 @@ class ExtensionInstaller(
     }
 
     /** No code from the ZIP runs here. The install transaction rechecks the approved data revision. */
-    private suspend fun verifyRestoredRows(appId: String, count: Long, collections: List<ResolvedCollection>) {
+    private suspend fun verifyRestoredRows(
+        identity: UpgradeIdentity, collections: List<ResolvedCollection>, approval: DataUpgradeApproval,
+    ) {
+        val appId = identity.appId
+        val count = identity.count
         val declared = collections.associateBy { it.name }
         var cursor = Long.MIN_VALUE
         var verified = 0L
         try {
             while (verified < count) {
+                approval.checkLive()
                 val rows = db.miniAppDataDao().page(appId, cursor, 32)
                 check(rows.isNotEmpty())
                 for (row in rows) {
-                    val collection = declared.getValue(row.collection)
-                    MiniAppStorageRules.validateData(collection, JsonInstant.parseToJsonElement(row.data).jsonObject)
+                    try {
+                        val collection = declared.getValue(row.collection)
+                        MiniAppStorageRules.validateData(collection, JsonInstant.parseToJsonElement(row.data).jsonObject)
+                    } catch (invalid: Exception) {
+                        // I/O and revocation must never become permission to delete.
+                        if (invalid !is MiniAppStorage.StorageException && invalid !is IllegalArgumentException &&
+                            invalid !is NoSuchElementException) throw invalid
+                        approval.checkLive()
+                        val dao = db.miniAppDataDao()
+                        check(dao.state(appId) == identity.state && dao.countAll(appId) == count)
+                        throw DataUpgradeRequired(
+                            DataUpgradeReview(identity, null, collections, reimport = true, invalidRecord = verified + 1),
+                            context.getString(R.string.extension_restore_invalid_row, verified + 1),
+                        )
+                    }
+                    verified++
                 }
-                verified += rows.size
                 cursor = rows.last().id
             }
             check(verified == count)
+        } catch (decision: DataUpgradeRequired) {
+            throw decision
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
@@ -758,6 +785,7 @@ class ExtensionInstaller(
     /** All mutations including startup recovery use the same lock. Never sweep unresolved backups. */
     suspend fun recoverPendingOperations() = installMutex.withLock {
         withContext(Dispatchers.IO) {
+            MigrationStage.reclaim(context.cacheDir)
             val pending = repository.getPendingInstallOperations()
             for ((appId, operations) in pending.groupBy { it.appId }) {
                 try {
