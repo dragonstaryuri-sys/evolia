@@ -153,15 +153,18 @@ internal object ExtensionPackageExport {
     }
 
     suspend fun write(
-        dir: File, target: File, manifest: ExtensionManifest, allowModification: Boolean, markers: Set<String>,
+        dir: File, target: File, manifest: ExtensionManifest, allowModification: Boolean?, markers: Set<String>,
     ) {
         val tree = packageTree(dir, allowMetadata = true)
         val files = publishable(tree, manifest)
         val raw = JsonInstant.parseToJsonElement(File(dir, "manifest.json").readText()).jsonObject
         require(JsonInstant.decodeFromJsonElement<ExtensionManifest>(raw) == manifest)
         val oldFlags = raw["development"] as? JsonObject ?: JsonObject(emptyMap())
-        val flags = JsonObject(oldFlags + ("allow_modification" to JsonPrimitive(allowModification)))
-        val updated = JsonObject(raw + ("development" to flags)).toString().encodeToByteArray()
+        // Private backups retain the original declaration, including absent legacy flags.
+        val updated = if (allowModification == null) File(dir, "manifest.json").readBytes() else {
+            val flags = JsonObject(oldFlags + ("allow_modification" to JsonPrimitive(allowModification)))
+            JsonObject(raw + ("development" to flags)).toString().encodeToByteArray()
+        }
         val expected = files + ("manifest.json" to WorkspaceFile(updated.size.toLong(), ZipPackageReader.sha256(updated)))
         val scratch = File(target.parentFile, target.name + ".check")
         check(scratch.mkdir())
@@ -180,7 +183,9 @@ internal object ExtensionPackageExport {
                 }
             }
             val result = ZipPackageReader().extractTo(target, scratch)
-            check(result.manifest == ExtensionImportExport.manifestWithDevelopmentFlag(manifest, allowModification))
+            check(result.manifest == (allowModification?.let {
+                ExtensionImportExport.manifestWithDevelopmentFlag(manifest, it)
+            } ?: manifest))
             check(packageTree(scratch) == expected)
             checkAssets(scratch, result.manifest, expected)
             check(ManifestValidator.validate(result.manifest, { it in expected }) { path ->

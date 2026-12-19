@@ -157,6 +157,15 @@
   <string name="backup_page_path">Путь</string>
   <string name="backup_page_restart_app">Перезапустить приложение</string>
   <string name="backup_page_restart_desc">Приложение необходимо перезапустить, чтобы изменения вступили в силу.</string>
+  <string name="backup_extension_counts">Расширения в копии · %1$d, пропущено · %2$d</string>
+  <string name="backup_diary_incomplete">Резервная копия создана. Некоторые изображения дневника не удалось сохранить.</string>
+  <string name="backup_file_unavailable">Не удалось открыть выбранный файл.</string>
+  <string name="restore_extension_counts">Расширения на проверке · %1$d, не восстановлено · %2$d</string>
+  <string name="restore_extension_review">После перезапуска откройте «%1$s → %2$s» и подтвердите восстановление или выберите пакет расширения из надёжного источника.</string>
+  <string name="restore_report_title">Отчёт о восстановлении</string>
+  <string name="restore_report_invalid">Пропущено некорректных записей · %1$d</string>
+  <string name="restore_report_settings">Исправлено ошибок в настройках · %1$d</string>
+  <string name="restore_report_unsupported">Пропущено неподдерживаемых данных · %1$s</string>
   <string name="backup_page_restore">Восстановить</string>
   <string name="backup_page_restore_failed">Ошибка восстановления: %s</string>
   <string name="backup_page_restore_now">Восстановить</string>
@@ -1239,4 +1248,8 @@
   <string name="extension_reimport_confirm_data">Разрешить доступ и установить</string>
   <string name="extension_reimport_success">Повторно импортировано расширение %1$s (версия %2$s). Включите его для нужных ассистентов.</string>
   <string name="extension_reimport_invalid">Состояние пакета изменилось, тип или ID не совпадает либо версия старее указанной в записи. Выберите исходный пакет или подходящую более новую версию.</string>
+  <string name="extension_backup_pending">Копия расширения есть в резервной копии. Перед восстановлением проверьте источник и разрешения.</string>
+  <string name="extension_backup_review">Проверить и восстановить</string>
+  <string name="extension_backup_unavailable">Не удалось проверить расширение из резервной копии. Выберите ZIP-файл из надёжного источника.</string>
+  <string name="extension_backup_collision">Локальные расширения конфликтуют с резервной копией или установка не завершена. Завершите восстановление или экспортируйте и удалите конфликтующие расширения, затем повторите попытку.</string>
 </resources>

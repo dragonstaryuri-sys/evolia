@@ -298,7 +298,8 @@ val dataSourceModule = module {
             conversationRepo = get(),
             callRecordRepository = get(),
             radioRepository = get(),
-            diaryRepository = get()
+            diaryRepository = get(),
+            extensionInstaller = get(),
         )
     }
     single<Retrofit> {

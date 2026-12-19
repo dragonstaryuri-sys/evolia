@@ -102,7 +102,12 @@ class ExtensionRegistry(
         toolConfigs: List<ExtensionToolEntity>,
         permissions: List<ExtensionPermissionEntity>,
     ): InstalledExtension? {
+        // A restored registration must never point into workspaces, backup folders or unrelated files.
+        if (!entity.appId.matches(Regex(ExtensionConstants.APP_ID_REGEX)) ||
+            entity.installPath != ExtensionInstaller.installPathOf(entity.appId)) return null
         val dir = File(context.filesDir, entity.installPath)
+        if (runCatching { dir.canonicalFile != File(context.filesDir.canonicalFile, entity.installPath) }
+                .getOrDefault(true)) return null
         val manifestFile = File(dir, "manifest.json")
         if (!manifestFile.isFile) {
             Log.w(TAG, "扩展 ${entity.appId} 的 manifest 缺失（install_path=${entity.installPath}），跳过")

@@ -69,7 +69,7 @@ class ExtensionInstaller(
     /** 安装失败异常，message 面向用户 */
     class InstallException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
-    // Backups include the registry but intentionally omit installed code. Never replace a
+    // Backups may have no package or a package still awaiting review. Never replace a
     // damaged, unreadable or redirected directory just because its manifest cannot load.
     private fun missingDirectory(row: ExtensionEntity): Boolean {
         if (row.isBuiltin || !Regex(ExtensionConstants.APP_ID_REGEX).matches(row.appId) ||
@@ -549,6 +549,7 @@ class ExtensionInstaller(
             backupDir.exists() && !backupDir.deleteRecursively()) {
             throw InstallException(context.getString(R.string.extension_recovery_required))
         }
+        if (reimport) ExtensionPackageBackup.forget(context, manifest.appId)
         checkpoint("cleanup")
         // A single deletion avoids leaving a permanent COMPLETED row on process death.
         repository.deleteInstallOperation(operationId)
@@ -578,6 +579,15 @@ class ExtensionInstaller(
             throw cancelled
         } catch (failure: Exception) {
             throw InstallException(context.getString(R.string.extension_data_migration_required), failure)
+        }
+    }
+
+    /** Keep extension rows and code on the same side of a package switch during a local snapshot. */
+    internal suspend fun <T> withBackupSnapshot(
+        block: suspend (List<ExtensionEntity>, Set<String>) -> T,
+    ): T = withContext(Dispatchers.IO) {
+        installMutex.withLock {
+            block(repository.getAllExtensions(), repository.getPendingInstallOperations().map { it.appId }.toSet())
         }
     }
 
@@ -847,6 +857,7 @@ class ExtensionInstaller(
             ExtensionRules.RecoveryAction.CLEANUP_STAGING -> Unit
             ExtensionRules.RecoveryAction.FINISH_CLEANUP -> {
                 if (op.operationType == "INSTALL" || reimport || op.dataMode == "REINSTALL") clearSelections(op.appId)
+                if (reimport) ExtensionPackageBackup.forget(context, op.appId)
             }
         }
         if (staging.exists() && !staging.deleteRecursively()) return false

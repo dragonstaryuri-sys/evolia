@@ -157,6 +157,15 @@
   <string name="backup_page_path">パス</string>
   <string name="backup_page_restart_app">アプリを再起動</string>
   <string name="backup_page_restart_desc">設定を有効にするにはアプリを再起動する必要があります。</string>
+  <string name="backup_extension_counts">拡張機能のバックアップ %1$d 件、スキップ %2$d 件</string>
+  <string name="backup_diary_incomplete">バックアップが完了しました。一部の日記画像は保存されませんでした。</string>
+  <string name="backup_file_unavailable">選択したファイルを開けません。</string>
+  <string name="restore_extension_counts">復元の確認待ち %1$d 件、未復元の拡張機能 %2$d 件</string>
+  <string name="restore_extension_review">再起動後、「%1$s → %2$s」で復元を承認するか、信頼できる拡張機能パッケージを選び直してください。</string>
+  <string name="restore_report_title">復元レポート</string>
+  <string name="restore_report_invalid">無効な項目を %1$d 件スキップしました</string>
+  <string name="restore_report_settings">設定の問題を %1$d 件修正しました</string>
+  <string name="restore_report_unsupported">未対応のコンテンツ %1$s をスキップしました</string>
   <string name="backup_page_restore">復元</string>
   <string name="backup_page_restore_failed">復元失敗: %s</string>
   <string name="backup_page_restore_now">復元</string>
@@ -1239,4 +1248,8 @@
   <string name="extension_reimport_confirm_data">記録の使用を許可してインストール</string>
   <string name="extension_reimport_success">%1$s（バージョン %2$s）を再インポートしました。必要なアシスタントで再度有効にしてください。</string>
   <string name="extension_reimport_invalid">パッケージの状態が変わったか、種類や ID が異なるか、記録より古いバージョンです。元のパッケージまたは一致する新しいバージョンを選び直してください。</string>
+  <string name="extension_backup_pending">バックアップに拡張機能があります。提供元と権限を確認してから復元してください。</string>
+  <string name="extension_backup_review">確認して復元</string>
+  <string name="extension_backup_unavailable">バックアップの検証に失敗しました。信頼できる ZIP ファイルを選択してください。</string>
+  <string name="extension_backup_collision">端末の拡張機能がバックアップと競合しているか、インストールが未完了です。復旧を完了するか、競合する拡張機能をエクスポートして削除してから再試行してください。</string>
 </resources>

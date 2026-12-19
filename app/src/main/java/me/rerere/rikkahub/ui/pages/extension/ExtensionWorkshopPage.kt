@@ -69,6 +69,7 @@ import me.rerere.rikkahub.data.extensions.ExtensionCreator
 import me.rerere.rikkahub.data.extensions.ExtensionDraftValidator
 import me.rerere.rikkahub.data.extensions.ExtensionImportExport
 import me.rerere.rikkahub.data.extensions.ExtensionInstaller
+import me.rerere.rikkahub.data.extensions.ExtensionPackageBackup
 import me.rerere.rikkahub.data.extensions.DataUpgradeApproval
 import me.rerere.rikkahub.data.extensions.DataUpgradeRequired
 import me.rerere.rikkahub.data.extensions.ExtensionRegistry
@@ -129,6 +130,10 @@ fun ExtensionWorkshopPage(
     // 草稿列表（草稿箱 Tab + 我的拓展「有新版本开发中」角标共用）
     var drafts by remember { mutableStateOf(emptyList<ExtensionCreator.DraftMeta>()) }
     var refreshKey by remember { mutableIntStateOf(0) }
+    var backedUp by remember { mutableStateOf(emptySet<String>()) }
+    androidx.compose.runtime.LaunchedEffect(missingPackages, refreshKey) {
+        backedUp = ExtensionPackageBackup.available(context, missingPackages)
+    }
     var pendingRecoveries by remember { mutableStateOf(emptyList<String>()) }
     var retrying by remember { mutableStateOf(false) }
     // 返回本页 / 删除草稿 / 新建草稿后刷新
@@ -334,6 +339,24 @@ fun ExtensionWorkshopPage(
                         missingPackages = missingPackages,
                         canChoosePackage = canChoosePackage,
                         onReimport = { choosePackage(PackageSelection(missing = it)) },
+                        backedUp = backedUp,
+                        onRestore = { row ->
+                            if (canChoosePackage && !importing) {
+                                importing = true
+                                scope.launch {
+                                    try {
+                                        pendingPackage = ExtensionPackageBackup.review(context, installer, row)
+                                    } catch (e: kotlinx.coroutines.CancellationException) {
+                                        throw e
+                                    } catch (_: Exception) {
+                                        refreshKey++
+                                        importError = context.getString(R.string.extension_backup_unavailable)
+                                    } finally {
+                                        importing = false
+                                    }
+                                }
+                            }
+                        },
                         drafts = drafts,
                         onOpenDetail = { sheetExtension = it },
                         onUninstall = {
@@ -720,6 +743,8 @@ private fun InstalledExtensionsTab(
     missingPackages: List<ExtensionEntity>,
     canChoosePackage: Boolean,
     onReimport: (ExtensionEntity) -> Unit,
+    backedUp: Set<String>,
+    onRestore: (ExtensionEntity) -> Unit,
     drafts: List<ExtensionCreator.DraftMeta>,
     onOpenDetail: (InstalledExtension) -> Unit,
     onUninstall: (InstalledExtension) -> Unit,
@@ -749,8 +774,15 @@ private fun InstalledExtensionsTab(
                     Text(packageReviewName(missing.name), style = MaterialTheme.typography.titleMedium)
                     TypeTag(missing.extensionType)
                     Text("${missing.appId} · v${missing.version}", style = MaterialTheme.typography.labelSmall)
-                    Text(stringResource(R.string.extension_reimport_missing),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (missing.appId in backedUp) {
+                        Text(stringResource(R.string.extension_backup_pending), style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = { onRestore(missing) }, enabled = canChoosePackage) {
+                            Text(stringResource(R.string.extension_backup_review))
+                        }
+                    } else {
+                        Text(stringResource(R.string.extension_reimport_missing),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     TextButton(onClick = { onReimport(missing) }, enabled = canChoosePackage) {
                         Icon(Icons.Rounded.Input, contentDescription = null)
                         Spacer(Modifier.width(4.dp))

@@ -174,6 +174,15 @@
   <string name="backup_page_path">路径</string>
   <string name="backup_page_restart_app">重启应用</string>
   <string name="backup_page_restart_desc">应用需要重启以使设置生效。</string>
+  <string name="backup_extension_counts">已备份 %1$d 个扩展，跳过 %2$d 个</string>
+  <string name="backup_diary_incomplete">备份完成，部分日记图片未能保存。</string>
+  <string name="backup_file_unavailable">无法打开所选文件。</string>
+  <string name="restore_extension_counts">%1$d 个扩展待确认恢复，%2$d 个未还原</string>
+  <string name="restore_extension_review">重启后，前往“%1$s → %2$s”确认恢复，或重新选择来源可信的扩展包。</string>
+  <string name="restore_report_title">恢复报告</string>
+  <string name="restore_report_invalid">已跳过 %1$d 条无效记录</string>
+  <string name="restore_report_settings">已修复 %1$d 项设置问题</string>
+  <string name="restore_report_unsupported">已跳过 %1$s 不支持的内容</string>
   <string name="backup_page_restore">恢复</string>
   <string name="backup_page_restore_failed">恢复失败: %s</string>
   <string name="backup_page_restore_now">恢复</string>
@@ -2930,4 +2939,8 @@ Agent 保存的未发布节目会出现在这里</string>
   <string name="extension_reimport_confirm_data">允许使用记录并安装</string>
   <string name="extension_reimport_success">已重新导入 %1$s（版本 %2$s）。请为需要的助手重新启用。</string>
   <string name="extension_reimport_invalid">缺包状态已变、类型或 ID 不符，或版本低于记录。请重新选择匹配的原版或更高版本安装包。</string>
+  <string name="extension_backup_pending">备份中有可用的扩展包。请核对来源和权限后再恢复。</string>
+  <string name="extension_backup_review">审阅并恢复</string>
+  <string name="extension_backup_unavailable">备份中的扩展包未通过校验，请选择可信的 ZIP 文件。</string>
+  <string name="extension_backup_collision">本机扩展与备份冲突，或有安装尚未完成。请先完成安装恢复，或导出冲突的扩展并卸载后再试。</string>
 </resources>

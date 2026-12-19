@@ -182,6 +182,15 @@
   <string name="backup_page_path">Path</string>
   <string name="backup_page_restart_app">Restart App</string>
   <string name="backup_page_restart_desc">App needs restart to apply settings.</string>
+  <string name="backup_extension_counts">Extensions included %1$d · Skipped %2$d</string>
+  <string name="backup_diary_incomplete">Backup completed with some diary images missing.</string>
+  <string name="backup_file_unavailable">Unable to open the selected file.</string>
+  <string name="restore_extension_counts">Extensions awaiting review %1$d · Not restored %2$d</string>
+  <string name="restore_extension_review">After restarting, open %1$s → %2$s to confirm the restore or select a trusted extension package.</string>
+  <string name="restore_report_title">Restore report</string>
+  <string name="restore_report_invalid">Skipped invalid items · %1$d</string>
+  <string name="restore_report_settings">Settings issues fixed · %1$d</string>
+  <string name="restore_report_unsupported">Unsupported content skipped · %1$s</string>
   <string name="backup_page_restore">Restore</string>
   <string name="backup_page_restore_failed">Restore Failed: %s</string>
   <string name="backup_page_restore_now">Restore</string>
@@ -2952,4 +2961,8 @@ It will show here once you play an episode</string>
   <string name="extension_reimport_confirm_data">Use records and install</string>
   <string name="extension_reimport_success">Reimported %1$s (v%2$s). Enable it for the assistants you choose.</string>
   <string name="extension_reimport_invalid">The missing package status changed, the type or ID does not match, or the version is older than recorded. Select the matching original package or a newer version.</string>
+  <string name="extension_backup_pending">A copy is available in your backup. Check its source and permissions before restoring.</string>
+  <string name="extension_backup_review">Review and restore</string>
+  <string name="extension_backup_unavailable">Could not verify the backup copy. Select a trusted ZIP file.</string>
+  <string name="extension_backup_collision">Local extensions conflict with the backup or have unfinished installs. Finish recovery or export the affected extensions before removing them and retrying.</string>
 </resources>

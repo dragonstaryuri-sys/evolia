@@ -158,6 +158,15 @@
   <string name="backup_page_path">路徑</string>
   <string name="backup_page_restart_app">重啟應用</string>
   <string name="backup_page_restart_desc">應用需要重啟以使設置生效。</string>
+  <string name="backup_extension_counts">已備份 %1$d 個擴充功能，略過 %2$d 個</string>
+  <string name="backup_diary_incomplete">備份完成，部分日記圖片未能儲存。</string>
+  <string name="backup_file_unavailable">無法開啟所選檔案。</string>
+  <string name="restore_extension_counts">%1$d 個擴充功能待確認還原，%2$d 個未還原</string>
+  <string name="restore_extension_review">重新啟動後，前往「%1$s → %2$s」確認還原，或重新選取來源可信的擴充套件。</string>
+  <string name="restore_report_title">還原報告</string>
+  <string name="restore_report_invalid">已略過 %1$d 筆無效記錄</string>
+  <string name="restore_report_settings">已修正 %1$d 項設定問題</string>
+  <string name="restore_report_unsupported">已略過 %1$s 不支援的內容</string>
   <string name="backup_page_restore">恢復</string>
   <string name="backup_page_restore_failed">恢復失敗: %s</string>
   <string name="backup_page_restore_now">恢復</string>
@@ -1378,4 +1387,8 @@ Agent 保存的未發佈節目會出現在這裡</string>
   <string name="extension_reimport_confirm_data">允許使用記錄並安裝</string>
   <string name="extension_reimport_success">已重新匯入 %1$s（版本 %2$s）。請為需要的助理重新啟用。</string>
   <string name="extension_reimport_invalid">缺少套件的狀態已變更、類型或 ID 不符，或版本低於記錄。請重新選擇相符的原版或較新版本套件。</string>
+  <string name="extension_backup_pending">備份中有可用的擴充套件。請核對來源和權限後再還原。</string>
+  <string name="extension_backup_review">檢閱並還原</string>
+  <string name="extension_backup_unavailable">無法驗證備份中的擴充套件，請選擇可信任的 ZIP 檔案。</string>
+  <string name="extension_backup_collision">本機擴充套件與備份衝突，或有安裝尚未完成。請先完成安裝復原，或匯出衝突的擴充套件並解除安裝後再試。</string>
 </resources>
