@@ -131,7 +131,13 @@ object DevOperationCatalog {
     private fun requestedTopics(args: JsonObject): List<JsonElement>? =
         args["topic"]?.let { listOf(it) } ?: args["topics"] as? JsonArray
 
-    private fun invalid(field: String) = devError(DevError.INVALID_ARGUMENTS, field)
+    private const val INTEGER = "integer >= 1 as an unquoted JSON number"
+
+    /** [reason] names the expected form. It is fixed text and never echoes the rejected value. */
+    private fun invalid(field: String, reason: String? = null): JsonObject {
+        val error = devError(DevError.INVALID_ARGUMENTS, field)
+        return if (reason == null) error else JsonObject(error + ("reason" to JsonPrimitive(reason)))
+    }
 
     private fun validateWorkspace(op: String, args: JsonObject): JsonObject? {
         if (forms.getValue(op).none { it.accepts(args) }) return invalid("args")
@@ -168,18 +174,19 @@ object DevOperationCatalog {
                 continue
             }
             if (field == "rev") {
-                if (positive(value) == null) return invalid(field)
+                if (positive(value) == null) return invalid(field, INTEGER)
                 continue
             }
             if (field == "range") {
                 val range = value as? JsonObject ?: return invalid(field)
-                val start = positive(range["start"]) ?: return invalid(field)
-                val end = if ("end" in range) positive(range["end"]) ?: return invalid(field) else Int.MAX_VALUE.toLong()
+                val start = positive(range["start"]) ?: return invalid(field, INTEGER)
+                val end = if ("end" in range) positive(range["end"]) ?: return invalid(field, INTEGER)
+                else Int.MAX_VALUE.toLong()
                 if (range.keys.any { it != "start" && it != "end" } || start > end || end > Int.MAX_VALUE)
                     return invalid(field)
                 continue
             }
-            if (value !is JsonPrimitive || !value.isString) return invalid(field)
+            if (value !is JsonPrimitive || !value.isString) return invalid(field, "a JSON string")
             val text = value.content
             val valid = when (field) {
                 "tool_id" -> text.matches(Regex(ExtensionConstants.TOOL_ID_REGEX))

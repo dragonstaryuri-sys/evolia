@@ -49,7 +49,10 @@ class ExtensionDevTools private constructor(
             name = NAME,
             description = "Extension drafts: ${DevOperationCatalog.signatures(runtime)}|" +
                 "${DevOperationCatalog.compactHelp}|installed:call_extension_tool|" +
-                "{\"op\":\"open\",\"args\":{\"type\":\"mini_app\",\"name\":\"Budget\"}}",
+                "{\"op\":\"open\",\"args\":{\"type\":\"mini_app\",\"name\":\"Budget\"}}|" +
+                // args carries no property types, so models guess its nested values. Name the
+                // only one that is not a string, with a call that shows it unquoted.
+                "rev: integer returned as rev, e.g. {\"op\":\"check\",\"args\":{\"draft\":\"d1\",\"rev\":1}}",
             parameters = { DevOperationCatalog.schema },
             execute = { devError(DevError.DENIED) },
         )
@@ -185,14 +188,17 @@ internal suspend fun handleDevCall(
     activity: ActivitySink?,
 ): UIMessagePart.ToolResult {
     val empty = JsonObject(emptyMap())
-    fun reply(content: JsonObject, arguments: JsonObject = empty) = UIMessagePart.ToolResult(
+    // A rejection keeps the arguments the dispatcher could parse. The model has to see what it
+    // actually sent to correct it; only input outside this bounded JSON form is left empty.
+    val parsed = if (call.toolCallId.isBlank()) null else parseDevArguments(call.arguments)
+    fun reply(content: JsonObject, arguments: JsonObject = parsed ?: empty) = UIMessagePart.ToolResult(
         toolCallId = call.toolCallId, toolName = call.toolName, metadata = call.metadata,
         content = content, arguments = arguments,
     )
     if (dev == null || !dev.permitted()) return reply(devError(DevError.DENIED))
     if (blocked) return reply(devError(DevError.LOOP_BLOCKED))
     if (call.toolCallId.isBlank()) return reply(devError(DevError.INVALID_ARGUMENTS, "call_id"))
-    val args = parseDevArguments(call.arguments)
+    val args = parsed
         ?: return reply(devError(DevError.INVALID_ARGUMENTS, "arguments"))
     DevOperationCatalog.validate(args, dev.workspace != null, dev.workspace?.supportsTests == true)?.let { return reply(it) }
     currentCoroutineContext().ensureActive()

@@ -169,7 +169,7 @@ stateDiagram-v2
 | 返回状态或错误 | 处理方式 |
 |---|---|
 | `DENIED / NOT_AVAILABLE` | 无权时不返回目标信息、路径或敏感目录。停止该分支。 |
-| `INVALID_ARGUMENTS / UNKNOWN_OP` | 返回字段名、短用法和必要示例，不执行副作用。 |
+| `INVALID_ARGUMENTS / UNKNOWN_OP` | 返回字段名、短用法和必要示例，不执行副作用。字段类型不符（如 `rev` 传了字符串）另带固定 `reason` 说明期望形式，不回显原值。被拒调用保留可解析的原始参数，便于对照改正；只有解析不了的输入才置空。 |
 | `REV_CONFLICT / BASE_CHANGED / TAKEOVER_REQUIRED` | 展示当前差异，人工决定接管、保留或基于新版本重做。 |
 | `QUOTA_EXCEEDED / UNSAFE_RESOURCE` | 报出限额、已用量或不合规文件，保留原文件。 |
 | `CHECK_FAILED / STALE_CANDIDATE / TEST_INCOMPLETE` | 给出缺失项和修复入口，禁止安装。 |

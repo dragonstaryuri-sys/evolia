@@ -611,6 +611,7 @@ Progress Update 不能替代 Harness 真实事件；Thought Summary 与 Reasonin
 - `DevAccessPolicy` 同时检查原授权与当前状态。换主助手或撤销后不能靠重新开启恢复旧回合。开关仅由宿主设置页控制，不写入助手模板、共享设置或模型参数。
 - `GenerationHandler` 在每次交给 Provider 时重新检查入口，包括流式、非流式和重试。`FORCE_FINAL` 始终不带工具。保留 `ext_dev` 名称，过滤同名声明、系统提示来源和自定义工具字段。历史消息保持原样。`TextGenerationParams.retainedToolNames` 仅在本次发出请求时指定宿主保留的声明，不持久化。自定义 `tools` 仍可替换其他声明，四种文本协议都必须保留本次获准的宿主 `ext_dev`，撤销后不再补回。
 - `handleDevCall` 在通用参数修复前判定输入，拒绝时仍返回配对结果。Google 的缺失 ID 只在当次响应组装后补齐，保留签名和原有 ID。新增动作须同步 `DevOperationCatalog`、参数校验、帮助、执行与六语活动文案。只有真实执行才上报 `TOOL_EXECUTING`，活动参数限已知动作名。
+- **被拒调用保留可解析的参数**（2026-12-19）：只要原始参数能通过 `parseDevArguments`（有界 JSON 对象），拒绝结果的 `arguments` 就带上它，`GenerationHandler` 只在 `arguments` 为空（即解析不了）时才把这次调用替换成 `{}`。模型必须看见自己实际发了什么才能改正；此前一律清空，模型看到空调用配一条「缺 rev」，会判定是传输丢参数而反复重试同一种错误写法（2026-12-19 真机截图实测循环，与普通工具路径「回写参数」的修复同一个教训）。`rev` 等字段类型不符时返回固定 `reason`，不回显原值；校验口径不变（仍不接受字符串数字，不做参数修复）。
 
 ### 8.2 安装恢复
 

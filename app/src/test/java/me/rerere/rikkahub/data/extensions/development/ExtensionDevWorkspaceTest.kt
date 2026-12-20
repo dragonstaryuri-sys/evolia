@@ -83,6 +83,26 @@ class ExtensionDevWorkspaceTest {
         assertEquals(listOf("help"), tracker.events.value.map { it.param })
     }
 
+    @Test fun rejectedFieldNamesItsExpectedFormAndKeepsTheSentArguments() = runBlocking {
+        val dev = session()
+        assertTrue(dev.definition.description.contains("\"rev\":1"))
+        for (value in listOf("\"PRIVATE\"", "0", "null", "1.5")) {
+            val raw = """{"op":"check","args":{"draft":"d1","rev":$value}}"""
+            val result = handleDevCall(dev, UIMessagePart.ToolCall("c", "ext_dev", raw), false, tracker)
+            val response = result.content.jsonObject
+            assertEquals(JsonPrimitive("INVALID_ARGUMENTS"), response["code"])
+            assertEquals(JsonPrimitive("rev"), response["field"])
+            assertEquals(JsonPrimitive("integer >= 1 as an unquoted JSON number"), response["reason"])
+            assertFalse(response.toString().contains("PRIVATE"))
+            assertEquals(Json.parseToJsonElement(raw), result.arguments)
+        }
+        val typed = call(dev, "p", "read", """"draft":"d1","path":1""")
+        assertEquals(JsonPrimitive("path"), typed["field"])
+        assertEquals(JsonPrimitive("a JSON string"), typed["reason"])
+        assertNull(call(dev, "r", "read", """"draft":"d1","path":"a","range":{"start":2,"end":1}""")["reason"])
+        assertTrue(tracker.events.value.isEmpty())
+    }
+
     @Test fun helpExamplesValidateAndSdkTopicsStayOutOfTheBaseDeclaration() = runBlocking {
         val dev = session()
         assertFalse("storage.list" in dev.definition.description)

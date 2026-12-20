@@ -36,12 +36,28 @@ class ExtensionDevToolsTest {
         assertEquals(request.toolName, result.toolName)
         assertEquals(request.metadata, result.metadata)
         val content = result.content.jsonObject
-        if (content["status"] == JsonPrimitive("ok")) {
-            assertEquals(Json.parseToJsonElement(raw), result.arguments)
-        } else {
-            assertTrue(result.arguments.jsonObject.isEmpty())
-        }
+        // Whatever the dispatcher could parse stays paired with the result, accepted or not.
+        assertEquals(
+            if (id.isBlank()) JsonObject(emptyMap()) else parseDevArguments(raw) ?: JsonObject(emptyMap()),
+            result.arguments,
+        )
         return content
+    }
+
+    @Test fun rejectionKeepsParsedArgumentsSoTheModelSeesWhatItSent() = runBlocking {
+        val raw = """{"op":"open","args":{"type":"mini_app","name":"x","confirmed":true}}"""
+        val request = UIMessagePart.ToolCall("call_1", "ext_dev", raw, metadata)
+        val expected = listOf(
+            handleDevCall(dev, request, blocked = false, tracker) to "UNKNOWN_OP",
+            handleDevCall(dev, request, blocked = true, tracker) to "LOOP_BLOCKED",
+            handleDevCall(null, request, blocked = false, tracker) to "DENIED",
+        )
+        for ((result, code) in expected) {
+            assertEquals(JsonPrimitive(code), result.content.jsonObject["code"])
+            assertEquals(Json.parseToJsonElement(raw), result.arguments)
+            assertEquals(metadata, result.metadata)
+        }
+        assertTrue(tracker.events.value.isEmpty())
     }
 
     @Test fun helpIsTheOnlyPublishedOperationAndExamplesRoundTrip() = runBlocking {

@@ -913,8 +913,10 @@ class GenerationHandler(
                         activity = activity,
                     )
                     results += result
-                    // Some adapters parse ToolCall.arguments on the next request. Replace only
-                    // this newly rejected call's arguments, never a past turn or its results.
+                    // Some adapters parse ToolCall.arguments on the next request. The dispatcher
+                    // leaves arguments empty only for input it could not parse: replace just this
+                    // call's, never a past turn or its results. Parseable rejected arguments stay,
+                    // otherwise the model sees an empty call and assumes its arguments were dropped.
                     if (result.arguments == JsonObject(emptyMap())) {
                         val last = currentMessages.last()
                         currentMessages = currentMessages.dropLast(1) + last.copy(parts = last.parts.map {
