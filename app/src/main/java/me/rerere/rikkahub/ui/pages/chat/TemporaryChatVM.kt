@@ -30,6 +30,7 @@ import me.rerere.ai.core.MessageRole
 import me.rerere.rikkahub.core.data.model.Assistant
 import me.rerere.rikkahub.core.data.model.AssistantAffectScope
 import me.rerere.rikkahub.core.data.model.Conversation
+import me.rerere.rikkahub.core.data.model.MessageNode
 import me.rerere.rikkahub.core.data.model.deleteMessages
 import me.rerere.rikkahub.core.data.model.replaceRegexes
 import me.rerere.rikkahub.data.ai.transformers.AudioToTextTransformer
@@ -456,6 +457,19 @@ class TemporaryChatVM(
     }
 
     // ===== 消息操作（仅内存态）=====
+
+    /** 消息版本切换（气泡下方分页器）：仅更新节点 selectIndex，随内存会话销毁 */
+    fun updateMessageNode(newNode: MessageNode) {
+        viewModelScope.launch {
+            chatService.mutateConversationAndSave(sessionId) { current ->
+                current.copy(
+                    messageNodes = current.messageNodes.map {
+                        if (it.id == newNode.id) newNode else it
+                    }
+                )
+            }
+        }
+    }
 
     fun deleteMessage(messageId: Uuid) {
         viewModelScope.launch {

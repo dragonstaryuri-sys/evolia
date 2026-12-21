@@ -391,6 +391,10 @@ fun TemporaryChatPage(assistantId: Uuid) {
                         onDelete = { message ->
                             vm.deleteMessage(message.id)
                         },
+                        onUpdateMessage = { newNode ->
+                            // 消息版本切换（气泡下方分页器）：只改内存会话的 selectIndex
+                            vm.updateMessageNode(newNode)
+                        },
                         onRegenerate = { message ->
                             // 刷新回复：与正式聊天页一致，先弹「重新生成要求」输入弹窗
                             pendingRegenerateMessage = message
