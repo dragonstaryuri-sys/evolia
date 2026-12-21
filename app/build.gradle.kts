@@ -119,10 +119,10 @@ android {
         }
     }
 
-    // 自动修复无效的外部签名注入
+    // 首次构建时默认调试密钥还不存在。保留路径，交给 AGP 的 validateSigningDebug 创建。
     signingConfigs.all {
         val config = this
-        if (config.storeFile != null && !config.storeFile!!.exists()) {
+        if (config.name != "debug" && config.storeFile?.exists() == false) {
             println("警告: 签名配置 '${config.name}' 指向的路径不存在: ${config.storeFile}。已自动跳过该配置。")
             config.storeFile = null
         }

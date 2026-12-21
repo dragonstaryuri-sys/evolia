@@ -77,9 +77,9 @@ GitHub Actions 直接从官方仓库解析 KSP 等插件和依赖，跳过本机
 
 ## 4. 签名与密钥
 
-- Release 签名配置在 `secrets.properties`（**不入库**），示例见 `secrets.properties.example`。
-- **不要**将真实的 `secrets.properties`、`my-key.jks` 提交到仓库。
-- Debug 构建自动使用 Android Studio 默认 debug 签名，无需额外配置。
+- Release 从根目录的 `local.properties` 读取 `storeFile`、`storePassword`、`keyAlias` 和 `keyPassword`。缺少有效签名配置时，构建会中止。
+- **不要**将 `local.properties`、真实的 `secrets.properties` 或密钥文件提交到仓库。
+- Debug 首次构建时，Android Gradle 插件会在默认路径创建调试密钥。即使文件尚不存在，也要保留该路径。
 
 ---
 
