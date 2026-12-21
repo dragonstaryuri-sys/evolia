@@ -2605,6 +2605,11 @@ It will show here once you play an episode</string>
   <string name="extension_delete_draft_text">Delete draft \"%1$s\" (v%2$s)? Draft content not installed will be lost.</string>
   <string name="extension_uninstall_title">Uninstall extension</string>
   <string name="extension_uninstall_text">Uninstall \"%1$s\"?</string>
+  <string name="extension_missing_uninstall">Uninstall %1$s (%2$s)? The package is missing. Saved data can only be reconnected after verifying the original package. If it cannot be verified, the records will remain separate.</string>
+  <string name="extension_retained_title">Data from uninstalled extensions</string>
+  <string name="extension_retained_row">%1$s · Records (%2$d)</string>
+  <string name="extension_retained_impact">Permanently delete the saved data for %1$s (%2$d)? This cannot be undone.</string>
+  <string name="extension_retained_deleted">Saved records deleted</string>
   <string name="extension_uninstall_delete_data">Also delete app data (kept by default)</string>
   <string name="extension_toast_uninstalled">Uninstalled</string>
   <string name="extension_toast_uninstall_failed">Uninstall failed: %1$s</string>
@@ -2676,6 +2681,8 @@ It will show here once you play an episode</string>
   <string name="extension_type_tool">Tool</string>
   <string name="extension_type_tool_extension">Tool Extension</string>
   <string name="extension_kind_mini_apps">Mini Apps</string>
+  <string name="chat_mini_apps_expanded">Expanded</string>
+  <string name="chat_mini_apps_collapsed">Collapsed</string>
   <string name="extension_kind_tools">Tools</string>
 
   <!-- ===== Home screen widgets (island) ===== -->
@@ -2859,6 +2866,10 @@ It will show here once you play an episode</string>
   <string name="chat_activity_tool_extension_dev_test">Testing draft…</string>
   <string name="chat_activity_tool_extension_dev_report">Reading test results…</string>
   <string name="chat_tool_label_extension_dev_test">Test draft</string>
+  <string name="extension_dev_test_running">The agent is testing this app. Leaving will interrupt the test.</string>
+  <string name="extension_feedback_revision">Previewed revision %1$d</string>
+  <string name="extension_feedback_action">Give feedback</string>
+  <string name="extension_feedback_prefix">Offline preview feedback (revision %1$d, candidate %2$s)</string>
   <string name="extension_dev_stop_page_test">Stop Mini App test</string>
   <string name="extension_data_migration_required">The data structure or its origin needs review. Check the schema version and supply a migration before installing.</string>
   <string name="extension_data_changed">Data changed during installation. Review it and try again.</string>
@@ -2913,7 +2924,15 @@ It will show here once you play an episode</string>
   <string name="extension_review_static">This is a read-only page. Accept verification without interaction.</string>
   <string name="extension_review_invalid">%1$s accepts any input. Skip invalid input testing.</string>
   <string name="extension_review_exception">%1$s has no applicable failure path. Skip exception testing.</string>
-  <string name="extension_review_shared">%1$s uses no shared page data. Skip the joint test.</string>
+  <string name="extension_review_shared">Skip verifying that %1$s reads records written by the page.</string>
+  <string name="extension_dev_budget_exhausted">The current development context exceeds the budget. Keep the draft and resume in a new chat.</string>
+  <string name="extension_review_case_input">Input or setup changed</string>
+  <string name="extension_review_case_target">Assertion target changed</string>
+  <string name="extension_review_case_expectation">Expected value changed</string>
+  <string name="extension_review_case_added">Cases added</string>
+  <string name="extension_review_case_removed">Cases removed</string>
+  <string name="extension_review_case_order">Case order changed</string>
+  <string name="extension_review_case_incomparable">Original case comparison unavailable</string>
   <string name="extension_review_simulated">Tests using simulated network or dialog responses — %1$s</string>
   <string name="extension_review_unverified">%1$s did not pass the requested private test. Confirm installation with this gap.</string>
   <string name="extension_review_warnings">Warnings (%1$d)</string>

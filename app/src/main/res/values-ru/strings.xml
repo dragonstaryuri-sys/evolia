@@ -885,6 +885,11 @@
   <string name="extension_delete_draft_text">Удалить черновик «%1$s» (v%2$s)? Содержимое, не установленное из черновика, будет потеряно.</string>
   <string name="extension_uninstall_title">Удалить расширение</string>
   <string name="extension_uninstall_text">Удалить «%1$s»?</string>
+  <string name="extension_missing_uninstall">Удалить %1$s (%2$s)? Пакет отсутствует. Сохранённые данные останутся изолированными, пока не удастся проверить исходный пакет.</string>
+  <string name="extension_retained_title">Данные удалённых расширений</string>
+  <string name="extension_retained_row">%1$s · записей %2$d</string>
+  <string name="extension_retained_impact">Будут удалены все записи %1$s (%2$d). Это действие необратимо.</string>
+  <string name="extension_retained_deleted">Сохранённые записи удалены</string>
   <string name="extension_uninstall_delete_data">Также удалить данные приложения (по умолчанию сохраняются)</string>
   <string name="extension_toast_uninstalled">Удалено</string>
   <string name="extension_toast_uninstall_failed">Ошибка удаления: %1$s</string>
@@ -956,6 +961,8 @@
   <string name="extension_type_tool">Инструмент</string>
   <string name="extension_type_tool_extension">Инструмент-расширение</string>
   <string name="extension_kind_mini_apps">Мини-приложения</string>
+  <string name="chat_mini_apps_expanded">Развёрнуто</string>
+  <string name="chat_mini_apps_collapsed">Свёрнуто</string>
   <string name="extension_kind_tools">Инструменты</string>
 
   <!-- ===== Виджеты на главном экране (парящий остров) ===== -->
@@ -1144,6 +1151,10 @@
   <string name="chat_activity_tool_extension_dev_test">Тестирую черновик…</string>
   <string name="chat_activity_tool_extension_dev_report">Читаю результаты теста…</string>
   <string name="chat_tool_label_extension_dev_test">Проверка черновика</string>
+  <string name="extension_dev_test_running">Агент проверяет приложение. При выходе проверка прервётся.</string>
+  <string name="extension_feedback_revision">Просмотрена редакция %1$d</string>
+  <string name="extension_feedback_action">Оставить отзыв</string>
+  <string name="extension_feedback_prefix">Отзыв о предпросмотре без сети (редакция %1$d, вариант %2$s)</string>
   <string name="extension_dev_stop_page_test">Остановить проверку мини-приложения</string>
   <string name="extension_data_migration_required">Проверьте структуру и источник данных. Перед установкой уточните версию схемы и подготовьте миграцию.</string>
   <string name="extension_data_changed">Во время установки данные изменились. Проверьте их и повторите попытку.</string>
@@ -1200,7 +1211,15 @@
   <string name="extension_review_static">Страница только для чтения. Пропустить проверку действий</string>
   <string name="extension_review_invalid">У %1$s нет ограничений ввода. Пропустить неверные параметры</string>
   <string name="extension_review_exception">Для %1$s нет применимых исключений. Пропустить проверку ошибок</string>
-  <string name="extension_review_shared">%1$s не использует общие данные страницы. Пропустить совместный тест</string>
+  <string name="extension_review_shared">Не проверять чтение записей страницы инструментом %1$s</string>
+  <string name="extension_dev_budget_exhausted">Контекст разработки превышает лимит. Сохраните черновик и продолжите в новом чате.</string>
+  <string name="extension_review_case_input">Изменены входные данные или подготовка</string>
+  <string name="extension_review_case_target">Изменён объект проверки</string>
+  <string name="extension_review_case_expectation">Изменён ожидаемый результат</string>
+  <string name="extension_review_case_added">Добавлены тесты</string>
+  <string name="extension_review_case_removed">Удалены тесты</string>
+  <string name="extension_review_case_order">Изменён порядок тестов</string>
+  <string name="extension_review_case_incomparable">Сравнение с исходным тестом недоступно</string>
   <string name="extension_review_simulated">Тесты с имитацией сетевых ответов или действий в диалогах — %1$s</string>
   <string name="extension_review_unverified">Проверка %1$s с разрешением не подтверждена. Установить с этим ограничением</string>
   <string name="extension_review_warnings">Предупреждения (%1$d)</string>

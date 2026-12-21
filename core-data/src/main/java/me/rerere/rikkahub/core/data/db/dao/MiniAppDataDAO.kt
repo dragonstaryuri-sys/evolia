@@ -15,8 +15,29 @@ import me.rerere.rikkahub.core.data.db.entity.MiniAppVersionEntity
  * Mini App 私有数据与版本 DAO（详设 6.5 / 6.6）。
  * 全部查询绑定 app_id，保证数据隔离；扩展不得直接执行 SQL。
  */
+data class RetainedData(
+    val appId: String, val rowCount: Long, val lastRow: Long, val revision: Long?, val lastCommit: String?,
+)
+
+// A pending install can temporarily have no visible package. Never offer its rows for removal.
+private const val RETAINED_DATA = """
+    SELECT d.app_id AS appId, COUNT(*) AS rowCount, MAX(d.id) AS lastRow,
+           s.data_revision AS revision, s.last_commit_id AS lastCommit
+    FROM mini_app_data AS d
+    LEFT JOIN extension_data_state AS s ON s.app_id = d.app_id
+    WHERE NOT EXISTS (SELECT 1 FROM extensions e WHERE e.app_id = d.app_id)
+      AND NOT EXISTS (SELECT 1 FROM extension_install_operations op
+                      WHERE op.app_id = d.app_id AND op.operation_state != 'COMPLETED')
+"""
+
 @Dao
 interface MiniAppDataDAO {
+    @Query(RETAINED_DATA + " GROUP BY d.app_id ORDER BY d.app_id")
+    fun observeRetained(): Flow<List<RetainedData>>
+
+    @Query(RETAINED_DATA + " AND d.app_id = :appId GROUP BY d.app_id")
+    suspend fun retained(appId: String): RetainedData?
+
     @Query("SELECT * FROM extension_data_state WHERE app_id = :appId")
     suspend fun state(appId: String): ExtensionDataStateEntity?
 

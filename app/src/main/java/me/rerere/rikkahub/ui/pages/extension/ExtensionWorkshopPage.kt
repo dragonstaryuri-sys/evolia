@@ -64,6 +64,7 @@ import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.common.ui.components.ConfirmDialog
 import me.rerere.rikkahub.common.ui.components.EmptyPlaceholder
+import me.rerere.rikkahub.core.data.db.dao.RetainedData
 import me.rerere.rikkahub.core.data.db.entity.ExtensionEntity
 import me.rerere.rikkahub.data.extensions.ExtensionCreator
 import me.rerere.rikkahub.data.extensions.ExtensionDraftValidator
@@ -121,6 +122,7 @@ fun ExtensionWorkshopPage(
 
     val installed by registry.installedExtensions.collectAsState()
     val missingPackages by remember(installer) { installer.missingPackages() }.collectAsState(initial = emptyList())
+    val retained by remember(installer) { installer.retainedData() }.collectAsState(initial = emptyList())
     // The two Room flows can arrive in either order during a repair.
     val extensions = remember(installed, missingPackages) {
         val missingIds = missingPackages.mapTo(hashSetOf()) { it.appId }
@@ -154,6 +156,9 @@ fun ExtensionWorkshopPage(
     var importError by remember { mutableStateOf<String?>(null) }
     var sheetExtension by remember { mutableStateOf<InstalledExtension?>(null) }
     var showUninstallDialog by remember { mutableStateOf(false) }
+    var missingTarget by remember { mutableStateOf<ExtensionEntity?>(null) }
+    var retainedTarget by remember { mutableStateOf<RetainedData?>(null) }
+    var retainedReview by remember { mutableStateOf<ExtensionInstaller.RetainedRemoval?>(null) }
     var uninstallDeleteData by remember { mutableStateOf(false) }
     var removalReview by remember { mutableStateOf<ExtensionInstaller.RemovalReview?>(null) }
     var updating by remember { mutableStateOf(false) }
@@ -337,6 +342,12 @@ fun ExtensionWorkshopPage(
                     1 -> InstalledExtensionsTab(
                         extensions = extensions,
                         missingPackages = missingPackages,
+                        retained = retained,
+                        onClearRetained = { retainedTarget = it },
+                        onUninstallMissing = {
+                            missingTarget = it
+                            showUninstallDialog = true
+                        },
                         canChoosePackage = canChoosePackage,
                         onReimport = { choosePackage(PackageSelection(missing = it)) },
                         backedUp = backedUp,
@@ -604,9 +615,12 @@ fun ExtensionWorkshopPage(
     }
 
     // ---------- 卸载确认（数据保留选择，详设 14.5；卡片与详情抽屉共用） ----------
-    fun uninstall(appId: String, review: ExtensionInstaller.RemovalReview?, expected: InstalledExtension? = null) {
+    fun uninstall(
+        appId: String, review: ExtensionInstaller.RemovalReview?, expected: InstalledExtension? = null,
+        missing: ExtensionEntity? = null,
+    ) {
         scope.launch {
-            runCatching { installer.uninstall(appId, review, expected) }
+            runCatching { installer.uninstall(appId, review, expected, missing) }
                 .onSuccess {
                     toaster.show(message = context.getString(R.string.extension_toast_uninstalled), type = ToastType.Success)
                 }.onFailure { e ->
@@ -614,6 +628,42 @@ fun ExtensionWorkshopPage(
                         type = ToastType.Error)
                 }
         }
+    }
+    retainedTarget?.let { snapshot ->
+        ConfirmDialog(
+            onDismissRequest = { retainedTarget = null },
+            onConfirm = {
+                retainedTarget = null
+                scope.launch {
+                    runCatching { installer.reviewRetained(snapshot) }
+                        .onSuccess { retainedReview = it }
+                        .onFailure { toaster.show(context.getString(R.string.extension_data_changed), type = ToastType.Error) }
+                }
+            },
+            title = stringResource(R.string.extension_retained_title),
+            text = stringResource(R.string.extension_retained_row, snapshot.appId, snapshot.rowCount),
+            confirmText = stringResource(R.string.extension_clear_review),
+            dismissText = stringResource(R.string.cancel),
+            dangerous = true,
+        )
+    }
+    retainedReview?.let { review ->
+        ConfirmDialog(
+            onDismissRequest = { retainedReview = null },
+            onConfirm = {
+                retainedReview = null
+                scope.launch {
+                    runCatching { installer.clearRetained(review) }
+                        .onSuccess { toaster.show(context.getString(R.string.extension_retained_deleted), type = ToastType.Success) }
+                        .onFailure { toaster.show(context.getString(R.string.extension_data_changed), type = ToastType.Error) }
+                }
+            },
+            title = stringResource(R.string.extension_clear_title),
+            text = stringResource(R.string.extension_retained_impact, review.snapshot.appId, review.snapshot.rowCount),
+            confirmText = stringResource(R.string.delete),
+            dismissText = stringResource(R.string.cancel),
+            dangerous = true,
+        )
     }
     removalReview?.let { review ->
         ConfirmDialog(
@@ -630,24 +680,29 @@ fun ExtensionWorkshopPage(
         )
     }
     if (showUninstallDialog) {
-        val target = uninstallTarget ?: sheetExtension
+        val missing = missingTarget
+        val target = if (missing == null) uninstallTarget ?: sheetExtension else null
         // Phase 1.7: 迁移共享 ConfirmDialog（dangerous=true，内嵌「同时删除数据」开关走 content 槽）
         ConfirmDialog(
             onDismissRequest = {
                 uninstallTarget = null
+                missingTarget = null
                 uninstallDeleteData = false
                 showUninstallDialog = false
             },
             onConfirm = {
-                val selected = target ?: return@ConfirmDialog
+                val id = missing?.appId ?: target?.appId ?: return@ConfirmDialog
+                val version = missing?.version ?: target?.version ?: return@ConfirmDialog
+                val installedAt = missing?.installedAt ?: target?.installedAt ?: return@ConfirmDialog
                 val deleteData = uninstallDeleteData
                 showUninstallDialog = false
                 uninstallDeleteData = false
                 sheetExtension = null
                 uninstallTarget = null
-                if (!deleteData) uninstall(selected.appId, null, selected)
+                missingTarget = null
+                if (!deleteData) uninstall(id, null, target, missing)
                 else scope.launch {
-                    runCatching { installer.reviewRemoval(selected.appId, selected.version, selected.installedAt) }
+                    runCatching { installer.reviewRemoval(id, version, installedAt, missing) }
                         .onSuccess { removalReview = it }
                         .onFailure { e ->
                             toaster.show(message = context.getString(R.string.extension_toast_uninstall_failed, e.message ?: ""),
@@ -656,7 +711,9 @@ fun ExtensionWorkshopPage(
                 }
             },
             title = stringResource(R.string.extension_uninstall_title),
-            text = stringResource(R.string.extension_uninstall_text, target?.name.orEmpty()),
+            text = if (missing != null) stringResource(R.string.extension_missing_uninstall,
+                packageReviewName(missing.name), missing.appId)
+                else stringResource(R.string.extension_uninstall_text, target?.name.orEmpty()),
             confirmText = stringResource(if (uninstallDeleteData) R.string.extension_clear_review else R.string.extension_uninstall),
             dismissText = stringResource(R.string.cancel),
             dangerous = true,
@@ -741,6 +798,9 @@ private fun MarketTab() {
 private fun InstalledExtensionsTab(
     extensions: List<InstalledExtension>,
     missingPackages: List<ExtensionEntity>,
+    retained: List<RetainedData>,
+    onClearRetained: (RetainedData) -> Unit,
+    onUninstallMissing: (ExtensionEntity) -> Unit,
     canChoosePackage: Boolean,
     onReimport: (ExtensionEntity) -> Unit,
     backedUp: Set<String>,
@@ -750,7 +810,7 @@ private fun InstalledExtensionsTab(
     onUninstall: (InstalledExtension) -> Unit,
 ) {
     val draftByAppId = remember(drafts) { drafts.associateBy { it.appId } }
-    if (extensions.isEmpty() && missingPackages.isEmpty()) {
+    if (extensions.isEmpty() && missingPackages.isEmpty() && retained.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize()) {
             EmptyPlaceholder(
                 text = stringResource(R.string.extension_installed_empty),
@@ -787,6 +847,9 @@ private fun InstalledExtensionsTab(
                         Icon(Icons.Rounded.Input, contentDescription = null)
                         Spacer(Modifier.width(4.dp))
                         Text(stringResource(R.string.extension_reimport_choose))
+                    }
+                    TextButton(onClick = { onUninstallMissing(missing) }, enabled = canChoosePackage) {
+                        Text(stringResource(R.string.extension_uninstall), color = MaterialTheme.colorScheme.error)
                     }
                 }
             }
@@ -847,6 +910,21 @@ private fun InstalledExtensionsTab(
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.error,
                         )
+                    }
+                }
+            }
+        }
+        if (retained.isNotEmpty()) {
+            item(key = "retained-header") {
+                Text(stringResource(R.string.extension_retained_title), style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(vertical = 12.dp))
+            }
+            items(retained, key = { "retained:${it.appId}" }) { row ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.extension_retained_row, row.appId, row.rowCount),
+                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { onClearRetained(row) }, enabled = canChoosePackage) {
+                        Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
                     }
                 }
             }

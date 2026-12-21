@@ -15,6 +15,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.jsonObject
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.common.JsonInstant
+import me.rerere.rikkahub.core.data.db.dao.RetainedData
 import me.rerere.rikkahub.core.data.db.entity.ExtensionEntity
 import me.rerere.rikkahub.core.data.db.entity.ExtensionInstallOperationEntity
 import me.rerere.rikkahub.core.data.db.entity.ExtensionToolEntity
@@ -338,10 +339,12 @@ class ExtensionInstaller(
             // An ID is not proof of provenance. For a schema match the user must explicitly
             // trust the selected package with their data. Do not infer an unknown old schema
             // from the candidate. For legacy rows only the identical ZIP can fill a missing digest.
-            val reattach = reimport && count > 0 && state?.schemaVersion == schemaVersion &&
-                (state.schemaDigest == rewrite || state.schemaDigest == null &&
+            val detachedZip = existing == null && review?.packageContent != null &&
+                state != null && ExtensionDataPlan.matchesMissingZip(state, content)
+            val reattach = count > 0 && state?.schemaVersion == schemaVersion && (detachedZip ||
+                reimport && (state.schemaDigest == rewrite || state.schemaDigest == null &&
                     existing?.version == manifest.version && content.packageHash.isNotEmpty() &&
-                    existing.packageHash == content.packageHash)
+                    existing.packageHash == content.packageHash))
             val canRestore = retainedOriginal || reattach
             if (needsOriginal && (!retainedOriginal || approval != null && !approval.restoring)) {
                 throw InstallException(context.getString(R.string.extension_original_required))
@@ -374,7 +377,7 @@ class ExtensionInstaller(
                     }
                     val scripts = from?.let { RecordMigration.scripts(stagingDir, incoming, it, schemaVersion) }
                     throw DataUpgradeRequired(DataUpgradeReview(identity, scripts, resolvedCollections,
-                        canRestore = canRestore, restoreOnly = needsOriginal || reattach, reimport = reimport,
+                        canRestore = canRestore, restoreOnly = needsOriginal || reattach, reimport = reimport || detachedZip,
                         cache = context.cacheDir,
                         requiresSession = guard != null, readback = if (scripts != null)
                             MigrationReadback.from(stagingDir, manifest, incoming) else null),
@@ -658,26 +661,32 @@ class ExtensionInstaller(
 
     /** Issued after the first user choice. Only the second UI confirmation may consume this instance. */
     internal class RemovalReview internal constructor(
-        val appId: String, val name: String, val version: String, val installedAt: Long,
+        val entity: ExtensionEntity, val missing: Boolean,
         val count: Long, val revision: Long, val commit: String?,
     ) {
+        val appId get() = entity.appId
+        val name get() = entity.name
+        val version get() = entity.version
         private val issued = android.os.SystemClock.elapsedRealtime()
         private val used = java.util.concurrent.atomic.AtomicBoolean()
         fun consume() = used.compareAndSet(false, true) &&
             android.os.SystemClock.elapsedRealtime() - issued in 0..300_000L
     }
 
-    internal suspend fun reviewRemoval(appId: String, version: String, installedAt: Long) =
+    internal suspend fun reviewRemoval(
+        appId: String, version: String, installedAt: Long, missing: ExtensionEntity? = null,
+    ) =
         installMutex.withLock {
             withContext(Dispatchers.IO) {
                 requireRecovered(appId)
                 db.withTransaction {
                     val entity = repository.getExtension(appId)
-                    if (entity == null || entity.version != version || entity.installedAt != installedAt)
+                    if (entity == null || entity.version != version || entity.installedAt != installedAt ||
+                        missing != null && (missing != entity || !missingDirectory(entity)))
                         throw InstallException(context.getString(R.string.extension_data_changed))
                     val data = db.miniAppDataDao()
                     val state = data.state(appId)
-                    RemovalReview(appId, entity.name, version, installedAt, data.countAll(appId),
+                    RemovalReview(entity, missing != null, data.countAll(appId),
                         state?.dataRevision ?: 0, state?.lastCommitId)
                 }
             }
@@ -685,6 +694,7 @@ class ExtensionInstaller(
 
     internal suspend fun uninstall(
         appId: String, removal: RemovalReview? = null, expected: InstalledExtension? = null,
+        missing: ExtensionEntity? = null,
     ) = installMutex.withLock {
         withContext(Dispatchers.IO) {
             val exclusive = ExtensionUse.write(appId) ?: throw InstallException(context.getString(R.string.extension_in_use))
@@ -692,7 +702,11 @@ class ExtensionInstaller(
                 requireRecovered(appId)
                 val dir = File(installedDir(context), appId)
                 val before = repository.getExtension(appId)
-                if (before == null || (expected != null && (expected.appId != appId ||
+                val absent = missing ?: removal?.entity?.takeIf { removal.missing }
+                if (before == null || (absent != null && (absent != before || !missingDirectory(before) ||
+                        expected != null || removal?.missing == false)) ||
+                    (absent == null && missingDirectory(before)) ||
+                    (expected != null && (expected.appId != appId ||
                         expected.installedAt != before.installedAt || expected.version != before.version ||
                         expected.packageHash != before.packageHash))) {
                     throw InstallException(context.getString(R.string.extension_data_changed))
@@ -700,18 +714,20 @@ class ExtensionInstaller(
                 val dao = db.miniAppDataDao()
                 val state = dao.state(appId)
                 val hasRows = dao.hasData(appId)
-                val retained = if (removal == null && hasRows && state != null) {
+                val retained = if (removal != null || !hasRows || state == null) null
+                else if (absent != null) ExtensionDataPlan.retainMissing(state, before)
+                else {
                     check(dir.canonicalFile == File(context.filesDir.canonicalFile, installPathOf(appId)))
                     val files = packageTree(dir, allowMetadata = true)
                     ExtensionDataPlan.retained(state, ExtensionDataPlan.installed(dir, before),
                         ExtensionDataPlan.manifestJson(dir), files)
-                } else null
+                }
                 db.withTransaction {
                     val data = db.miniAppDataDao()
                     val entity = repository.getExtension(appId)
                     if (entity != before || data.state(appId) != state || data.hasData(appId) != hasRows ||
-                        (removal != null && (!removal.consume() || removal.appId != appId ||
-                            removal.version != before.version || removal.installedAt != before.installedAt ||
+                        (absent != null && !missingDirectory(before)) ||
+                        (removal != null && (!removal.consume() || removal.entity != before ||
                             removal.count != data.countAll(appId) || removal.commit != data.state(appId)?.lastCommitId ||
                             removal.revision != (data.state(appId)?.dataRevision ?: 0L)))) {
                         throw InstallException(context.getString(R.string.extension_data_changed))
@@ -727,11 +743,46 @@ class ExtensionInstaller(
                 }
                 withContext(NonCancellable) {
                     clearSelections(appId)
-                    if (dir.exists() && !dir.deleteRecursively()) {
+                    // A missing-package decision never grants permission to delete any installation directory.
+                    if (absent != null) ExtensionPackageBackup.forget(context, appId)
+                    else if (dir.exists() && !dir.deleteRecursively()) {
                         throw InstallException(context.getString(R.string.extension_recovery_required))
                     }
                 }
                 Log.i(TAG, "Uninstalled $appId (deleteData=${removal != null})")
+            }
+        }
+    }
+
+    internal fun retainedData(): Flow<List<RetainedData>> = db.miniAppDataDao().observeRetained()
+
+    internal class RetainedRemoval internal constructor(val snapshot: RetainedData) {
+        private val issued = android.os.SystemClock.elapsedRealtime()
+        private val used = java.util.concurrent.atomic.AtomicBoolean()
+        fun consume() = used.compareAndSet(false, true) &&
+            android.os.SystemClock.elapsedRealtime() - issued in 0..300_000L
+    }
+
+    internal suspend fun reviewRetained(snapshot: RetainedData) = installMutex.withLock {
+        withContext(Dispatchers.IO) {
+            if (db.miniAppDataDao().retained(snapshot.appId) != snapshot)
+                throw InstallException(context.getString(R.string.extension_data_changed))
+            RetainedRemoval(snapshot)
+        }
+    }
+
+    internal suspend fun clearRetained(review: RetainedRemoval) = installMutex.withLock {
+        withContext(Dispatchers.IO) {
+            val id = review.snapshot.appId
+            val exclusive = ExtensionUse.write(id) ?: throw InstallException(context.getString(R.string.extension_in_use))
+            exclusive.use {
+                db.withTransaction {
+                    val data = db.miniAppDataDao()
+                    if (!review.consume() || data.retained(id) != review.snapshot)
+                        throw InstallException(context.getString(R.string.extension_data_changed))
+                    data.deleteByAppId(id)
+                    data.forgetState(id)
+                }
             }
         }
     }

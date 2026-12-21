@@ -897,6 +897,11 @@
   <string name="extension_delete_draft_text">下書き「%1$s」（v%2$s）を削除しますか？未インストールの開発内容は失われます。</string>
   <string name="extension_uninstall_title">拡張をアンインストール</string>
   <string name="extension_uninstall_text">「%1$s」をアンインストールしますか？</string>
+  <string name="extension_missing_uninstall">「%1$s」（%2$s）をアンインストールしますか？ パッケージが見つかりません。元のパッケージを検証できるまで、保存したデータは切り離されたままになります。</string>
+  <string name="extension_retained_title">アンインストールした拡張機能の保存データ</string>
+  <string name="extension_retained_row">%1$s · %2$d 件</string>
+  <string name="extension_retained_impact">%1$s の全 %2$d 件の記録を完全に削除します。元に戻せません。</string>
+  <string name="extension_retained_deleted">保存データを削除しました</string>
   <string name="extension_uninstall_delete_data">アプリデータも削除する（デフォルトで保持）</string>
   <string name="extension_toast_uninstalled">アンインストールしました</string>
   <string name="extension_toast_uninstall_failed">アンインストール失敗：%1$s</string>
@@ -968,6 +973,8 @@
   <string name="extension_type_tool">ツール</string>
   <string name="extension_type_tool_extension">拡張ツール</string>
   <string name="extension_kind_mini_apps">ミニアプリ</string>
+  <string name="chat_mini_apps_expanded">展開中</string>
+  <string name="chat_mini_apps_collapsed">折りたたみ中</string>
   <string name="extension_kind_tools">ツール</string>
 
   <!-- ===== ホーム画面ウィジェット（浮島）===== -->
@@ -1144,6 +1151,10 @@
   <string name="chat_activity_tool_extension_dev_test">下書きをテスト中…</string>
   <string name="chat_activity_tool_extension_dev_report">テスト結果を確認中…</string>
   <string name="chat_tool_label_extension_dev_test">下書きをテスト</string>
+  <string name="extension_dev_test_running">エージェントがテスト中です。終了するとテストが中断されます。</string>
+  <string name="extension_feedback_revision">リビジョン %1$d を試用済み</string>
+  <string name="extension_feedback_action">感想を書く</string>
+  <string name="extension_feedback_prefix">オフラインプレビューの感想（リビジョン %1$d、候補 %2$s）</string>
   <string name="extension_dev_stop_page_test">ミニアプリのテストを停止</string>
   <string name="extension_data_migration_required">データ構造または出所の確認が必要です。データのバージョンを確認し、移行を準備してからインストールしてください。</string>
   <string name="extension_data_changed">インストール中にデータが変更されました。確認してから再試行してください。</string>
@@ -1200,7 +1211,15 @@
   <string name="extension_review_static">閲覧専用のため操作テストを省略</string>
   <string name="extension_review_invalid">%1$s の入力制約がないため不正値テストを省略</string>
   <string name="extension_review_exception">%1$s に該当する例外がないためテストを省略</string>
-  <string name="extension_review_shared">%1$s は画面とデータを共有しないため連携テストを省略</string>
+  <string name="extension_review_shared">%1$s がページで保存したレコードを読むかの検証を省略</string>
+  <string name="extension_dev_budget_exhausted">開発に必要なコンテキストが上限を超えました。下書きを残し、新しいチャットで続けてください。</string>
+  <string name="extension_review_case_input">入力または準備手順が変更されました</string>
+  <string name="extension_review_case_target">検証対象が変更されました</string>
+  <string name="extension_review_case_expectation">期待値が変更されました</string>
+  <string name="extension_review_case_added">テストケースが追加されました</string>
+  <string name="extension_review_case_removed">テストケースが削除されました</string>
+  <string name="extension_review_case_order">テスト順が変更されました</string>
+  <string name="extension_review_case_incomparable">元のケースと比較できません</string>
   <string name="extension_review_simulated">ネットワーク応答またはダイアログ操作を模擬したテスト：%1$s</string>
   <string name="extension_review_unverified">%1$s の許可テストは未確認です。了承してインストール</string>
   <string name="extension_review_warnings">警告（%1$d 件）</string>

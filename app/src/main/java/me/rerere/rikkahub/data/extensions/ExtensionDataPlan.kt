@@ -30,6 +30,28 @@ internal data class ExtensionDataPlan(
         // The backup sanitizer strips this local proof. Unknown legacy records stay unverified.
         private const val RETAINED = "retained-v1:"
 
+        // Without installed files only an identical original ZIP can be verified.
+        // Directory installs have no ZIP hash. Keep their data detached without inventing proof.
+        private const val MISSING_ZIP = "missing-zip-v1:"
+
+        private fun zipProof(
+            state: ExtensionDataStateEntity, type: String, version: String, packageHash: String,
+        ): String? {
+            if (packageHash.isBlank() || state.schemaVersion == null) return null
+            return MISSING_ZIP + workspaceKey(state.appId, type, version, packageHash,
+                state.schemaVersion.toString(), state.schemaDigest.orEmpty(), state.dataRevision.toString())
+        }
+
+        fun retainMissing(state: ExtensionDataStateEntity, row: ExtensionEntity) = state.copy(
+            lastCommitId = zipProof(state, row.extensionType, row.version, row.packageHash),
+        )
+
+        fun matchesMissingZip(state: ExtensionDataStateEntity, content: ZipPackageReader.PackageContent): Boolean {
+            val manifest = content.manifest
+            val proof = zipProof(state, manifest.extensionType, manifest.version, content.packageHash)
+            return state.appId == manifest.appId && proof != null && proof == state.lastCommitId
+        }
+
         private fun identity(state: ExtensionDataStateEntity, manifest: JsonObject, files: WorkspaceTree) =
             workspaceKey(RETAINED, state.appId, state.schemaVersion.toString(), state.schemaDigest.orEmpty(),
                 state.dataRevision.toString(), canonical(manifest).toString(), (files - "manifest.json").digest())

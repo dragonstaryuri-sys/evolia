@@ -1036,6 +1036,11 @@ Agent 保存的未發佈節目會出現在這裡</string>
   <string name="extension_delete_draft_text">確定刪除草稿「%1$s」（v%2$s）嗎？未安裝的開發內容將遺失。</string>
   <string name="extension_uninstall_title">解除安裝擴充</string>
   <string name="extension_uninstall_text">是否解除安裝「%1$s」？</string>
+  <string name="extension_missing_uninstall">解除安裝「%1$s」（%2$s）？安裝套件遺失，保留的資料須驗證原套件後才能恢復使用。無法驗證時，記錄會保持隔離。</string>
+  <string name="extension_retained_title">已解除安裝的擴充功能所保留的資料</string>
+  <string name="extension_retained_row">%1$s · %2$d 筆記錄</string>
+  <string name="extension_retained_impact">將永久刪除 %1$s 的全部 %2$d 筆記錄。刪除後無法復原。</string>
+  <string name="extension_retained_deleted">已刪除保留的記錄</string>
   <string name="extension_uninstall_delete_data">同時刪除應用程式資料（預設保留）</string>
   <string name="extension_toast_uninstalled">已解除安裝</string>
   <string name="extension_toast_uninstall_failed">解除安裝失敗：%1$s</string>
@@ -1107,6 +1112,8 @@ Agent 保存的未發佈節目會出現在這裡</string>
   <string name="extension_type_tool">工具</string>
   <string name="extension_type_tool_extension">拓展工具</string>
   <string name="extension_kind_mini_apps">小應用</string>
+  <string name="chat_mini_apps_expanded">已展開</string>
+  <string name="chat_mini_apps_collapsed">已收合</string>
   <string name="extension_kind_tools">工具</string>
 
   <!-- ===== 桌面小工具（浮島）===== -->
@@ -1283,6 +1290,10 @@ Agent 保存的未發佈節目會出現在這裡</string>
   <string name="chat_activity_tool_extension_dev_test">正在測試草稿…</string>
   <string name="chat_activity_tool_extension_dev_report">正在讀取測試結果…</string>
   <string name="chat_tool_label_extension_dev_test">測試草稿</string>
+  <string name="extension_dev_test_running">Agent 正在測試小應用程式，離開會中斷本次測試。</string>
+  <string name="extension_feedback_revision">已試用修訂版 %1$d</string>
+  <string name="extension_feedback_action">撰寫意見</string>
+  <string name="extension_feedback_prefix">離線預覽意見（修訂版 %1$d，候選版本 %2$s）</string>
   <string name="extension_dev_stop_page_test">停止小應用程式測試</string>
   <string name="extension_data_migration_required">資料結構或來源需要核實。請檢查資料版本並補全移轉後再安裝。</string>
   <string name="extension_data_changed">安裝期間資料有變動，請重新核對後再試。</string>
@@ -1339,7 +1350,15 @@ Agent 保存的未發佈節目會出現在這裡</string>
   <string name="extension_review_static">確認頁面僅供閱讀，允許不做互動測試</string>
   <string name="extension_review_invalid">確認 %1$s 不限制輸入，略過無效參數測試</string>
   <string name="extension_review_exception">確認 %1$s 無適用異常情境，略過異常測試</string>
-  <string name="extension_review_shared">確認 %1$s 與頁面無共用資料，略過聯動測試</string>
+  <string name="extension_review_shared">略過驗證 %1$s 是否讀取頁面寫入的記錄</string>
+  <string name="extension_dev_budget_exhausted">開發任務的必要上下文已超出預算。請保留草稿，在新對話繼續。</string>
+  <string name="extension_review_case_input">輸入或前置步驟已變更</string>
+  <string name="extension_review_case_target">驗證目標已變更</string>
+  <string name="extension_review_case_expectation">預期值已變更</string>
+  <string name="extension_review_case_added">新增了測試案例</string>
+  <string name="extension_review_case_removed">移除了測試案例</string>
+  <string name="extension_review_case_order">案例順序已變更</string>
+  <string name="extension_review_case_incomparable">無法與原案例比較</string>
   <string name="extension_review_simulated">以下測試使用過模擬網路回應或模擬對話框操作：%1$s</string>
   <string name="extension_review_unverified">%1$s 的授權測試尚未驗證通過，確認接受此缺口後安裝</string>
   <string name="extension_review_warnings">警告（共 %1$d 條）</string>

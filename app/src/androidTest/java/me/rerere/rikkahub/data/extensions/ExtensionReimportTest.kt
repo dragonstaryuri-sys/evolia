@@ -91,6 +91,105 @@ class ExtensionReimportTest {
         assertTrue(failure.toString(), failure is ExtensionInstaller.InstallException)
     }
 
+    @Test fun missingPackageCanBeRemovedWithoutZipAndRevokesConfiguration() = fixture {
+        val missing = removeCode()
+        val cleared = mutableListOf<String>()
+        val service = ExtensionInstaller(context, db, repo) { cleared.add(it) }
+        rejected { service.uninstall(app, missing = missing.copy(packageHash = "other")) }
+        checkNotNull(ExtensionUse.read(app)).use {
+            rejected { service.uninstall(app, missing = missing) }
+        }
+        assertEquals(missing, repo.getExtension(app))
+        service.uninstall(app, missing = missing)
+        assertEquals(listOf(app), cleared)
+        assertNull(repo.getExtension(app))
+        assertTrue(repo.getPermissions(app).isEmpty())
+        assertNull(repo.getToolConfig(app, "my_tool"))
+        assertTrue(service.retainedData().first().isEmpty())
+    }
+
+    @Test fun restoredDirectoryAndReplacedRowInvalidateMissingPackageRemoval() = fixture {
+        val missing = removeCode()
+        val row = insertRecord()
+        val review = installer.reviewRemoval(app, missing.version, missing.installedAt, missing)
+        val target = File(context.filesDir, missing.installPath)
+        assertTrue(File(root, "removed").renameTo(target))
+        rejected { installer.uninstall(app, missing = missing) }
+        rejected { installer.uninstall(app, review) }
+        assertTrue(File(target, "manifest.json").isFile)
+        assertTrue(target.renameTo(File(root, "removed")))
+        repo.upsertExtension(missing.copy(updatedAt = missing.updatedAt + 1))
+        rejected { installer.uninstall(app, review) }
+        rejected { installer.reviewRemoval(app, missing.version, missing.installedAt, missing) }
+        assertEquals(row, repo.getMiniAppData(app, "costs", "row"))
+    }
+
+    @Test fun deletingMissingDataRequiresCurrentReviewEvenWhenCountIsUnchanged() = fixture {
+        val missing = removeCode()
+        val row = insertRecord()
+        val review = installer.reviewRemoval(app, missing.version, missing.installedAt, missing)
+        assertEquals(1L, review.count)
+        repo.updateMiniAppData(row.copy(data = """{"amount":9}"""))
+        rejected { installer.uninstall(app, review) }
+        assertEquals(missing, repo.getExtension(app))
+        assertTrue(repo.hasMiniAppData(app))
+        val current = installer.reviewRemoval(app, missing.version, missing.installedAt, missing)
+        installer.uninstall(app, current)
+        assertNull(repo.getExtension(app))
+        assertFalse(repo.hasMiniAppData(app))
+        assertNull(db.miniAppDataDao().state(app))
+        rejected { installer.uninstall(app, current) }
+    }
+
+    @Test fun unverifiableMissingInstallKeepsRowsDetachedUntilSeparateReviewedDeletion() = fixture {
+        val missing = removeCode()
+        val row = insertRecord()
+        val previous = checkNotNull(db.miniAppDataDao().state(app))
+        installer.uninstall(app, missing = missing)
+        assertNull(repo.getExtension(app))
+        assertEquals(previous.copy(lastCommitId = null), db.miniAppDataDao().state(app))
+        assertEquals(row, repo.getMiniAppData(app, "costs", "row"))
+        val untrusted = installer.reviewZip(archive(), null, emptyList())
+        val error = runCatching { installer.install(untrusted) }.exceptionOrNull()
+        assertTrue(error is DataUpgradeRequired && !error.review.canRestore)
+        val snapshot = installer.retainedData().first().single()
+        assertEquals(app, snapshot.appId)
+        assertEquals(1L, snapshot.rowCount)
+        val first = installer.reviewRetained(snapshot)
+        repo.updateMiniAppData(row.copy(data = """{"amount":12}"""))
+        rejected { installer.reviewRetained(snapshot) }
+        rejected { installer.clearRetained(first) }
+        val next = installer.reviewRetained(installer.retainedData().first().single())
+        assertTrue(repo.hasMiniAppData(app))
+        installer.clearRetained(next)
+        rejected { installer.clearRetained(next) }
+        assertTrue(installer.retainedData().first().isEmpty())
+        assertNull(db.miniAppDataDao().state(app))
+        assertFalse(repo.hasMiniAppData(app))
+    }
+
+    @Test fun missingZipCanReattachOnlyExactArchiveWithConsentAndInvalidatesDeletion() = fixture {
+        val zip = archive()
+        val installed = installer.install(installer.reviewZip(zip, null, emptyList()))
+        val row = insertRecord()
+        assertTrue(File(context.filesDir, installed.installPath).renameTo(File(root, "removed")))
+        installer.uninstall(app, missing = installed)
+        val clear = installer.reviewRetained(installer.retainedData().first().single())
+        val original = zip.copyTo(File(root, "original.evolia"))
+        val different = archive { File(it, "README.md").appendText("other") }
+        val altered = installer.reviewZip(different, null, emptyList())
+        val error = runCatching { installer.install(altered) }.exceptionOrNull()
+        assertTrue(error is DataUpgradeRequired && !error.review.canRestore)
+        val review = installer.reviewZip(original, null, emptyList())
+        val consent = installer.requireConsent(review)
+        assertNull(repo.getExtension(app))
+        installer.install(review, consent.confirmRestore())
+        rejected { installer.clearRetained(clear) }
+        assertTrue(installer.retainedData().first().isEmpty())
+        assertEquals(row, repo.getMiniAppData(app, "costs", "row"))
+        assertEquals(installed.packageHash, repo.getExtension(app)?.packageHash)
+    }
+
     @Test fun ordinaryZipRestoresSameVersionWithFreshPermissionsAndSelections() = fixture {
         val missing = removeCode()
         val main = Assistant(isMain = true, enabledToolExtensionIds = setOf(app, "other"))
