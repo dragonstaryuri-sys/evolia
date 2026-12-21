@@ -104,7 +104,7 @@
 
 草稿自测在执行前定位参数错误所在组、步骤或用例。单组回执保留分页，并在首屏补充后页首个失败的受限摘要。进度中的首个未解决测试组通过归档关联原始报告，新增一组通过记录仍需处理原失败。`WorkspaceOperations` 将文件拒绝与当前候选的自测、安装进度分开报告。`DraftPageActivity` 根据系统栏、挖孔和输入法调整预览可用区域。详见[阶段 30 真实模型复测](extension-development/phase30.md)。
 
-`ChatMiniApps` 订阅安装快照，按启用状态和前端筛选。点击进入 `MiniAppPage` 并复核当前版本与使用权。自动测试保持输入隔离。手动试用结束后，`DevelopmentReviewDialog` 通过 `WorkspaceService.canGiveFeedback` 查验原任务和候选，向当前聊天的空输入框提供可编辑文字。失败诊断按原测试组给出位置，仍须用同组、同范围复测。
+`HomeMiniAppsOverlay` 挂在 Home 聊天页：默认隐藏，在列表顶部下拉唤出（嵌套滚动手势，阈值外松手展开，点击空白或返回收起），按启用状态和前端筛选，排版为微信小程序式图标网格。点击进入 `MiniAppPage` 并复核当前版本与使用权。自动测试保持输入隔离。手动试用结束后，`DevelopmentReviewDialog` 通过 `WorkspaceService.canGiveFeedback` 查验原任务和候选，向当前聊天的空输入框提供可编辑文字。失败诊断按原测试组给出位置，仍须用同组、同范围复测。
 
 缺包卸载由 `ExtensionInstaller` 在安装锁、使用锁和 Room 事务内核对登记。原 ZIP 身份可验证时，`ExtensionDataPlan` 绑定数据修订和原包，重新导入仍走用户审阅。无法验证时保留数据但拒绝复用。已卸载且无待恢复事务的数据通过 `MiniAppDataDAO` 独立列出并支持二次确认清理。详见[阶段 31 至 35](extension-development/phase35.md)。
 

@@ -785,7 +785,6 @@ private fun ChatPageContent(
                             },
                             isLoading = effectiveTypingIndicator,
                             isSearchResultWindow = isSearchResultWindow,
-                            showMiniApps = isConversationLoaded && !isBrowsingHistory && !isCurrentAssistantInCall,
                         )
                         if (isConversationLoaded && currentChatModel != null) {
                             fun canInsert() = !inputState.isEditing() && inputState.textContent.text.isEmpty() &&
@@ -1325,7 +1324,6 @@ private fun TopBar(
     isLoading: Boolean,
     /** 是否处于搜索命中的历史浏览窗口：标题显示「搜索结果」。只影响标题，输入框与聊天能力不变 */
     isSearchResultWindow: Boolean = false,
-    showMiniApps: Boolean,
 ) {
     val navController = LocalNavController.current
     val topContainerColor = MaterialTheme.colorScheme.surfaceContainer
@@ -1337,10 +1335,6 @@ private fun TopBar(
     var animateTopPillIn by remember { mutableStateOf(false) }
     // 右上「更多」展开态：搜索 + 临时会话按钮的展开/收起（收起时保持左右各 2 的对称布局）
     var showTopBarMore by remember { mutableStateOf(false) }
-    var appsExpanded by remember(conversationId, showMiniApps) { mutableStateOf(false) }
-    fun collapseOrBack() {
-        if (appsExpanded) appsExpanded = false else onBack()
-    }
     val toaster = LocalToaster.current
 
     LaunchedEffect(conversationId) {
@@ -1401,7 +1395,7 @@ private fun TopBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
-                onClick = ::collapseOrBack,
+                onClick = onBack,
                 shape = buttonShape,
                 color = topContainerColor,
                 border = topContainerBorder
@@ -1580,10 +1574,7 @@ private fun TopBar(
                                                 }
                                             }
                                             IconButton(
-                                                onClick = {
-                                                    appsExpanded = false
-                                                    showTopBarMore = !showTopBarMore
-                                                },
+                                                onClick = { showTopBarMore = !showTopBarMore },
                                                 modifier = Modifier.size(topPillSize)
                                             ) {
                                                 Icon(
@@ -1601,14 +1592,6 @@ private fun TopBar(
                         }
                 }
             }
-        }
-
-        if (showMiniApps && !showTopBarMore) {
-            ChatMiniApps(
-                expanded = appsExpanded,
-                onExpand = { appsExpanded = it },
-                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 60.dp),
-            )
         }
     }
 }

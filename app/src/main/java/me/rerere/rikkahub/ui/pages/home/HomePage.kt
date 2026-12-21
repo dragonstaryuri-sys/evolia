@@ -1,6 +1,7 @@
 package me.rerere.rikkahub.ui.pages.home
 
 import me.rerere.rikkahub.ui.theme.AppShapes
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
@@ -23,16 +24,23 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.Velocity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.core.data.model.Assistant
@@ -176,8 +184,74 @@ fun AgentListPage() {
     }
 
     val lazyListState = rememberLazyListState()
+
+    // ── 小应用下拉面板（参考微信：默认隐藏，列表顶部下拉唤出）──
+    val density = LocalDensity.current
+    val pullThresholdPx = remember(density) { with(density) { 120.dp.toPx() } }
+    val flingOpenPx = remember(density) { with(density) { 700.dp.toPx() } }
+    var pullFraction by remember { mutableFloatStateOf(0f) }
+    var miniAppsOpen by rememberSaveable { mutableStateOf(false) }
+    val pullAnimJob = remember { mutableStateOf<Job?>(null) }
+    fun animateMiniAppsPull(target: Float) {
+        pullAnimJob.value?.cancel()
+        pullAnimJob.value = scope.launch {
+            Animatable(pullFraction).animateTo(target, tween(durationMillis = 220)) {
+                pullFraction = value
+            }
+        }
+    }
+    fun closeMiniAppsPanel() {
+        miniAppsOpen = false
+        animateMiniAppsPull(0f)
+    }
+    val miniAppsPullConnection = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput || miniAppsOpen) return Offset.Zero
+                if (available.y < 0f && pullFraction > 0f) {
+                    // 已拉出面板后向上回拖：先收回面板，再滚动列表
+                    pullAnimJob.value?.cancel()
+                    val newFraction = (pullFraction + available.y / pullThresholdPx).coerceAtLeast(0f)
+                    val consumed = (newFraction - pullFraction) * pullThresholdPx
+                    pullFraction = newFraction
+                    return Offset(0f, consumed)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput || miniAppsOpen) return Offset.Zero
+                val atTop = lazyListState.firstVisibleItemIndex == 0 &&
+                    lazyListState.firstVisibleItemScrollOffset == 0
+                if (available.y <= 0f || !atTop) return Offset.Zero
+                // 列表已在顶部仍向下拖：面板跟随手指拉出
+                pullAnimJob.value?.cancel()
+                val newFraction = (pullFraction + available.y / pullThresholdPx).coerceAtMost(1.4f)
+                val consumed = (newFraction - pullFraction) * pullThresholdPx
+                pullFraction = newFraction
+                return Offset(0f, consumed)
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (miniAppsOpen || pullFraction <= 0f) return Velocity.Zero
+                return if (pullFraction >= 0.55f || available.y > flingOpenPx) {
+                    miniAppsOpen = true
+                    animateMiniAppsPull(1f)
+                    available
+                } else {
+                    animateMiniAppsPull(0f)
+                    available
+                }
+            }
+        }
+    }
+    BackHandler(enabled = miniAppsOpen) { closeMiniAppsPanel() }
+
     val reorderableState = rememberReorderableLazyListState(lazyListState) { from, to ->
-        val offset = if (mainAgents.isNotEmpty()) mainAgents.size + 1 else 0
+        // 精确累计 otherAgents 之前的 item 数：警示卡(0/1) + 主智能体数 + 主/其他间隔(0/1)
+        val hasBanner = settings.isNotConfigured() || settings.findModelById(settings.chatModelId) == null
+        val offset = (if (hasBanner) 1 else 0) + mainAgents.size +
+            (if (mainAgents.isNotEmpty() && otherAgents.isNotEmpty()) 1 else 0)
         val fromIndex = from.index - offset
         val toIndex = to.index - offset
 
@@ -228,6 +302,7 @@ fun AgentListPage() {
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
+                    .nestedScroll(miniAppsPullConnection)
                     .padding(horizontal = 16.dp),
                 contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(0.dp)
@@ -373,6 +448,16 @@ fun AgentListPage() {
                     }
                 }
             }
+        }
+
+        // 小应用下拉面板：跟随手势进度显示，松手越过阈值后展开。
+        // miniAppsOpen 可经 rememberSaveable 恢复而 pullFraction 不保留，
+        // 此时按完全展开处理，避免出现 fraction=0 的隐形触摸拦截层。
+        if (miniAppsOpen || pullFraction > 0f) {
+            HomeMiniAppsOverlay(
+                fraction = if (miniAppsOpen && pullFraction <= 0f) 1f else pullFraction.coerceIn(0f, 1f),
+                onDismiss = { closeMiniAppsPanel() },
+            )
         }
     }
 

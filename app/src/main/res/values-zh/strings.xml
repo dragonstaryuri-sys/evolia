@@ -2665,8 +2665,9 @@ Agent 保存的未发布节目会出现在这里</string>
   <string name="extension_type_tool">工具</string>
   <string name="extension_type_tool_extension">拓展工具</string>
   <string name="extension_kind_mini_apps">小应用</string>
-  <string name="chat_mini_apps_expanded">已展开</string>
-  <string name="chat_mini_apps_collapsed">已收起</string>
+  <string name="home_mini_apps_installed">已安装</string>
+  <string name="home_mini_apps_manage">管理</string>
+  <string name="home_mini_apps_empty">暂无已安装的小应用，可在拓展中心创建或导入</string>
   <string name="extension_kind_tools">工具</string>
 
   <!-- ===== 桌面小组件（浮岛）===== -->

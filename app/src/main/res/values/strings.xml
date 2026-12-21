@@ -2681,8 +2681,9 @@ It will show here once you play an episode</string>
   <string name="extension_type_tool">Tool</string>
   <string name="extension_type_tool_extension">Tool Extension</string>
   <string name="extension_kind_mini_apps">Mini Apps</string>
-  <string name="chat_mini_apps_expanded">Expanded</string>
-  <string name="chat_mini_apps_collapsed">Collapsed</string>
+  <string name="home_mini_apps_installed">Installed</string>
+  <string name="home_mini_apps_manage">Manage</string>
+  <string name="home_mini_apps_empty">No mini apps installed yet. Create or import one in Extension Center.</string>
   <string name="extension_kind_tools">Tools</string>
 
   <!-- ===== Home screen widgets (island) ===== -->

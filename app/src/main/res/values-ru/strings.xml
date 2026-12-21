@@ -961,8 +961,9 @@
   <string name="extension_type_tool">Инструмент</string>
   <string name="extension_type_tool_extension">Инструмент-расширение</string>
   <string name="extension_kind_mini_apps">Мини-приложения</string>
-  <string name="chat_mini_apps_expanded">Развёрнуто</string>
-  <string name="chat_mini_apps_collapsed">Свёрнуто</string>
+  <string name="home_mini_apps_installed">Установленные</string>
+  <string name="home_mini_apps_manage">Управление</string>
+  <string name="home_mini_apps_empty">Пока нет установленных мини-приложений. Создайте или импортируйте их в Центре расширений.</string>
   <string name="extension_kind_tools">Инструменты</string>
 
   <!-- ===== Виджеты на главном экране (парящий остров) ===== -->

@@ -1112,8 +1112,9 @@ Agent 保存的未發佈節目會出現在這裡</string>
   <string name="extension_type_tool">工具</string>
   <string name="extension_type_tool_extension">拓展工具</string>
   <string name="extension_kind_mini_apps">小應用</string>
-  <string name="chat_mini_apps_expanded">已展開</string>
-  <string name="chat_mini_apps_collapsed">已收合</string>
+  <string name="home_mini_apps_installed">已安裝</string>
+  <string name="home_mini_apps_manage">管理</string>
+  <string name="home_mini_apps_empty">暫無已安裝的小應用，可在拓展中心建立或匯入</string>
   <string name="extension_kind_tools">工具</string>
 
   <!-- ===== 桌面小工具（浮島）===== -->
