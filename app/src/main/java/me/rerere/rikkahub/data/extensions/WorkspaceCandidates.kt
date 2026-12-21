@@ -19,6 +19,23 @@ internal data class WorkspaceStatus(
     val tests: TestCoverage?, val trials: List<TrialEvidence> = emptyList(),
 )
 
+/** Temporary execution data. Never serialized to the workspace or to a test report. */
+internal class TestSpec(
+    val toolId: String?, val cases: JsonArray?, val steps: JsonArray?, val suiteId: String?,
+    val synthetic: JsonObject?, val rerunId: String?,
+) {
+    // Keep the original fingerprint format for pre-upgrade regression suites.
+    val fingerprint = workspaceKey(toolId.orEmpty(), cases.toString(), steps.toString()).let {
+        if (synthetic == null) it else workspaceKey(it, synthetic.toString())
+    }
+    val suite = suiteId ?: fingerprint
+}
+
+/** Per-execution feedback. It is neither archived nor accepted as approval evidence. */
+internal data class CoverageDelta(
+    val satisfied: Set<String>, val missing: Set<String>, val outstandingSuites: Int,
+)
+
 internal data class TestCoverage(
     val sections: Map<String, String>,
     val missingSuites: Set<String>,
@@ -28,22 +45,27 @@ internal data class TestCoverage(
     val reviewChanges: List<String>,
     val evidence: Map<String, String>,
     val pendingTrials: Boolean = false,
+    val differences: Map<String, Set<CaseChange>> = emptyMap(),
+    // Diagnostic only. Archived failures must never supply passing coverage.
+    val failures: Map<String, ArchivedRun> = emptyMap(),
 ) {
     private val basics get() = sections.isNotEmpty() && sections.values.all { it == "PASS" }
+    // Replacements require approval but are attached automatically. They are not retired suites.
+    val canProposeReview get() = basics && exemptible.containsAll(missingScenarios)
     val complete get() = basics && !pendingTrials && missingSuites.isEmpty() &&
         missingScenarios.isEmpty() && reviewChanges.isEmpty()
 
     // Only large exact lists need a reference. It never suppresses a line of the user review.
     fun reviewRef(candidate: String): String? {
         if (missingSuites.size <= 64 && missingScenarios.size <= 64) return null
-        if (!basics || !exemptible.containsAll(missingScenarios)) return null
+        if (!canProposeReview) return null
         return workspaceKey(candidate, missingSuites.sorted().toString(), missingScenarios.sorted().toString())
     }
 
     /** A requested exception is never an approval. The UI must confirm this exact list for this run set. */
     fun forInstall(retireSuites: Set<String>, exemptions: Set<String>): List<String> {
-        workspaceCheck(basics && retireSuites == missingSuites && exemptions == missingScenarios &&
-            exemptible.containsAll(exemptions), WorkspaceError.TEST_REQUIRED)
+        workspaceCheck(canProposeReview && retireSuites == missingSuites && exemptions == missingScenarios,
+            WorkspaceError.TEST_REQUIRED)
         return reviewChanges + retireSuites.sorted().map { "retire:$it" } + exemptions.sorted().map { "exempt:$it" }
     }
 }
@@ -76,19 +98,19 @@ internal fun testCoverage(
 ): TestCoverage {
     val latest = reports.associateBy { it.suite }
     val missing = archive.required.filterTo(linkedSetOf()) { latest[it]?.verifiedCases != true }
-    val changes = archive.required.filter { it !in missing && latest[it]?.fingerprint != it }.map { "replace:$it" }
-    val evidence = buildMap {
-        for ((suite, first) in archive.failures) {
-            if (suite !in missing && latest[suite]?.fingerprint == suite) continue
-            val replacement = latest[suite]?.takeIf { it.verifiedCases }
-            val lines = first.report.cases.mapIndexedNotNull { index, item ->
-                if (item.passed) return@mapIndexedNotNull null
-                val before = first.report.summary(index)
-                if (replacement == null) before else "$before → ${replacement.summary(index) ?: "∅"}"
-            }
-            put(suite, lines.joinToString("\n"))
-        }
+    val differences = linkedMapOf<String, Set<CaseChange>>()
+    val evidence = linkedMapOf<String, String>()
+    for (suite in archive.required) {
+        val original = archive.failures[suite]?.report
+        val replacement = latest[suite]?.takeIf { it.verifiedCases }
+        if (replacement?.fingerprint == suite) continue
+        if (original?.comparison != null && original.comparison == replacement?.comparison &&
+            original.fingerprint == suite) continue
+        val diff = compareSuite(original, replacement)
+        differences[suite] = diff.changes
+        evidence[suite] = diff.lines
     }
+    val changes = differences.keys.filterNot { it in missing }.map { "replace:$it" }
     val missingScenarios = linkedSetOf<String>()
     val exemptible = linkedSetOf<String>()
     val byId = tools.associateBy { it.toolId }
@@ -130,7 +152,8 @@ internal fun testCoverage(
         }
         if (basic) "PASS" else relevant.lastOrNull()?.sections?.get(section)?.takeIf { it != "PASS" } ?: "NOT_RUN"
     }
-    return TestCoverage(sections, missing, missingScenarios, exemptible, archive.history, changes, evidence)
+    return TestCoverage(sections, missing, missingScenarios, exemptible, archive.history, changes, evidence,
+        differences = differences, failures = archive.failures)
 }
 
 @Serializable

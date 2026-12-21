@@ -34,7 +34,7 @@ internal data class WorkspaceTestArchive(
     val history get() = (recent + failures.values).associate { it.report.suite to it.report.runId }
 
     fun pending(): TestCoverage? = if (required.isEmpty() && recent.isEmpty()) null else
-        TestCoverage(emptyMap(), required, emptySet(), emptySet(), history, emptyList(), emptyMap())
+        TestCoverage(emptyMap(), required, emptySet(), emptySet(), history, emptyList(), emptyMap(), failures = failures)
 
     fun append(rev: Long, result: ToolRun): WorkspaceTestArchive {
         val safe = ArchivedRun(rev, result.copy(cases = result.cases.map { item ->
@@ -50,7 +50,12 @@ internal data class WorkspaceTestArchive(
             )
         }))
         // Pin the original failed expectation even if a later replacement itself fails.
-        val failed = result.result == "FAIL"
+        // Environmental failure takes precedence in the displayed outcome only. Pin genuine
+        // failures from earlier steps even when this run later lost its worker or was cancelled.
+        val failed = result.cases.any { item ->
+            !item.passed && item.error != "CANCELLED" && item.error != "NEEDS_FOREGROUND" &&
+                item.error?.startsWith("WORKER_") != true
+        }
         return copy(
             required = if (failed) required + result.suite else required,
             failures = if (failed && result.suite !in failures) failures + (result.suite to safe) else failures,

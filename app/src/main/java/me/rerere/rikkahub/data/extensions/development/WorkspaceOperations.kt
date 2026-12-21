@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.data.extensions.development
 
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
@@ -10,6 +11,11 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
+import me.rerere.ai.ui.UIMessage
+import me.rerere.rikkahub.data.extensions.CheckLevel
+import me.rerere.rikkahub.data.extensions.ReviewReceipt
+import me.rerere.rikkahub.data.extensions.TestCoverage
+import me.rerere.rikkahub.data.extensions.WorkspaceStatus
 import me.rerere.rikkahub.data.extensions.workspaceCheck
 import me.rerere.rikkahub.data.extensions.workspaceKey
 import me.rerere.rikkahub.data.extensions.trialEvidence
@@ -32,14 +38,14 @@ private fun WorkspaceFile.info(path: String) = buildJsonObject {
     put("sha256", hash)
 }
 
-private fun pageStart(cursor: String?, key: String, total: Int): Int {
+internal fun pageStart(cursor: String?, key: String, total: Int): Int {
     if (cursor == null) return 0
     val n = cursor.substringBefore(".").toIntOrNull() ?: -1
     workspaceCheck(n in 1 until total && cursor == nextPage(n, key), WorkspaceError.INVALID_CURSOR)
     return n
 }
 
-private fun nextPage(n: Int, key: String) = "$n." + workspaceKey(key, n.toString())
+internal fun nextPage(n: Int, key: String) = "$n." + workspaceKey(key, n.toString())
 
 private fun JsonObjectBuilder.evidence(result: CandidateResult, details: Boolean, cursor: String? = null) {
     put("candidate_id", result.index.id)
@@ -66,8 +72,109 @@ private fun JsonObjectBuilder.evidence(result: CandidateResult, details: Boolean
     put("truncated", start + 12 < result.issueCount || result.checks.size > 32 || result.requiredTests.size > 32)
 }
 
+// Only machine codes and 1-based positions from the original failure. No input, actual,
+// expected, selectors or raw assertions. The detailed report is separately authorized.
+private fun TestCoverage.failureSummary(suite: String) = buildJsonObject {
+    put("suite_id", suite)
+    history[suite]?.let { put("run_id", it) }
+    val original = failures[suite] ?: return@buildJsonObject
+    val report = original.report
+    put("rev", original.rev)
+    if (report.frontend) put("frontend", true)
+    if (report.tool.isNotEmpty()) put("tool_id", report.tool)
+    val i = report.cases.indexOfFirst { !it.passed }
+    if (i < 0) return@buildJsonObject
+    if (i < report.pageSize) put("step_number", i + 1) else put("case_number", i - report.pageSize + 1)
+    val item = report.cases[i]
+    item.scenario?.let { put("scenario", it) }
+    item.error?.let { put("code", it) }
+}
+
+/** Advice only. The service still checks ownership, current candidate, runs and exact approvals. */
+internal fun WorkspaceStatus.progress(receipt: ReviewReceipt?, runtime: Boolean) = buildJsonObject {
+    val decision = receipt?.takeIf { it.rev == snapshot.rev && it.candidate == checked?.index?.id }
+    val tests = this@progress.tests
+    val hardFailure = trials.any { it.state == "assertion_failed" }
+    val (state, next) = when {
+        decisionState == "pending" -> "file_pending" to "wait_for_editor"
+        decision?.state in setOf("pending", "awaiting_data_decision") -> "review_pending" to "wait_for_user"
+        receipt?.state == "outcome_unknown" -> "outcome_unknown" to "verify_manually_do_not_retry"
+        decision?.state in setOf("declined", "expired", "interrupted", "revoked") ->
+            "review_stopped" to "ask_user_before_retry"
+        checked == null -> "editing" to "check"
+        checked.level !in setOf(CheckLevel.PASS, CheckLevel.WARN) -> "check_failed" to "fix_then_check"
+        !runtime -> "checked" to "inspect_check"
+        hardFailure -> "trial_failed" to "fix_then_retest"
+        tests == null || !tests.canProposeReview -> "testing" to "test"
+        tests.missingSuites.isNotEmpty() || tests.missingScenarios.isNotEmpty() ->
+            "missing_evidence" to "retest_or_propose_only_inapplicable_items"
+        else -> "ready_for_review" to "request_install"
+    }
+    put("state", state)
+    put("next", next)
+    // A refusal concerns only this file operation. It cannot replace test gaps or an
+    // installation decision for the unchanged candidate. Keep the refusal explicit.
+    if (decisionState == "declined") {
+        put("file_decision", "declined")
+        put("file_next", "do_not_retry_without_new_consent")
+    } else if (decisionState == "pending") {
+        put("hint", "File decision pending. Ask the user to confirm or decline in Extension Center > Drafts > editor. Chat text alone cannot resolve it.")
+    }
+    if (tests != null && runtime) {
+        put("missing_count", tests.missingSuites.size + tests.missingScenarios.size)
+        if (tests.reviewChanges.isNotEmpty()) put("replacements_for_user", tests.reviewChanges.size)
+        if (tests.pendingTrials) put("trials_for_user", true)
+        if (state == "testing" || state == "missing_evidence") {
+            tests.missingSuites.firstOrNull()?.let { suite ->
+                put("missing_suite_count", tests.missingSuites.size)
+                put("first_failed_suite", tests.failureSummary(suite))
+            }
+        }
+        if (state == "testing") {
+            val required = (tests.missingScenarios - tests.exemptible).sorted().take(8)
+            put("required", JsonArray(required.map(::JsonPrimitive)))
+            put("hint", buildString {
+                if (tests.missingSuites.isNotEmpty()) append("Fix first_failed_suite first. Use its exact suite_id, same tool and page mode. New suites cannot replace it. ")
+                append("Test required paths. ")
+                if (required.any { it.endsWith(":invalid") }) append(DevSdkHelp.invalidInput)
+                if (required.any { it.endsWith(":shared") }) append(DevSdkHelp.sharedRead)
+            }.trimEnd())
+        }
+        if (state == "ready_for_review") {
+            put("hint", (if (snapshot.manifest?.frontend != null) "If requested, preview(draft,rev) first. " else "") +
+                "With user intent: request_install(draft,rev,candidate_id).")
+        }
+        if (state == "missing_evidence" && checked != null) {
+            val missing = tests.missingScenarios
+            when {
+                tests.missingSuites.isNotEmpty() -> {
+                    put("hint", "Fix first_failed_suite. Inspect report(draft,run_id), then test with its exact suite_id, same tool and page mode. " +
+                        "New suites and scenario exemptions cannot replace failures. See status(draft).tests.failed_suites. " +
+                        "Only obsolete failures may go in retire_suites for individual user review.")
+                }
+                missing.size <= 8 -> {
+                    put("hint", "Basic paths passed. Re-test gaps where applicable. Shared requires READING a page row before writing. " +
+                        "If all listed scenarios are inapplicable (e.g. write-only tool or no script exception), explain why and use this exact proposal. " +
+                        "User reviews every exemption. Do not introduce artificial failures.")
+                    put("proposal_if_inapplicable", buildJsonObject {
+                        put("op", Ops.INSTALL)
+                        put("args", buildJsonObject {
+                            put("draft", snapshot.id)
+                            put("rev", snapshot.rev)
+                            put("candidate_id", checked.index.id)
+                            put("exemptions", JsonArray(missing.sorted().map(::JsonPrimitive)))
+                        })
+                    })
+                }
+                else -> put("hint", "Page all missing_scenarios before proposing exceptions.")
+            }
+        }
+    }
+}
+
 internal suspend fun executeWorkspaceOp(
     service: WorkspaceService, agent: WorkspaceRequest, op: String, args: JsonObject,
+    history: List<UIMessage> = emptyList(),
 ): JsonObject {
     fun field(name: String) = args.getValue(name).jsonPrimitive.content
     fun optional(name: String) = args[name]?.jsonPrimitive?.content
@@ -108,6 +215,7 @@ internal suspend fun executeWorkspaceOp(
         return buildJsonObject {
             put("status", "ok")
             put("api_version", 1)
+            if (optional("scope") != "export") put("hint", "Use open(app_id) for an installed target, open(draft) for a draft. Ask if ambiguous.")
             put("targets", buildJsonArray {
                 for (entry in page.items) add(buildJsonObject {
                     put("name", entry.name)
@@ -142,6 +250,8 @@ internal suspend fun executeWorkspaceOp(
             if (privateTest != null) put("scope_id", request.trialEvidence("pending").scopeId)
             put("candidate_id", request.index.id)
             put("next", "wait_for_user")
+            put("resume", "status(draft)")
+            put("hint", "End the turn. After user feedback check review.state via status(draft), not request_id.")
         }
     }
     val outcome = if (op == Ops.STATUS) service.lastReview(draft, agent) else null
@@ -160,39 +270,26 @@ internal suspend fun executeWorkspaceOp(
         put("version", outcome.version)
         review()
     }
-    if (op == Ops.TEST || op == Ops.REPORT) {
-        val (revision, report) = if (op == Ops.TEST) rev() to service.testTool(
-            draft, rev(), optional("tool_id"), args["cases"] as? JsonArray, agent, args["steps"] as? JsonArray,
-            optional("suite_id"), args["synthetic"] as? JsonObject,
-        ) else service.report(draft, field("run_id"), agent)
-        return answer(draft, revision) {
-            put("run_id", report.runId)
-            put("suite_id", report.suite)
-            put("sections", JsonObject(report.sections.mapValues { JsonPrimitive(it.value) }))
-            put("candidate_id", report.candidate)
-            if (report.tool.isNotEmpty()) put("tool_id", report.tool)
-            if (report.frontend) put("frontend", true)
-            put("result", report.result)
-            put("simulated", report.simulated)
-            val start = pageStart(optional("cursor"), report.runId, report.cases.size)
-            if (start + 8 < report.cases.size) put("cursor", nextPage(start + 8, report.runId))
-            put("cases", buildJsonArray {
-                report.cases.drop(start).take(8).forEachIndexed { i, item -> add(buildJsonObject {
-                    put("case", start + i + 1)
-                    item.scenario?.let { put("scenario", it) }
-                    if (item.sharedRead) put("shared_read", true)
-                    put("matched", item.passed)
-                    put("executed", item.executed)
-                    item.error?.let { put("code", it) }
-                    if (!item.passed || op == Ops.REPORT) {
-                        put("assertion", item.assertion)
-                        put("action", item.action)
-                        item.expected?.let { put("expected", it) }
-                        item.actual?.let { put("actual", it) }
-                        put("truncated", item.truncated)
-                    }
-                }) }
-            })
+    if (op == Ops.REPORT) {
+        val (revision, report) = service.report(draft, field("run_id"), agent)
+        return answer(draft, revision) { testReceipt(report, details = true, cursor = optional("cursor")) }
+    }
+    if (op == Ops.TEST) {
+        val batch = args["suites"] as? JsonArray
+        val reports = runTestPlan(service, draft, rev(), agent, args, history)
+        val now = service.status(draft, agent)
+        now.snapshot.expect(rev())
+        workspaceCheck(reports.all { it.candidate == now.checked?.index?.id }, WorkspaceError.CONTENT_CHANGED)
+        val receipt = service.lastReview(draft, agent)
+        return answer(draft, rev()) {
+            if (batch == null) testReceipt(reports.single())
+            else {
+                put("candidate_id", reports.first().candidate)
+                put("reports", buildJsonArray {
+                    reports.forEach { report -> add(buildJsonObject { testReceipt(report, compact = true) }) }
+                })
+            }
+            put("progress", now.progress(receipt, service.supportsTests))
         }
     }
     if (op == Ops.CHECK) {
@@ -202,7 +299,21 @@ internal suspend fun executeWorkspaceOp(
                 it.snapshot.expect(rev())
                 it.checked ?: throw WorkspaceException(WorkspaceError.CHECK_REQUIRED)
             }
-        return answer(draft, result.index.rev) { evidence(result, true, cursor) }
+        return answer(draft, result.index.rev) {
+            evidence(result, true, cursor)
+            if (result.level in setOf(CheckLevel.PASS, CheckLevel.WARN) && service.supportsTests) {
+                put("next", "test")
+                val page = "frontend" in result.requiredTests
+                val tools = result.requiredTests.any { it.startsWith("tool:") }
+                put("hint", buildString {
+                    if (page) append("steps: click/input then assert(selector,equals:string). count(collection,equals:number) verifies writes. ")
+                    if (tools) append("tool_id + cases[{input,expect:{path?,equals}}]. Standalone cases start empty. " +
+                        DevSdkHelp.invalidInput + "exception: expect {code:EXECUTION_FAILED} only for real thrown exceptions. Do not add throws for coverage. ")
+                    if (page && tools) append("For shared reads: save on page, assert a DOM change, then ONE case reading that row in the same suite. Offline suites:[{...},...] max 6. ")
+                    append("Omit suite_id only for new tests. After fixes, retry previous failures with their original suite_id from status(draft).")
+                })
+            }
+        }
     }
     if (op == Ops.READ || op == Ops.LIST || op == Ops.SEARCH) {
         val cursor = optional("cursor")
@@ -252,12 +363,24 @@ internal suspend fun executeWorkspaceOp(
             else -> service.create(field("name"), field("type"), optional("template"), agent)
         }
         Ops.STATUS -> checkNotNull(status).snapshot
-        Ops.WRITE -> service.write(draft, field("path"), field("content"), rev(), agent)
+        Ops.WRITE -> if (args["append"] == JsonPrimitive(true)) {
+            service.append(draft, field("path"), rev(), field("content"), agent)
+        } else service.write(draft, field("path"), field("content"), rev(), agent)
         Ops.PATCH -> service.patch(draft, field("path"), rev(), field("old"), field("new"), agent)
         Ops.COPY, Ops.MOVE, Ops.DELETE, Ops.ASSET -> service.changeFile(
             draft, FileAction.valueOf(op.uppercase()), field("path"), rev(), agent, optional("to"), optional("source_ref"))
         else -> return devError(DevError.UNKNOWN_OP, "op")
     }
+    val starter = if (op == Ops.OPEN && args["type"] == JsonPrimitive("mini_app") && "template" !in args) {
+        val source = service.read(snapshot.id, "manifest.json", agent)
+        source.snapshot.expect(snapshot.rev)
+        Json.parseToJsonElement(source.text)
+    } else null
+    val options = if (status?.tests != null && service.supportsTests && history.isNotEmpty() &&
+        status.tests.history.isNotEmpty() && optional("cursor") == null) {
+        service.rerunOptions(snapshot.id, snapshot.rev, agent)
+            .filter { originalSpec(history, draft, it.runId) != null }.take(6)
+    } else emptyList()
     return answer(snapshot.id, snapshot.rev) {
         if (op == Ops.OPEN || op == Ops.STATUS) {
             review()
@@ -266,9 +389,34 @@ internal suspend fun executeWorkspaceOp(
             put("version", snapshot.meta.version)
             put("file_count", snapshot.tree.size)
             put("files", JsonArray(snapshot.tree.keys.sorted().take(16).map { JsonPrimitive(it) }))
-            if (op == Ops.OPEN) put("usage", if (service.supportsTests)
-                "check(draft,rev) → test(draft,rev,steps|tool_id+cases) → request_install(draft,rev,candidate_id)"
-                else "check(draft,rev)")
+            if (op == Ops.OPEN && "draft" in args) put("next", "status(draft)")
+            if (op == Ops.OPEN && "draft" !in args) {
+                val page = snapshot.meta.extensionType == "mini_app"
+                if (starter != null) {
+                    put("manifest", starter)
+                    put("starter", "Keep web/index.html. Render #app in deferred web/app.js, style in web/style.css. " +
+                        "Declare storage.collections:[{name:'records'}]. await Evolia.storage.listEntries('records',1,100) returns {items:[{id,data}],total}.")
+                } else if ("type" in args && !page) {
+                    put("starter", "Read manifest.json. Reuse its existing entry path; no template cleanup needed. Synchronous QuickJS ends in run(globalThis.arguments).")
+                }
+                put("usage", "Keep app_id/version. Serial writes <=8192 UTF-8 bytes. Continue with append:true and returned rev. " +
+                    if (service.supportsTests) "check → test → preview if requested → request_install with user intent."
+                    else "check(draft,rev)")
+                put("help", buildJsonObject {
+                    put("topics", buildJsonArray {
+                        add(JsonPrimitive("manifest"))
+                        if (page) add(JsonPrimitive("mini_app.sdk"))
+                        if (!page || "app_id" in args || snapshot.manifest?.tools?.isNotEmpty() == true) add(JsonPrimitive("tool.sdk"))
+                        add(JsonPrimitive("storage"))
+                        if (service.supportsTests) {
+                            add(JsonPrimitive("test"))
+                            if (page) add(JsonPrimitive("mixed"))
+                        }
+                    })
+                    put("brief", true)
+                })
+            }
+            if (status != null) put("progress", status.progress(outcome, service.supportsTests))
             status?.checked?.let { put("check", buildJsonObject { evidence(it, false) }) }
             status?.tests?.let { tests ->
                 val total = maxOf(tests.missingScenarios.size, tests.exemptible.size, tests.reviewChanges.size,
@@ -282,6 +430,17 @@ internal suspend fun executeWorkspaceOp(
                 if (offset + 8 < total) put("cursor", nextPage(offset + 8, key))
                 put("tests", buildJsonObject {
                     put("complete", tests.complete)
+                    if (options.isNotEmpty()) {
+                        put("rerun_options", buildJsonArray {
+                            for (run in options) add(buildJsonObject {
+                                put("rerun_id", run.runId)
+                                put("sections", JsonObject(run.sections.mapValues { JsonPrimitive(it.value) }))
+                            })
+                        })
+                        put("rerun_hint", "After check, use test(draft,rev,suites:[{rerun_id},...]) to run applicable old plans on current code. Old results never count.")
+                    }
+                    put("can_propose_review", tests.canProposeReview && status.trials.none { it.state == "assertion_failed" })
+                    if (tests.reviewChanges.isNotEmpty()) put("hint", "Replacements are included automatically. Do not retire them.")
                     put("missing_scenarios", JsonArray(tests.missingScenarios.page().map(::JsonPrimitive)))
                     put("exemptible", JsonArray(tests.exemptible.page().map(::JsonPrimitive)))
                     put("review_changes", JsonArray(tests.reviewChanges.page().map(::JsonPrimitive)))
@@ -300,7 +459,9 @@ internal suspend fun executeWorkspaceOp(
                         })
                     })
                     put("sections", JsonObject(tests.sections.entries.page().associate { it.key to JsonPrimitive(it.value) }))
-                    put("missing_suites", JsonArray(tests.missingSuites.page().map { JsonPrimitive(it) }))
+                    val gaps = tests.missingSuites.page()
+                    put("missing_suites", JsonArray(gaps.map { JsonPrimitive(it) }))
+                    if (gaps.isNotEmpty()) put("failed_suites", JsonArray(gaps.map(tests::failureSummary)))
                     put("truncated", offset + 8 < total)
                 })
             }
@@ -325,6 +486,7 @@ internal suspend fun executeWorkspaceOp(
         } else {
             val path = optional("to") ?: field("path")
             put("path", path)
+            if (args["append"] == JsonPrimitive(true)) put("appended", true)
             snapshot.tree[path]?.let { put("file", it.info(path)) }
         }
     }

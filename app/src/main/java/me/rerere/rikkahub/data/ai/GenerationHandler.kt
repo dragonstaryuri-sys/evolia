@@ -54,6 +54,7 @@ import me.rerere.rikkahub.data.ai.tools.TemporarySessionToolRules
 import me.rerere.rikkahub.data.extensions.development.ExtensionDevTools
 import me.rerere.rikkahub.data.extensions.development.handleDevCall
 import me.rerere.rikkahub.data.extensions.development.pairGoogleDevCalls
+import me.rerere.rikkahub.data.extensions.development.parseDevArguments
 import me.rerere.rikkahub.data.extensions.development.withDevTools
 import me.rerere.rikkahub.data.extensions.development.withoutDevOverrides
 import me.rerere.rikkahub.data.ai.transformers.InputMessageTransformer
@@ -440,6 +441,7 @@ class GenerationHandler(
             messages = messages,
             model = model,
             tools = ordinaryTools,
+            devEnabled = devSession?.permitted() == true,
             memories = memories ?: emptyList(),
             lastArchivedMessageTime = lastArchivedMessageTime,
             enabledModeIds = enabledModeIds,
@@ -789,6 +791,7 @@ class GenerationHandler(
         // 触发口径：重复指纹拦截与轮次上限拦截一律触发。FORCE_FINAL 只影响本次生成
         // 任务——下一次模型请求不提供任何工具定义，且该轮返回后强制结束（最多一次）。
         var toolPhase = ToolPhase.NORMAL
+        var waitingForDecision = false
 
         for (stepIndex in 0 until maxSteps) {
             Log.i(TAG, "[$requestTag] streamText: start step #$stepIndex (${model.id})")
@@ -832,6 +835,7 @@ class GenerationHandler(
                 tools = toolsInternal,
                 devTools = devSession,
                 forceFinal = toolPhase == ToolPhase.FORCE_FINAL,
+                waitingForDecision = waitingForDecision,
                 lastArchivedMessageTime = lastArchivedMessageTime,
                 stream = assistant.streamOutput,
                 includeSkipContextMessages = includeSkipContextMessages,
@@ -903,6 +907,27 @@ class GenerationHandler(
             val results = arrayListOf<UIMessagePart.ToolResult>()
             toolCalls.forEachIndexed { callIndex, toolCall ->
                 val decision = callDecisions[callIndex]
+                if (waitingForDecision) {
+                    // Pair all siblings, but never execute a later side effect past an approval boundary.
+                    val skippedArgs = if (toolCall.toolName == ExtensionDevTools.NAME && toolCall.toolCallId.isNotBlank())
+                        parseDevArguments(toolCall.arguments) else null
+                    results += UIMessagePart.ToolResult(
+                        toolCallId = toolCall.toolCallId, toolName = toolCall.toolName,
+                        metadata = toolCall.metadata, arguments = skippedArgs ?: JsonObject(emptyMap()),
+                        content = buildJsonObject {
+                            put("status", JsonPrimitive("pending"))
+                            put("code", JsonPrimitive("WAIT_FOR_DECISION"))
+                            put("executed", JsonPrimitive(false))
+                        },
+                    )
+                    if (skippedArgs == null) {
+                        val last = currentMessages.last()
+                        currentMessages = currentMessages.dropLast(1) + last.copy(parts = last.parts.map {
+                            if (it === toolCall) toolCall.copy(arguments = "{}") else it
+                        })
+                    }
+                    return@forEachIndexed
+                }
                 // Dedicated dispatcher owns this name even for unsolicited calls. Never repair
                 // its input into an executable request, or fall through to a same-name tool.
                 if (toolCall.toolName == ExtensionDevTools.NAME) {
@@ -910,9 +935,18 @@ class GenerationHandler(
                     val result = handleDevCall(
                         devSession.takeIf { allowed }, toolCall,
                         blocked = decision is ToolLoopGuard.CallDecision.Block,
-                        activity = activity,
+                        block = decision as? ToolLoopGuard.CallDecision.Block,
+                        round = toolRound, limit = configuredMaxToolRounds,
+                        activity = activity, history = currentMessages,
                     )
                     results += result
+                    val receipt = result.content as? JsonObject
+                    if (receipt?.get("status") == JsonPrimitive("pending") ||
+                        (receipt?.get("progress") as? JsonObject)?.get("next") in
+                            setOf(JsonPrimitive("wait_for_editor"), JsonPrimitive("wait_for_user"))) {
+                        waitingForDecision = true
+                        toolPhase = ToolPhase.FORCE_FINAL
+                    }
                     // Some adapters parse ToolCall.arguments on the next request. The dispatcher
                     // leaves arguments empty only for input it could not parse: replace just this
                     // call's, never a past turn or its results. Parseable rejected arguments stay,
@@ -1204,6 +1238,8 @@ class GenerationHandler(
         isCallMode: Boolean = false,
         snapshot: GenerationContextSnapshot,
         forceFinal: Boolean = false,
+        waitingForDecision: Boolean = false,
+        developmentOverhead: Int? = null,
     ): BuildMessagesResult {
         fun estimateTokens(text: String) = text.length / 4
         fun estimateTokens(message: UIMessage) = estimateTokens(message.toText())
@@ -1227,22 +1263,31 @@ class GenerationHandler(
             Log.w(TAG, "buildMessages: System prompt exceeds max tokens!")
         }
 
-        val minChatHistory = 4.coerceAtMost(searchPrunedMessages.size)
-        var usedTokens = 0
-        searchPrunedMessages.take(minChatHistory).forEach {
-            selectedMessages.add(it)
-            usedTokens += estimateTokens(it)
-        }
+        if (developmentOverhead != null && DevelopmentHistory.containsDevCall(searchPrunedMessages)) {
+            val reserved = developmentOverhead + DevelopmentHistory.estimate(snapshot.staticSystemPrompt) +
+                DevelopmentHistory.estimate(snapshot.summarySystemPrompt) + DevelopmentHistory.estimate(snapshot.dynamicContext)
+            val window = DevelopmentHistory.select(searchPrunedMessages, snapshot.anchorUserMessageId, maxTokens - reserved)
+                ?: error(context.getString(R.string.extension_dev_budget_exhausted))
+            selectedMessages.addAll(window)
+            Log.d(TAG, "Extension context groups: ${window.size}/${searchPrunedMessages.size}, reserved=$reserved")
+        } else {
+            val minChatHistory = 4.coerceAtMost(searchPrunedMessages.size)
+            var usedTokens = 0
+            searchPrunedMessages.take(minChatHistory).forEach {
+                selectedMessages.add(it)
+                usedTokens += estimateTokens(it)
+            }
 
-        var availableTokens = remainingTokens - usedTokens
-        if (availableTokens > 0) {
-            // 记忆不参与每轮预算，消息按时间序尽量多带（等价于原 CHAT_HISTORY 优先策略）
-            for (msg in searchPrunedMessages.drop(minChatHistory)) {
-                val cost = estimateTokens(msg)
-                if (availableTokens >= cost) {
-                    selectedMessages.add(msg)
-                    availableTokens -= cost
-                } else break
+            var availableTokens = remainingTokens - usedTokens
+            if (availableTokens > 0) {
+                // 记忆不参与每轮预算，消息按时间序尽量多带（等价于原 CHAT_HISTORY 优先策略）
+                for (msg in searchPrunedMessages.drop(minChatHistory)) {
+                    val cost = estimateTokens(msg)
+                    if (availableTokens >= cost) {
+                        selectedMessages.add(msg)
+                        availableTokens -= cost
+                    } else break
+                }
             }
         }
 
@@ -1251,10 +1296,12 @@ class GenerationHandler(
             // 1. Stable & Semi-stable System Prompt（快照）
             // FORCE_FINAL（方案A）：在静态系统提示后追加强制最终回答指令；
             // 静态提示为空时也必须注入，不能因提示词为空而跳过强制指令
+            val notice = if (waitingForDecision) ToolLoopFinalizer.WAIT_FOR_DECISION_NOTICE
+                else ToolLoopFinalizer.FORCE_FINAL_NOTICE
             val systemText = when {
                 !forceFinal -> snapshot.staticSystemPrompt
-                snapshot.staticSystemPrompt.isBlank() -> ToolLoopFinalizer.FORCE_FINAL_NOTICE
-                else -> snapshot.staticSystemPrompt + "\n\n" + ToolLoopFinalizer.FORCE_FINAL_NOTICE
+                snapshot.staticSystemPrompt.isBlank() -> notice
+                else -> snapshot.staticSystemPrompt + "\n\n" + notice
             }
             if (systemText.isNotBlank()) {
                 add(UIMessage.system(systemText))
@@ -1271,7 +1318,8 @@ class GenerationHandler(
             }
 
             // 3. Chat History (L0)：动态上下文注入锚点消息（本轮原始用户请求）
-            val sortedSelectedMessages = selectedMessages.sortedBy { messages.indexOf(it) }
+            val sortedSelectedMessages = if (developmentOverhead != null) selectedMessages.asReversed()
+                else selectedMessages.sortedBy { messages.indexOf(it) }
             if (snapshot.anchorUserMessageId == null) {
                 Log.w(TAG, "buildMessages: no anchor user message in snapshot, dynamic context skipped")
             }
@@ -1457,9 +1505,12 @@ class GenerationHandler(
         includeSkipContextMessages: Boolean = false,
         conversationId: Uuid? = null,
         isCallMode: Boolean = false,
+        devEnabled: Boolean = false,
     ): GenerationContextSnapshot {
         fun estimateTokens(text: String) = text.length / 4
-        fun estimateTokens(message: UIMessage) = estimateTokens(message.toText())
+        val developing = devEnabled && DevelopmentHistory.recentDevelopment(messages)
+        fun estimateTokens(message: UIMessage) = if (developing) DevelopmentHistory.estimate(message)
+            else estimateTokens(message.toText())
 
         val maxTokens = assistant.maxTokenUsage
         var currentTokens = 0
@@ -2411,6 +2462,7 @@ class GenerationHandler(
         tools: List<Tool>,
         devTools: ExtensionDevTools?,
         forceFinal: Boolean = false,
+        waitingForDecision: Boolean = false,
         lastArchivedMessageTime: Long,
         stream: Boolean,
         includeSkipContextMessages: Boolean = false,
@@ -2432,7 +2484,11 @@ class GenerationHandler(
             includeSkipContextMessages = includeSkipContextMessages,
             isCallMode = isCallMode(),
             snapshot = contextSnapshot,
-            forceFinal = forceFinal
+            forceFinal = forceFinal,
+            waitingForDecision = waitingForDecision,
+            developmentOverhead = if (devTools?.permitted() == true && DevelopmentHistory.recentDevelopment(messages)) {
+                if (forceFinal) 128 else DevelopmentHistory.declarations(tools + devTools.definition)
+            } else null,
         )
         val internalMessages = buildResult.messages.transforms(transformers, context, model, assistant)
 
@@ -2559,9 +2615,9 @@ class GenerationHandler(
                     // 在此剥离后再 emit —— UI 与数据库（流式边界增量落库）都拿不到孤儿
                     // Tool Call。流式增量阶段不注入占位文本（后续文本增量仍可能到达）。
                     if (forceFinal) {
-                        currentMessages = ToolLoopFinalizer.stripForceFinalToolCalls(currentMessages)
-                    }
-                    onUpdateMessages(currentMessages)
+                        // Keep the full delta accumulator until the envelope closes. Expose only a safe copy.
+                        onUpdateMessages(ToolLoopFinalizer.stripForceFinalToolCalls(currentMessages))
+                    } else onUpdateMessages(currentMessages)
                 }
             }
             // 流结束后若等待状态仍在运行（无任何 chunk 到达），兜底完成避免卡住

@@ -148,6 +148,8 @@ object ExtensionTemplates {
 // 工具执行入口：最后一个表达式作为返回值（JSON 值）。
 // 可用 SDK（同步 API，不支持 Promise）：
 //   SDK calls require the matching manifest permissions.
+//   Storage: listEntries(collection, page, 100) returns items with {id,data}.
+//   Page through results. Use entry.id directly. Updates replace the entire data object.
 function run(args) {
   return {
     received: args,
@@ -156,9 +158,29 @@ function run(args) {
 }
 
 // arguments 为 Agent 传入的参数对象
-run(typeof arguments === "object" ? arguments : {});
+run(globalThis.arguments || {});
 """.trimIndent(),
         "README.md" to "# $name\n\n本地创建的 Tool Extension。\n\n## 工具\n\n- my_tool：在此补充说明。\n",
+    )
+
+    /** Default agent draft only. Existing packages, manual creation and explicit templates keep their entries. */
+    internal fun splitMiniApp(name: String, appId: String) = emptyMiniApp(name, appId) + mapOf(
+        "web/index.html" to """
+            <!doctype html>
+            <html><head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width,initial-scale=1">
+            <title>${htmlName(name)}</title>
+            <link rel="stylesheet" href="style.css">
+            <script src="app.js" defer></script>
+            </head><body><main id="app"></main></body></html>
+        """.trimIndent(),
+        "web/style.css" to ":root{color-scheme:light dark}body{font-family:system-ui,sans-serif;margin:1rem}",
+        "web/app.js" to """
+            // With storage.read and a declared collection, await the storage method listEntries(collection, page, 100).
+            // Its items contain {id,data}. Use entry.id for edits, page through totals, and update the full record.
+            document.getElementById('app').textContent = document.title;
+        """.trimIndent(),
     )
 
     private fun emptyMiniApp(name: String, appId: String): Map<String, String> = mapOf(
@@ -272,7 +294,7 @@ function run(args) {
   };
 }
 
-run(typeof arguments === "object" ? arguments : {});
+run(globalThis.arguments || {});
 """.trimIndent(),
         "README.md" to "# $name\n\n示例 Tool Extension：查询天气（Open-Meteo）。\n\n## 使用\n\nAgent 调用 `get_weather`，参数 `{\"city\": \"北京\"}`。\n",
     )

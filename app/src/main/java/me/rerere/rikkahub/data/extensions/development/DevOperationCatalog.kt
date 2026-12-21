@@ -31,7 +31,6 @@ internal fun devError(code: DevError, field: String? = null) = buildJsonObject {
 /** Only implemented actions belong here. Protocol identifiers are for the model, not UI copy. */
 object DevOperationCatalog {
     const val HELP = "help"
-    const val compactHelp = "help(topic|topics[])"
     const val usage = "help(topic|topics[],api_version?)"
     private const val VERSION = 1
     private const val MAX_TOPICS = 8
@@ -70,7 +69,7 @@ object DevOperationCatalog {
         LIST to listOf(Form(draft, listOf("path", "cursor"))),
         READ to listOf(Form(draft + "path", listOf("range", "cursor"))),
         SEARCH to listOf(Form(draft + "query", listOf("path", "cursor"))),
-        WRITE to listOf(Form(edit + "content")),
+        WRITE to listOf(Form(edit + "content", listOf("append"))),
         PATCH to listOf(Form(edit + listOf("old", "new"))),
         COPY to listOf(Form(edit + "to")),
         MOVE to listOf(Form(edit + "to")),
@@ -78,17 +77,24 @@ object DevOperationCatalog {
         ASSET to listOf(Form(edit + "source_ref")),
         CHECK to listOf(Form(draft + "rev", listOf("cursor"))),
         TEST to listOf(Form(draft + listOf("rev", "tool_id", "cases"), listOf("steps", "access", "synthetic", "suite_id")),
-            Form(draft + listOf("rev", "steps"), listOf("suite_id"))),
+            Form(draft + listOf("rev", "steps"), listOf("suite_id")),
+            Form(draft + listOf("rev", "rerun_id")), Form(draft + listOf("rev", "suites"))),
         REPORT to listOf(Form(draft + "run_id", listOf("cursor"))),
         PREVIEW to listOf(Form(draft + "rev")),
         INSTALL to listOf(Form(draft + listOf("rev", "candidate_id"), listOf("retire_suites", "exemptions")),
             Form(draft + listOf("rev", "candidate_id", "review_ref"))),
     )
     private val workspaceUsage = forms.mapValues { (op, options) -> options.joinToString(" or ") { it.usage(op) } }
-    internal fun signatures(runtime: Boolean) = listOf(OPEN, READ, WRITE, CHECK).joinToString("|") { workspaceUsage.getValue(it) } +
-        "|help: " + (forms.keys - setOf(OPEN, READ, WRITE, CHECK)).filter { runtime || it !in runtimeOps }.joinToString(",")
+    internal fun signatures(runtime: Boolean) =
+        "New: open(type,name) tool=standalone, mini_app=page + optional tools. " +
+        "Edit: discover then open(app_id). Resume: status(draft). " +
+        "read(draft,path),write(draft,rev,path,content,append?) serial 8KiB,check" +
+        (if (runtime) ",test(draft,rev,suites[]),preview,request_install" else "") +
+        ". Use the returned integer rev, e.g. {\"op\":\"check\",\"args\":{\"draft\":\"d1\",\"rev\":1}}. " +
+        "Index {\"op\":\"help\",\"args\":{\"topic\":\"help\"}} Batch only missing topics in one help(topics[],brief:true), max 8."
+
     private fun topics(workspace: Boolean, runtime: Boolean) = if (workspace) setOf("protocol", HELP) +
-        forms.keys.filter { runtime || it !in runtimeOps } + DevSdkHelp.topics.keys
+        forms.keys.filter { runtime || it !in runtimeOps } + DevSdkHelp.topics.keys.filter { runtime || it != "mixed" }
         else setOf("protocol", HELP)
     val schema = InputSchema.Obj(
         properties = buildJsonObject {
@@ -109,22 +115,77 @@ object DevOperationCatalog {
             return devError(DevError.UNKNOWN_OP, "op")
         }
         val args = call["args"] as? JsonObject ?: return invalid("args")
-        if (!runtime && op.content == STATUS && "app_id" in args) return invalid("args")
         if (op.content != HELP) {
-            val error = validateWorkspace(op.content, args) ?: return null
+            val error = if (!runtime && op.content == STATUS && "app_id" in args) invalid("args")
+                else validateWorkspace(op.content, args) ?: return null
             return buildJsonObject {
-                for ((key, value) in error) put(key, value)
-                put("usage", workspaceUsage.getValue(op.content))
-                put("example", example(op.content))
+                for ((key, value) in error) if (key != "case_path") put(key, value)
+                (error["case_path"] as? JsonPrimitive)?.let { path ->
+                    val index = (error["suite_number"] as? JsonPrimitive)?.content?.toInt()
+                    val prefix = if (index == null) "/args" else "/args/suites/${index - 1}"
+                    put("pointer", prefix + path.content)
+                }
+                put("op", op.content)
+                val field = ((error["suite_field"] ?: error["field"]) as? JsonPrimitive)?.content
+                val batch = op.content == TEST && error["field"] == JsonPrimitive("suites")
+                put("usage", if (batch) "test(draft,rev,suites)" else usageFor(op.content, runtime))
+                val mixed = error["reason"] == JsonPrimitive("MIXED_REQUIRES_ONE_CASE")
+                put("example", if (batch) batchExample(field, mixed) else example(op.content, field, mixed))
+                if (op.content == TEST) put("test_forms", buildJsonObject {
+                    put("page", "steps[1..24] including assert(selector,equals:string), count alone is insufficient")
+                    put("tool", "tool_id + cases[1..8], independent")
+                    put("mixed", "page steps with assert + tool_id + exactly 1 case, same temporary storage")
+                    put("batch", "suites[1..6] of offline page, tool, mixed or {rerun_id}. No nested draft/rev/access/synthetic.")
+                })
+                if (field == "range") {
+                    put("expected", buildJsonObject { put("range", sampleRange) })
+                    put("hint", DevSdkHelp.limits.getValue(READ))
+                } else if (field == "suite_id") {
+                    put("hint", "Omit suite_id for new tests. Only reuse an exact failed suite_id from status(draft) when correcting that suite.")
+                } else if (field == "steps") {
+                    put("hint", "1-24 steps. Require assert(selector,equals:string) even with count(collection,equals:integer). input/select use string value. See help(topic=test).")
+                } else if (field == "cases") {
+                    put("hint", "1-8 {input,expect} pairs, exactly one with steps. Expect {path?,equals} or {code}. " +
+                        "Codes: " + DraftToolTests.errorCodes.joinToString(","))
+                } else if (field == "rerun_id") {
+                    put("hint", "Use an original rerunnable run_id from this chat, or provide fresh cases or steps.")
+                } else when (op.content) {
+                    STATUS, LIST -> put("hint", routeHint(runtime))
+                    INSTALL -> put("hint", "Use status(draft).progress. exemptions and retire_suites are nonempty arrays of exact IDs only when inapplicable. No approval flags.")
+                    TEST -> put("hint", "Use draft,rev and tool_id+cases or steps. Offline suites:[{tool_id,cases},{steps},{rerun_id}] max 6. No nested draft/rev, access or synthetic. New tests omit suite_id. See help(topic=test,brief=true).")
+                    OPEN, PATCH -> put("hint", DevSdkHelp.limits.getValue(op.content))
+                    else -> Unit
+                }
             }
         }
-        if (args.keys.any { it !in setOf("topic", "topics", "api_version") }) return invalid("args")
+        if (args.keys.any { it !in setOf("topic", "topics", "api_version", "brief") }) return invalid("args")
+        if ("brief" in args && (!workspace || args["brief"] !in listOf(JsonPrimitive(true), JsonPrimitive(false)))) {
+            return invalid("brief")
+        }
         if ("api_version" in args && args["api_version"] != JsonPrimitive(VERSION)) return invalid("api_version")
-        if (("topic" in args) == ("topics" in args)) return invalid("topic")
-        val requested = requestedTopics(args) ?: return invalid("topics")
-        if (requested.size !in 1..MAX_TOPICS || requested.distinct().size != requested.size ||
-            requested.any { it !is JsonPrimitive || !it.isString || it.content !in topics(workspace, runtime) }
-        ) return invalid(if ("topic" in args) "topic" else "topics")
+        val supported = topics(workspace, runtime)
+        fun helpError(field: String, reason: String, index: Int? = null) = buildJsonObject {
+            invalid(field).forEach { (key, value) -> put(key, value) }
+            put("op", HELP)
+            put("reason", reason)
+            if (index != null) put("index", index)
+            put("supported", JsonArray(supported.map(::JsonPrimitive)))
+            put("max_topics", MAX_TOPICS)
+            put("example", buildJsonObject {
+                put("op", HELP)
+                put("args", buildJsonObject { put("topic", HELP) })
+            })
+        }
+        if (("topic" in args) == ("topics" in args)) return helpError("topic", "CHOOSE_TOPIC_OR_TOPICS")
+        val requested = requestedTopics(args) ?: return helpError("topics", "EXPECTED_ARRAY")
+        if (requested.size !in 1..MAX_TOPICS) return helpError("topics", "TOPIC_COUNT")
+        val seen = mutableSetOf<String>()
+        for ((index, value) in requested.withIndex()) {
+            if (value !is JsonPrimitive || !value.isString || value.content !in supported) {
+                return helpError(if ("topic" in args) "topic" else "topics", "UNKNOWN_TOPIC", index)
+            }
+            if (!seen.add(value.content)) return helpError("topics", "DUPLICATE_TOPIC", index)
+        }
         return null
     }
 
@@ -139,6 +200,15 @@ object DevOperationCatalog {
         return if (reason == null) error else JsonObject(error + ("reason" to JsonPrimitive(reason)))
     }
 
+    private fun invalidTest(field: String, reason: String, number: Int? = null) = buildJsonObject {
+        invalid(field).forEach { (key, value) -> put(key, value) }
+        put("started", false)
+        put("reason", reason)
+        if (number != null) put(if (field == "steps") "step_number" else "case_number", number)
+    }
+
+    internal val suiteKeys = setOf("steps", "tool_id", "cases", "suite_id", "rerun_id")
+
     private fun validateWorkspace(op: String, args: JsonObject): JsonObject? {
         if (forms.getValue(op).none { it.accepts(args) }) return invalid("args")
         fun positive(value: JsonElement?): Long? {
@@ -146,6 +216,34 @@ object DevOperationCatalog {
             return primitive.longOrNull?.takeIf { !primitive.isString && it > 0 && it.toString() == primitive.content }
         }
         for ((field, value) in args) {
+            if (field == "suites") {
+                if (value !is JsonArray || value.size !in 1..6) return invalid(field)
+                for ((index, item) in value.withIndex()) {
+                    // Report the first bad group without reflecting unknown keys or private input.
+                    val error = if (item !is JsonObject || item.keys.any { it !in suiteKeys }) invalid("args")
+                    else validateWorkspace(TEST, JsonObject(item + mapOf(
+                        "draft" to args.getValue("draft"), "rev" to args.getValue("rev"),
+                    ))) ?: continue
+                    val key = error.getValue("field")
+                    if (key == JsonPrimitive("draft") || key == JsonPrimitive("rev")) return error
+                    return buildJsonObject {
+                        invalid(field).forEach { (k, v) -> put(k, v) }
+                        put("suite_number", index + 1)
+                        put("suite_field", key)
+                        for (name in listOf("reason", "step_number", "case_number", "case_path", "allowed_codes")) {
+                            error[name]?.let { put(name, it) }
+                        }
+                        put("started", false)
+                    }
+                }
+                continue
+            }
+            if (field == "append") {
+                if (value !in listOf(JsonPrimitive(true), JsonPrimitive(false))) return invalid(field)
+                if (value == JsonPrimitive(true) && (args["path"] == JsonPrimitive("manifest.json") ||
+                        args["content"] == JsonPrimitive(""))) return invalid(field)
+                continue
+            }
             if (field == "synthetic") {
                 if (value !is JsonObject || "steps" in args || "access" in args ||
                     !me.rerere.rikkahub.data.extensions.runtime.DraftFixtures.valid(value)) return invalid(field)
@@ -165,12 +263,24 @@ object DevOperationCatalog {
                 continue
             }
             if (field == "steps") {
-                if (value !is JsonArray || !DraftPageTests.valid(value)) return invalid(field)
+                if (value !is JsonArray) return invalidTest(field, "EXPECTED_ARRAY")
+                DraftPageTests.issue(value)?.let { return invalidTest(field, it.reason, it.number) }
                 continue
             }
             if (field == "cases") {
-                if (value !is JsonArray || !DraftToolTests.valid(value)) return invalid(field)
-                if ("steps" in args && value.size != 1) return invalid(field)
+                if (value !is JsonArray) return invalidTest(field, "EXPECTED_ARRAY")
+                if ("steps" in args && value.size != 1) return invalidTest(field, "MIXED_REQUIRES_ONE_CASE")
+                if (value.size !in 1..8) return invalidTest(field, "CASE_COUNT")
+                for ((index, item) in value.withIndex()) {
+                    val issue = DraftToolTests.caseIssue(item) ?: continue
+                    return buildJsonObject {
+                        invalidTest(field, "INVALID_TOOL_CASE", index + 1).forEach { (key, v) -> put(key, v) }
+                        put("case_path", "/cases/$index$issue")
+                        if (issue == "/expect/code") {
+                            put("allowed_codes", JsonArray(DraftToolTests.errorCodes.map(::JsonPrimitive)))
+                        }
+                    }
+                }
                 continue
             }
             if (field == "rev") {
@@ -178,7 +288,7 @@ object DevOperationCatalog {
                 continue
             }
             if (field == "range") {
-                val range = value as? JsonObject ?: return invalid(field)
+                val range = value as? JsonObject ?: return invalid(field, "EXPECTED_LINE_RANGE")
                 val start = positive(range["start"]) ?: return invalid(field, INTEGER)
                 val end = if ("end" in range) positive(range["end"]) ?: return invalid(field, INTEGER)
                 else Int.MAX_VALUE.toLong()
@@ -191,7 +301,7 @@ object DevOperationCatalog {
             val valid = when (field) {
                 "tool_id" -> text.matches(Regex(ExtensionConstants.TOOL_ID_REGEX))
                 "suite_id", "candidate_id", "review_ref" -> text.matches(Regex("[A-Za-z0-9_-]{43}"))
-                "run_id", "request_id" -> text.matches(Regex("[a-f0-9-]{36}"))
+                "run_id", "request_id", "rerun_id" -> text.matches(Regex("[a-f0-9-]{36}"))
                 "scope" -> text == "export"
                 "draft" -> text.matches(Regex("[a-zA-Z0-9_-]{1,64}"))
                 "version" -> text.matches(Regex("[a-zA-Z0-9.+_-]{1,80}"))
@@ -212,6 +322,25 @@ object DevOperationCatalog {
         return null
     }
 
+    // Expanded test help is one self-contained schema. Avoid repeating the entire action
+    // vocabulary for standalone tests, mixed tests and every batch variant.
+    private val testDefinitions by lazy { JsonObject(mapOf(
+        "steps" to Json.parseToJsonElement(
+            """{"type":"array","minItems":1,"maxItems":24,"contains":{"properties":{"action":{"const":"assert"}}},"items":{"oneOf":[
+                {"type":"object","required":["action","selector"],"properties":{"action":{"enum":["wait","click","read"]},"selector":{"type":"string"}},"additionalProperties":false},
+                {"type":"object","required":["action","selector","value"],"properties":{"action":{"enum":["input","select"]},"selector":{"type":"string"},"value":{"type":"string"}},"additionalProperties":false},
+                {"type":"object","required":["action","selector","equals"],"properties":{"action":{"const":"assert"},"selector":{"type":"string"},"equals":{"type":"string"}},"additionalProperties":false},
+                {"type":"object","required":["action","collection","equals"],"properties":{"action":{"const":"count"},"collection":{"type":"string"},"equals":{"type":"integer","minimum":0,"maximum":10000}},"additionalProperties":false},
+                {"type":"object","required":["action","title","message","confirm"],"properties":{"action":{"const":"dialog"},"title":{"type":"string","maxLength":256},"message":{"type":"string","maxLength":256},"confirm":{"type":"boolean"}},"additionalProperties":false},
+                {"type":"object","required":["action"],"properties":{"action":{"const":"reload"}},"additionalProperties":false},
+                {"type":"object","required":["action","equals"],"properties":{"action":{"const":"close"},"equals":{"const":true}},"additionalProperties":false}
+            ]}}"""
+        ),
+        "cases" to Json.parseToJsonElement(
+            """{"type":"array","minItems":1,"maxItems":8,"items":{"type":"object","required":["input","expect"],"properties":{"input":{"type":"object"},"expect":{"type":"object","oneOf":[{"required":["equals"],"properties":{"equals":{},"path":{"type":"string","maxLength":160}},"additionalProperties":false},{"required":["code"],"properties":{"code":{"type":"string","enum":${JsonArray(DraftToolTests.errorCodes.map(::JsonPrimitive))}}},"additionalProperties":false}]}},"additionalProperties":false}}"""
+        ),
+    )) }
+
     /** Expanded schemas are returned on demand, never placed in the persistent tool declaration. */
     private fun arguments(topic: String, runtime: Boolean): JsonObject {
         val positive = buildJsonObject { put("type", "integer"); put("minimum", 1) }
@@ -222,10 +351,25 @@ object DevOperationCatalog {
             if (topic == TEST && "access" in form.optional) put("allOf", Json.parseToJsonElement(
                 """[{"if":{"required":["access"]},"then":{"not":{"anyOf":[{"required":["steps"]},{"required":["synthetic"]},{"required":["suite_id"]}]},"properties":{"cases":{"maxItems":1}}}},{"if":{"required":["steps"]},"then":{"not":{"required":["synthetic"]},"properties":{"cases":{"maxItems":1}}}}]"""
             ))
+            if (topic == TEST && "steps" in form.optional && "access" !in form.optional) {
+                put("if", Json.parseToJsonElement("""{"required":["steps"]}"""))
+                put("then", Json.parseToJsonElement("""{"properties":{"cases":{"maxItems":1}}}"""))
+            }
             put("properties", buildJsonObject {
                 for (field in form.required + form.optional) {
                     val schema = when (field) {
                         "rev" -> positive
+                        "append" -> buildJsonObject { put("type", "boolean") }
+                        "suites" -> buildJsonObject {
+                            put("type", "array")
+                            put("minItems", 1)
+                            put("maxItems", 6)
+                            put("items", buildJsonObject {
+                                put("oneOf", JsonArray(forms.getValue(TEST).filter { "suites" !in it.required }.map {
+                                    shape(Form(it.required.filter(suiteKeys::contains), it.optional.filter(suiteKeys::contains)))
+                                }))
+                            })
+                        }
                         "scope" -> buildJsonObject { put("const", "export") }
                         "retire_suites", "exemptions" -> Json.parseToJsonElement(
                             """{"type":"array","minItems":1,"maxItems":64,"uniqueItems":true,"items":{"type":"string"}}"""
@@ -236,20 +380,7 @@ object DevOperationCatalog {
                         "access" -> Json.parseToJsonElement(
                             """{"type":"object","required":["purpose"],"additionalProperties":false,"properties":{"purpose":{"type":"string"},"collection":{"type":"string"},"fields":{"type":"array","items":{"type":"string"}},"url":{"type":"string"},"response_fields":{"type":"array","items":{"type":"string"}}}}"""
                         )
-                        "steps" -> Json.parseToJsonElement(
-                            """{"type":"array","minItems":1,"maxItems":24,"items":{"oneOf":[
-                                {"type":"object","required":["action","selector"],"properties":{"action":{"enum":["wait","click","read"]},"selector":{"type":"string"}},"additionalProperties":false},
-                                {"type":"object","required":["action","selector","value"],"properties":{"action":{"enum":["input","select"]},"selector":{"type":"string"},"value":{"type":"string"}},"additionalProperties":false},
-                                {"type":"object","required":["action","selector","equals"],"properties":{"action":{"const":"assert"},"selector":{"type":"string"},"equals":{"type":"string"}},"additionalProperties":false},
-                                {"type":"object","required":["action","collection","equals"],"properties":{"action":{"const":"count"},"collection":{"type":"string"},"equals":{"type":"integer","minimum":0,"maximum":10000}},"additionalProperties":false},
-                                {"type":"object","required":["action","title","message","confirm"],"properties":{"action":{"const":"dialog"},"title":{"type":"string","maxLength":256},"message":{"type":"string","maxLength":256},"confirm":{"type":"boolean"}},"additionalProperties":false},
-                                {"type":"object","required":["action"],"properties":{"action":{"const":"reload"}},"additionalProperties":false},
-                                {"type":"object","required":["action","equals"],"properties":{"action":{"const":"close"},"equals":{"const":true}},"additionalProperties":false}
-                            ]}}"""
-                        )
-                        "cases" -> Json.parseToJsonElement(
-                            """{"type":"array","minItems":1,"maxItems":8,"items":{"type":"object","required":["input","expect"],"properties":{"input":{"type":"object"},"expect":{"type":"object","oneOf":[{"required":["equals"],"properties":{"equals":{},"path":{"type":"string","maxLength":160}},"additionalProperties":false},{"required":["code"],"properties":{"code":{"type":"string","enum":${JsonArray(DraftToolTests.errorCodes.map(::JsonPrimitive))}}},"additionalProperties":false}]}},"additionalProperties":false}}"""
-                        )
+                        "steps", "cases" -> buildJsonObject { put("\$ref", "#/\$defs/$field") }
                         "range" -> buildJsonObject {
                             put("type", "object")
                             put("required", JsonArray(listOf(JsonPrimitive("start"))))
@@ -266,15 +397,52 @@ object DevOperationCatalog {
             })
         }
         val variants = forms.getValue(topic).filter { topic != STATUS || runtime || "app_id" !in it.required }.map(::shape)
-        return variants.singleOrNull() ?: buildJsonObject { put("oneOf", JsonArray(variants)) }
+        return variants.singleOrNull() ?: buildJsonObject {
+            if (topic == TEST) put("\$defs", testDefinitions)
+            put("oneOf", JsonArray(variants))
+        }
     }
 
-    private fun example(topic: String) = buildJsonObject {
+    private fun usageFor(topic: String, runtime: Boolean) =
+        if (topic == STATUS && !runtime) forms.getValue(STATUS)
+            .filterNot { "app_id" in it.required }.joinToString(" or ") { it.usage(STATUS) }
+        else workspaceUsage[topic] ?: DevSdkHelp.topics[topic]?.usage ?: usage
+
+    internal fun routeHint(runtime: Boolean) =
+        "Find targets: discover({}); edit installed: open(app_id); files: list(draft); " +
+        "progress and approvals: status(draft); takeover only: status(request_id)." +
+        if (runtime) " status(app_id,version) is export only." else ""
+
+    private val sampleRange = buildJsonObject { put("start", 1); put("end", 20) }
+
+    private fun batchExample(field: String?, mixed: Boolean): JsonObject {
+        val single = example(TEST, field, mixed).getValue("args") as JsonObject
+        val group = if (field == "rerun_id") buildJsonObject {
+            put("rerun_id", "00000000-0000-0000-0000-000000000000")
+        } else JsonObject(single - "draft" - "rev")
+        return buildJsonObject {
+            put("op", TEST)
+            put("args", buildJsonObject {
+                put("draft", single.getValue("draft"))
+                put("rev", single.getValue("rev"))
+                put("suites", JsonArray(listOf(group)))
+            })
+        }
+    }
+
+    private fun example(topic: String, errorField: String? = null, mixed: Boolean = false) = buildJsonObject {
         put("op", topic)
         put("args", buildJsonObject {
-            for (field in forms.getValue(topic).first().required) {
+            val form = if (topic == TEST && errorField == "steps") forms.getValue(TEST).single { "steps" in it.required }
+                else forms.getValue(topic).first()
+            if (topic == READ) put("range", sampleRange)
+            val required = if (mixed) form.required + "steps" else form.required
+            for (field in required) {
                 when (field) {
                     "rev" -> put(field, 1)
+                    "steps" -> put(field, Json.parseToJsonElement(
+                        """[{"action":"click","selector":"#add"},{"action":"assert","selector":"#count","equals":"1"}]"""
+                    ))
                     "tool_id" -> put(field, "total")
                     "run_id" -> put(field, "00000000-0000-0000-0000-000000000000")
                     "cases" -> put(field, Json.parseToJsonElement(
@@ -304,9 +472,7 @@ object DevOperationCatalog {
                 add(buildJsonObject {
                     put("topic", name)
                     val topic = (name as JsonPrimitive).content
-                    put("usage", if (topic == STATUS && !runtime) forms.getValue(STATUS)
-                        .filterNot { "app_id" in it.required }.joinToString(" or ") { it.usage(STATUS) }
-                        else workspaceUsage[topic] ?: DevSdkHelp.topics[topic]?.usage ?: usage)
+                    put("usage", usageFor(topic, runtime))
                     if (name == JsonPrimitive("protocol")) {
                         put("properties", schema.properties)
                         put("required", JsonArray(schema.required.orEmpty().map { JsonPrimitive(it) }))
@@ -314,7 +480,7 @@ object DevOperationCatalog {
                         put("example", DevSdkHelp.topics.getValue(topic).example)
                     } else if (topic in workspaceUsage) {
                         put("example", example(topic))
-                        put("args_schema", arguments(topic, runtime))
+                        if (args["brief"] != JsonPrimitive(true)) put("args_schema", arguments(topic, runtime))
                         DevSdkHelp.limits[topic]?.let { put("limits", it) }
                         if (topic == READ || topic == WRITE || topic == PATCH) put("max_utf8_bytes", WorkspaceService.AGENT_TEXT_BYTES)
                         if (topic == OPEN) put("templates", buildJsonObject {
@@ -323,6 +489,7 @@ object DevOperationCatalog {
                     } else {
                         put("supported", JsonArray(topics(workspace, runtime).map { JsonPrimitive(it) }))
                         put("max_topics", MAX_TOPICS)
+                        if (workspace) put("brief", "Use brief:true for examples without full schemas.")
                         put("example", buildJsonObject {
                             put("op", HELP)
                             put("args", buildJsonObject { put("topic", "protocol") })

@@ -154,6 +154,8 @@ internal class AndroidDraftPageEngine(
                 putExtra("run", token)
             })
             val results = mutableListOf<CaseResult>()
+            var deniedMethod: String? = null
+            var deniedCode: String? = null
             var calls = 0
             val preview = steps.isEmpty()
             val signals = DraftPageSignals(steps)
@@ -205,6 +207,7 @@ internal class AndroidDraftPageEngine(
                             val key = when (method) {
                                 "storage.get" -> "__evoliaStorageGet"
                                 "storage.list" -> "__evoliaStorageList"
+                                "storage.listEntries" -> "__evoliaStorageListEntries"
                                 "storage.insert" -> "__evoliaStorageInsert"
                                 "storage.update" -> "__evoliaStorageUpdate"
                                 "storage.delete" -> "__evoliaStorageDelete"
@@ -214,6 +217,11 @@ internal class AndroidDraftPageEngine(
                                 else -> throw PageFailure("SDK_UNSUPPORTED")
                             }
                             val response = sdk(key, params)
+                            if (response["ok"] == JsonPrimitive(false)) {
+                                // method passed the whitelist above. Record a correlation, not a presumed cause.
+                                deniedMethod = method
+                                deniedCode = (response["code"] as? JsonPrimitive)?.content
+                            }
                             if (method != "ui.dialog" || response["ok"] != JsonPrimitive(true)) {
                                 reply(event.id, request, response)
                                 if (method == "ui.dialog" && !preview) throw PageFailure("DIALOG_DENIED")
@@ -276,6 +284,8 @@ internal class AndroidDraftPageEngine(
                             interacted = true
                         }
                     }
+                    deniedMethod = null
+                    deniedCode = null
                     signals.begin(index)
                     if (action == "reload") {
                         authorize()
@@ -328,15 +338,17 @@ internal class AndroidDraftPageEngine(
                     val changed = independent && index in baseline && baseline[index] != actual
                     results += CaseResult(code == null, true, code, actual?.take(256),
                         (actual?.length ?: 0) > 256, "frontend:${index + 1}:$action", workspaceKey(step.toString()),
-                        scenario = if (changed && code == null) "interaction" else null, readOnlyPage = readOnly)
+                        scenario = if (changed && code == null) "interaction" else null, readOnlyPage = readOnly,
+                        observedSdk = deniedMethod, observedCode = deniedCode)
                     if (code != null) break
                 }
                 authorize()
                 results
             } catch (failure: PageFailure) {
-                if (preview || results.isEmpty()) throw failure
+                if (preview || (results.isEmpty() && deniedMethod == null)) throw failure
                 // Preserve successful prior steps if a later SDK request is denied or out of order.
-                results += DraftPageTests.failed(failure.code, results.size + 1)
+                results += DraftPageTests.failed(failure.code, results.size + 1).copy(
+                    observedSdk = deniedMethod, observedCode = deniedCode)
                 results
             } finally { watcher.cancel() }
         }

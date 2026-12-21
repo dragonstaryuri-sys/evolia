@@ -14,6 +14,7 @@ internal data class WorkspaceReview(
     val exemptions: Set<String> = emptySet(),
     val trials: List<TrialEvidence> = emptyList(),
     val evidence: Map<String, String> = emptyMap(),
+    val differences: Map<String, Set<CaseChange>> = emptyMap(),
     val simulated: Set<String> = emptySet(),
     val runs: List<String>, val privateTest: PrivateToolTest? = null, val id: String = UUID.randomUUID().toString(),
 ) {

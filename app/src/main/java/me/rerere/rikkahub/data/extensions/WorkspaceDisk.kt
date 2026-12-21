@@ -29,6 +29,10 @@ internal class WorkspaceException(
     val code: WorkspaceError,
     val currentRev: Long? = null,
     val requestId: String? = null,
+    val suiteNumber: Int? = null,
+    // Host-defined field name only. Never attach the supplied identifier or input.
+    val testField: String? = null,
+    val ambiguousMatch: Boolean? = null,
 ) : IllegalStateException(code.name)
 
 internal fun workspaceCheck(value: Boolean, error: WorkspaceError, rev: Long? = null) {
@@ -58,6 +62,9 @@ internal class WorkspaceRequest(
     }
     val invocation = workspaceKey(owner.assistant, owner.conversation, turnId, callId)
     fun check() = workspaceCheck(permitted(), WorkspaceError.DENIED)
+
+    // Each item in a validated offline test batch has its own retry identity.
+    fun testItem(index: Int) = WorkspaceRequest(owner, "test:$invocation", index.toString(), epoch, permitted)
 }
 
 @Serializable
@@ -225,6 +232,25 @@ internal class WorkspaceDisk(
     fun forgetTrials(id: String) = remove(trialFile(id))
 
     private fun regressions(id: String) = File(local, "regressions/$id.json")
+
+    // Device-local, never copied to a draft, an export or a model response. Only called under the workspace mutex.
+    private val comparisonKey by lazy {
+        val file = File(local, "test-comparison.key")
+        rejectLink(file)
+        if (!file.exists()) {
+            val bytes = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+            atomicText(file, Base64.getEncoder().encodeToString(bytes))
+        }
+        workspaceCheck(file.isFile && file.length() == 44L, WorkspaceError.RECOVERY_REQUIRED)
+        javax.crypto.spec.SecretKeySpec(Base64.getDecoder().decode(file.readText()), "HmacSHA256")
+    }
+
+    fun comparison(id: String): (String) -> String {
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256").apply { init(comparisonKey) }
+        return { value ->
+            Base64.getUrlEncoder().withoutPadding().encodeToString(mac.doFinal("$id:$value".encodeToByteArray()))
+        }
+    }
 
     fun testArchive(id: String): WorkspaceTestArchive {
         val file = regressions(id)

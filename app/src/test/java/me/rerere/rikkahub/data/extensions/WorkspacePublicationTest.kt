@@ -254,6 +254,13 @@ class WorkspacePublicationTest {
         val coverage = ws.status(index.draft, actor()).tests!!
         assertTrue("tool:my_tool:invalid" in coverage.missingScenarios)
         assertTrue("tool:my_tool:invalid" in coverage.exemptible)
+        val status = executeWorkspaceOp(ws, actor(), "status", buildJsonObject { put("draft", index.draft) })
+        val suggestion = status.getValue("progress").jsonObject.getValue("proposal_if_inapplicable").jsonObject
+        assertNull(me.rerere.rikkahub.data.extensions.development.DevOperationCatalog.validate(suggestion, true, true))
+        val args = suggestion.getValue("args").jsonObject
+        assertEquals(coverage.missingScenarios, args.getValue("exemptions").jsonArray.map { it.jsonPrimitive.content }.toSet())
+        assertEquals(JsonPrimitive(checked.index.id), args["candidate_id"])
+        assertTrue(ws.reviews.value.isEmpty())
         assertTrue("exempt:tool:my_tool:invalid" in request(checked.index).acknowledgements)
     }
 

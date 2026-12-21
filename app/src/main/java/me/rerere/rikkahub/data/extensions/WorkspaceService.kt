@@ -424,7 +424,10 @@ internal class WorkspaceService(
                 WorkspaceError.AMBIGUOUS_TARGET)
         }
         val meta = WorkspaceMeta(version = "1.0.0", appId = appId, name = name, extensionType = type)
-        createInternal(id, ExtensionTemplates.scaffold(name, appId, type, templateId), meta, agent, input)
+        val files = if (agent != null && template == null && type == ExtensionType.MINI_APP)
+            ExtensionTemplates.splitMiniApp(name, appId)
+        else ExtensionTemplates.scaffold(name, appId, type, templateId)
+        createInternal(id, files, meta, agent, input)
     }
 
     suspend fun fromInstalled(
@@ -517,7 +520,7 @@ internal class WorkspaceService(
         workspaceCheck(!createOnly || path !in current.tree, WorkspaceError.INVALID_PATH)
         workspaceCheck(text != null || (path in current.tree && path != "manifest.json"), WorkspaceError.INVALID_PATH)
         if (agent != null && patchInput == null && path in current.tree) {
-            // Phase 2A has no binary or segmented editor. Never replace what it cannot read.
+            // Whole-file replacement remains bounded. Larger text requires an exact patch or append.
             workspaceCheck(current.tree.getValue(path).size <= AGENT_TEXT_BYTES, WorkspaceError.QUOTA_EXCEEDED)
             workspaceCheck(dest.workspaceText() != null, WorkspaceError.NOT_TEXT)
         }
@@ -749,6 +752,7 @@ internal class WorkspaceService(
             changes = installCoverage?.forInstall(retired, exempt).orEmpty(),
             retireSuites = retired.toSet(), exemptions = exempt.toSet(),
             evidence = installCoverage?.evidence.orEmpty(),
+            differences = installCoverage?.differences.orEmpty(),
             trials = trials, simulated = runs.values.map { it.report }
                 .filter { it.candidate == check.index.id && it.simulated }
                 .map { if (it.frontend) "frontend" else it.tool }.toSet(),
@@ -799,6 +803,18 @@ internal class WorkspaceService(
             testIds(review.index) == review.runs, WorkspaceError.CONTENT_CHANGED)
         workspaceCheck(id !in testing, WorkspaceError.RUN_IN_PROGRESS)
         return snapshot
+    }
+
+    /** Feedback belongs to a viewed, unchanged preview in its original conversation. */
+    suspend fun canGiveFeedback(review: WorkspaceReview, permitted: () -> Boolean): Boolean = locked {
+        val id = review.draft
+        if (review.install || review.privateTest != null || !permitted() ||
+            id in reviewQueue.value || id in testing || disk.task(id) != review.task ||
+            disk.active(review.task.owner) != id) return@locked false
+        val receipt = disk.review(id)
+        if (receipt?.request != review.id || receipt.state != "viewed") return@locked false
+        val current = authorized(id, WorkspaceRequest(review.task.owner, "feedback", review.id, review.epoch, permitted))
+        candidates.current(current)?.index == review.index && permitted()
     }
 
     /** User gestures only. Keep the checked copy alive during preview, without holding the writer lock. */
@@ -895,7 +911,8 @@ internal class WorkspaceService(
         try {
             val snapshot = verifyReview(review, permitted)
             val currentTests = coverage(review.checked)
-            workspaceCheck(currentTests.evidence == review.evidence && disk.trials(review.index) == review.trials &&
+            workspaceCheck(currentTests.evidence == review.evidence && currentTests.differences == review.differences &&
+                disk.trials(review.index) == review.trials &&
                 review.trials.none { it.state == "assertion_failed" } &&
                 currentTests.forInstall(review.retireSuites, review.exemptions) == review.changes, WorkspaceError.TEST_REQUIRED)
             val frozen = candidates.acquire(snapshot)
@@ -958,18 +975,92 @@ internal class WorkspaceService(
     private val runs = linkedMapOf<String, RecordedRun>()
     private val testing = mutableSetOf<String>()
 
+    /** The archive stores a scoped proof, never the inputs. No private trials or network replay. */
+    private fun replayKey(id: String, agent: WorkspaceRequest, runId: String, suite: String, fingerprint: String) =
+        disk.comparison(id)(workspaceKey("test-replay", task(id).taskId, agent.owner.assistant,
+            agent.owner.conversation, agent.epoch.toString(), runId, suite, fingerprint))
+
+    private fun WorkspaceSnapshot.offlineOnly() = manifest?.let { pkg ->
+        ExtensionPermissions.NETWORK_REQUEST !in pkg.permissions &&
+            pkg.tools.none { ExtensionPermissions.NETWORK_REQUEST in it.permissions }
+    } == true
+
+    // Offer only the latest plan per suite, never a superseded failure or a plan already run on this candidate.
+    suspend fun rerunOptions(id: String, rev: Long, agent: WorkspaceRequest): List<ToolRun> = locked {
+        val current = authorized(id, agent)
+        current.expect(rev)
+        if (!current.offlineOnly()) return@locked emptyList()
+        val candidate = candidates.current(current)?.index?.id
+        val live = runs.values.filter { it.draft == id && it.report.candidate == candidate }
+            .map { it.report.suite }.toSet()
+        val archive = disk.testArchive(id)
+        archive.recent.asReversed().map { it.report }.distinctBy { it.suite }
+            .filterNot { it.suite in live }
+            .mapNotNull { last -> last.replayOrigin?.let { archive.find(it)?.report } ?: last }
+            .filter { it.replayKey != null && it.replayKey == replayKey(id, agent, it.runId, it.suite, it.fingerprint) }
+            .take(12)
+    }
+
+    private fun verifyTestSpec(
+        id: String, agent: WorkspaceRequest, spec: TestSpec, manifest: ExtensionManifest,
+        archive: WorkspaceTestArchive? = null,
+    ) {
+        // A mixed test runs the page first. Resolve every target before starting it or
+        // invalidating an open review, even for a single group.
+        if (spec.toolId != null && manifest.tools.none { it.toolId == spec.toolId }) {
+            throw WorkspaceException(WorkspaceError.NOT_FOUND, testField = "tool_id")
+        }
+        if (spec.steps != null && manifest.frontend == null) {
+            throw WorkspaceException(WorkspaceError.NOT_FOUND, testField = "steps")
+        }
+        if (spec.rerunId == null && spec.suiteId == null) return
+        val prior = archive ?: disk.testArchive(id)
+        spec.rerunId?.let { runId ->
+            val original = prior.find(runId)?.report
+            if (original?.replayKey == null ||
+                original.replayKey != replayKey(id, agent, runId, spec.suite, spec.fingerprint)) {
+                throw WorkspaceException(WorkspaceError.NOT_FOUND, testField = "rerun_id")
+            }
+        }
+        spec.suiteId?.let { suite ->
+            if (suite !in prior.required) throw WorkspaceException(WorkspaceError.NOT_FOUND, testField = "suite_id")
+            prior.failures[suite]?.report?.let { old ->
+                if (old.tool != spec.toolId.orEmpty() || old.frontend != (spec.steps != null)) {
+                    throw WorkspaceException(WorkspaceError.INVALID_MANIFEST, testField = "suite_id")
+                }
+            }
+        }
+    }
+
+    // A bad later reference must not launch any of the earlier cases. Each execution still
+    // checks its own revision, task, proof and live review under the lock after preflight.
+    suspend fun checkBatch(id: String, rev: Long, agent: WorkspaceRequest, specs: List<TestSpec>) = locked {
+        val current = authorized(id, agent)
+        current.expect(rev)
+        workspaceCheck(current.offlineOnly(), WorkspaceError.DENIED)
+        val manifest = checkNotNull(current.manifest)
+        val archive = disk.testArchive(id)
+        specs.forEachIndexed { index, spec ->
+            try {
+                workspaceCheck(spec.synthetic == null, WorkspaceError.DENIED)
+                verifyTestSpec(id, agent, spec, manifest, archive)
+            } catch (e: WorkspaceException) {
+                throw WorkspaceException(e.code, suiteNumber = index + 1, testField = e.testField)
+            }
+        }
+    }
+
     suspend fun testTool(
         id: String, rev: Long, toolId: String?, cases: JsonArray?, agent: WorkspaceRequest, steps: JsonArray? = null,
-        suiteId: String? = null, synthetic: JsonObject? = null,
+        suiteId: String? = null, synthetic: JsonObject? = null, rerunId: String? = null, offlineBatch: Boolean = false,
     ): ToolRun =
         withContext(Dispatchers.IO) {
             val runtime = engine ?: throw WorkspaceException(WorkspaceError.RUNTIME_UNAVAILABLE)
             workspaceCheck(synthetic == null || steps == null, WorkspaceError.INVALID_MANIFEST)
-            // Preserve the prior fingerprint algorithm so pre-upgrade failures can still be rerun.
-            val base = workspaceKey(toolId.orEmpty(), cases.toString(), steps.toString())
-            val fingerprint = if (synthetic == null) base else workspaceKey(base, synthetic.toString())
-            val suite = suiteId ?: fingerprint
-            val input = workspaceKey(id, rev.toString(), suite, fingerprint)
+            val spec = TestSpec(toolId, cases, steps, suiteId, synthetic, rerunId)
+            val fingerprint = spec.fingerprint
+            val suite = spec.suite
+            val input = workspaceKey(id, rev.toString(), suite, fingerprint, rerunId.orEmpty())
             var lease: FrozenCandidate? = null
             try {
                 val target = locked {
@@ -981,16 +1072,18 @@ internal class WorkspaceService(
                         return@locked null
                     }
                     workspaceCheck(id !in testing, WorkspaceError.RUN_IN_PROGRESS)
-                    if (suiteId != null) {
-                        val history = disk.testArchive(id)
-                        workspaceCheck(suiteId in history.required, WorkspaceError.NOT_FOUND)
-                        history.failures[suiteId]?.report?.let { old ->
-                            workspaceCheck(old.tool == toolId.orEmpty() && old.frontend == (steps != null),
-                                WorkspaceError.INVALID_MANIFEST)
-                        }
+                    if (offlineBatch || rerunId != null) {
+                        workspaceCheck(snapshot.offlineOnly() && synthetic == null, WorkspaceError.DENIED)
                     }
-                    reviewQueue.value -= id
+                    val manifest = snapshot.manifest ?: throw WorkspaceException(WorkspaceError.CHECK_REQUIRED)
+                    verifyTestSpec(id, agent, spec, manifest)
+                    if (offlineBatch || rerunId != null) {
+                        val pending = reviewQueue.value[id]
+                        workspaceCheck(pending == null || pending.expires <= nowMs() || pending.epoch != agent.epoch ||
+                            pending.task != task(id), WorkspaceError.REVIEW_REQUIRED)
+                    }
                     lease = candidates.acquire(snapshot)
+                    reviewQueue.value -= id
                     testing.add(id)
                     task(id)
                 }
@@ -1013,19 +1106,29 @@ internal class WorkspaceService(
                     val page = pageEngine ?: throw WorkspaceException(WorkspaceError.RUNTIME_UNAVAILABLE)
                     DraftPageTests.run(held, steps, page, authorize, toolId, cases, runtime)
                 }
-                val report = outcome.copy(suite = suite, fingerprint = fingerprint)
                 locked {
                     val current = authorized(id, agent)
                     current.expect(rev)
-                    workspaceCheck(task(id) == target && candidates.current(current)?.index == held.index,
-                        WorkspaceError.CONTENT_CHANGED)
+                    val checked = candidates.current(current)
+                    workspaceCheck(task(id) == target && checked?.index == held.index, WorkspaceError.CONTENT_CHANGED)
+                    val before = coverage(checkNotNull(checked))
+                    val report = outcome.copy(suite = suite, fingerprint = fingerprint,
+                        replayKey = if (synthetic == null && current.offlineOnly() && rerunId == null)
+                            replayKey(id, agent, outcome.runId, suite, fingerprint) else null,
+                        replayOrigin = rerunId,
+                        comparison = compareInputs(cases, steps, synthetic, disk.comparison(id)))
                     disk.saveTestArchive(id, disk.testArchive(id).append(rev, report))
                     runs[agent.invocation] = RecordedRun(id, input, report)
                     // Keep memory bounded even when an agent repeatedly exercises one candidate.
                     // Archived records are for inspection only. Eviction can never turn a failure into PASS.
                     if (runs.size > 512) runs.remove(runs.keys.first())
+                    val after = coverage(checked)
+                    val feedback = report.copy(delta = CoverageDelta(
+                        before.missingScenarios - after.missingScenarios, after.missingScenarios, after.missingSuites.size,
+                    ))
+                    runs[agent.invocation] = RecordedRun(id, input, feedback)
+                    feedback
                 }
-                report
             } finally {
                 lease?.let { held -> withContext(NonCancellable) {
                     locked { testing.remove(id); candidates.release(held.index) }
@@ -1074,6 +1177,22 @@ internal class WorkspaceService(
             .read(path, start, end, cursor).also { agent.check() }
     }
 
+    /** Append a bounded fragment to an existing text file. Never synthesize a newline or replace a prefix. */
+    suspend fun append(
+        id: String, path: String, expectedRev: Long, fragment: String, agent: WorkspaceRequest,
+    ) = locked {
+        val current = authorized(id, agent)
+        val input = workspaceKey("append", id, path, expectedRev.toString(), fragment)
+        replay(agent, input)?.let { current.expect(it.rev); return@locked current }
+        current.expect(expectedRev)
+        workspaceCheck(path != "manifest.json" && fragment.isNotEmpty(), WorkspaceError.INVALID_PATH)
+        workspaceCheck(path in current.tree, WorkspaceError.NOT_FOUND)
+        val size = fragment.encodeToByteArray(throwOnInvalidSequence = true).size
+        workspaceCheck(size <= AGENT_TEXT_BYTES, WorkspaceError.QUOTA_EXCEEDED)
+        val text = disk.file(disk.dir(id), path).workspaceText() ?: throw WorkspaceException(WorkspaceError.NOT_TEXT)
+        mutate(id, path, text + fragment, expectedRev, agent, false, current, input)
+    }
+
     suspend fun patch(
         id: String, path: String, expectedRev: Long, old: String, replacement: String, agent: WorkspaceRequest,
     ) = locked {
@@ -1086,7 +1205,9 @@ internal class WorkspaceService(
             replacement.encodeToByteArray().size <= AGENT_TEXT_BYTES, WorkspaceError.QUOTA_EXCEEDED)
         val text = disk.file(disk.dir(id), path).workspaceText() ?: throw WorkspaceException(WorkspaceError.NOT_TEXT)
         val index = text.indexOf(old)
-        workspaceCheck(index >= 0 && text.indexOf(old, index + 1) < 0, WorkspaceError.NO_UNIQUE_MATCH)
+        if (index < 0 || text.indexOf(old, index + 1) >= 0) {
+            throw WorkspaceException(WorkspaceError.NO_UNIQUE_MATCH, ambiguousMatch = index >= 0)
+        }
         val next = text.replaceRange(index, index + old.length, replacement)
         mutate(id, path, next, expectedRev, agent, false, current, input)
     }

@@ -122,13 +122,27 @@ class ExtensionDevWorkspaceTest {
         val entries = response.getValue("topics").jsonArray
         assertEquals(6, entries.size)
         assertTrue("window.Evolia" in entries[0].toString())
+        assertTrue("only when the app calls navigation.close()" in entries[0].toString())
+        assertTrue("DOM modal" in entries[0].toString())
         assertTrue("synchronous lowercase evolia" in entries[1].toString())
         assertTrue(workspace.list().isEmpty())
+    }
+
+    @Test fun mixedExampleIsExecutableOnlyWithRuntimeSupport() {
+        val example = Json.parseToJsonElement(DevSdkHelp.topics.getValue("mixed").example).jsonObject
+        assertNull(DevOperationCatalog.validate(example, true, true))
+        val help = Json.parseToJsonElement("""{"op":"help","args":{"topic":"mixed"}}""").jsonObject
+        assertNull(DevOperationCatalog.validate(help, true, true))
+        assertNotNull(DevOperationCatalog.validate(help, true, false))
     }
 
     @Test fun testHelpEnumeratesExactlyTheAcceptedErrorCodes() {
         val help = DevOperationCatalog.help(buildJsonObject { put("topic", "test") }, true, true)
         val schema = help.getValue("topics").jsonArray.single().jsonObject.getValue("args_schema").toString()
+        val definitions = Json.parseToJsonElement(schema).jsonObject.getValue("\$defs").jsonObject
+        assertEquals(setOf("steps", "cases"), definitions.keys)
+        assertEquals(1, schema.split("\"const\":\"dialog\"").size - 1)
+        assertTrue("#/\$defs/steps" in schema && "#/\$defs/cases" in schema)
         val codes = me.rerere.rikkahub.data.extensions.runtime.DraftToolTests.errorCodes
         assertTrue(schema.contains(""""code":{"type":"string","enum":${JsonArray(codes.map(::JsonPrimitive))}"""))
         fun invalid(code: String) = DevOperationCatalog.validate(Json.parseToJsonElement(
@@ -136,6 +150,34 @@ class ExtensionDevWorkspaceTest {
         ).jsonObject, true, true)
         for (code in codes) assertNull(invalid(code))
         assertNotNull(invalid("INVALID_INPUT"))
+    }
+
+    @Test fun recoveryHintsUseValidExamplesWithoutReflectingUnknownInputs() = runBlocking {
+        val dev = session()
+        val declared = dev.definition.description
+        assertTrue("mini_app" in declared && "tool=standalone" in declared && "discover" in declared)
+        assertTrue("\"topic\":\"help\"" in declared)
+        val unknown = call(dev, "invalid", "help", """"topics":["open","private-value"]""")
+        assertEquals(JsonPrimitive(1), unknown["index"])
+        assertTrue(JsonPrimitive("storage") in unknown.getValue("supported").jsonArray)
+        assertFalse(JsonPrimitive("test") in unknown.getValue("supported").jsonArray)
+        assertFalse("private-value" in unknown.toString())
+        val range = call(dev, "range", "read", """"draft":"d","path":"a","range":[0,5]""")
+        assertEquals("range", range.getValue("field").jsonPrimitive.content)
+        assertEquals(JsonPrimitive("EXPECTED_LINE_RANGE"), range["reason"])
+        val wrongType = call(dev, "range-type", "read", """"draft":"d","path":"a","range":{"start":"1"}""")
+        assertEquals(JsonPrimitive("integer >= 1 as an unquoted JSON number"), wrongType["reason"])
+        assertEquals(range["expected"], wrongType["expected"])
+        val example = range.getValue("example").jsonObject
+        assertEquals(JsonPrimitive(1), example.getValue("args").jsonObject.getValue("range").jsonObject["start"])
+        for (result in listOf(unknown, range)) assertNull(DevOperationCatalog.validate(result.getValue("example").jsonObject, true))
+        val status = call(dev, "route", "status", """"app_id":"sample"""")
+        assertTrue("open(app_id)" in status.getValue("hint").jsonPrimitive.content)
+        assertTrue(tracker.events.value.isEmpty())
+        val brief = call(dev, "brief", "help", """"topic":"read","brief":true""")
+        assertFalse("args_schema" in brief.toString())
+        assertTrue("range" in brief.toString())
+        assertTrue(workspace.list().isEmpty())
     }
 
     @Test fun rejectsInvalidRangesSourcesAndApprovalFieldsBeforeExecution() = runBlocking {
@@ -158,6 +200,41 @@ class ExtensionDevWorkspaceTest {
         assertTrue(tracker.events.value.isEmpty())
     }
 
+    @Test fun newPageSupportsByteBoundedIdempotentAppendWithoutOverwritingConcurrentChanges() = runBlocking {
+        val dev = session()
+        val opened = call(dev, "open", "open", """"type":"mini_app","name":"Split"""")
+        val id = opened.getValue("draft").jsonPrimitive.content
+        val ref = """"draft":"$id""""
+        val files = opened.getValue("files").jsonArray
+        assertTrue(listOf("web/style.css", "web/app.js", "web/index.html").all { JsonPrimitive(it) in files })
+        assertEquals(opened["app_id"], opened.getValue("manifest").jsonObject["app_id"])
+        val patch = """$ref,"rev":1,"path":"web/app.js""""
+        val missing = call(dev, "missing", "patch", """$patch,"old":"never-here","new":"x"""")
+        assertEquals(JsonPrimitive("NO_MATCH"), missing["reason"])
+        assertFalse("never-here" in missing.toString())
+        val ambiguous = call(dev, "ambiguous", "patch", """$patch,"old":"document","new":"y"""")
+        assertEquals(JsonPrimitive("MULTIPLE_MATCHES"), ambiguous["reason"])
+        val first = "x".repeat(8192)
+        val start = """$ref,"rev":1,"path":"web/app.js","content":"$first""""
+        assertEquals(JsonPrimitive(2), call(dev, "begin", "write", start)["rev"])
+        fun fragment(text: String, rev: Int = 2) =
+            """$ref,"rev":$rev,"path":"web/app.js","content":"$text","append":true"""
+        assertEquals(JsonPrimitive("QUOTA_EXCEEDED"), call(dev, "big", "write", fragment("大".repeat(2731)))["code"])
+        val added = call(dev, "add", "write", fragment("结束"))
+        assertEquals(JsonPrimitive(3), added["rev"])
+        assertEquals(JsonPrimitive(8198), added.getValue("file").jsonObject["bytes"])
+        assertEquals(added, call(dev, "add", "write", fragment("结束")))
+        assertEquals(JsonPrimitive("INVOCATION_CONFLICT"), call(dev, "add", "write", fragment("mutated"))["code"])
+        assertEquals(JsonPrimitive("REV_CONFLICT"), call(dev, "old", "write", fragment("ignored"))["code"])
+        assertEquals(first + "结束", File(temp.root, "drafts/$id/web/app.js").readText())
+        for (invalid in listOf(fragment("", 3), fragment("x", 3).replace("web/app.js", "manifest.json"),
+            fragment("x", 3).replace("true", "1"))) {
+            assertEquals(JsonPrimitive("INVALID_ARGUMENTS"), call(dev, "bad", "write", invalid)["code"])
+        }
+        assertEquals(JsonPrimitive("NOT_FOUND"),
+            call(dev, "absent", "write", fragment("x", 3).replace("web/app.js", "missing.js"))["code"])
+    }
+
     @Test fun fileOpsThroughDispatcherReturnPairedResultsAndNeverInlineBinary() = runBlocking {
         val dev = session()
         val draft = call(dev, "o", "open", """"type":"mini_app","name":"test","template":"mixed_miniapp"""")
@@ -169,6 +246,8 @@ class ExtensionDevWorkspaceTest {
         val status = call(dev, "s", "status", ref)
         assertEquals(JsonPrimitive(source), status.getValue("assets").jsonArray.single().jsonObject["source_ref"])
         val asset = call(dev, "a", "asset", """$ref,"rev":1,"path":"a.png","source_ref":"$source"""")
+        assertEquals(JsonPrimitive("NOT_TEXT"),
+            call(dev, "append-png", "write", """$ref,"rev":2,"path":"a.png","content":"x","append":true""")["code"])
         assertEquals(JsonPrimitive(2), asset["rev"])
         val read = call(dev, "r", "read", """$ref,"path":"a.png"""")
         assertEquals(JsonPrimitive(true), read["binary"])

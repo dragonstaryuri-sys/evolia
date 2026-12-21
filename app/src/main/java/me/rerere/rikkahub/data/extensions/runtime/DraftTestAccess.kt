@@ -130,6 +130,9 @@ internal class PrivateTestSession(
         val rows = when (method) {
             "__evoliaStorageGet" -> listOf(value)
             "__evoliaStorageList" -> value["items"] as? JsonArray ?: return
+            "__evoliaStorageListEntries" -> (value["items"] as? JsonArray)?.mapNotNull {
+                (it as? JsonObject)?.get("data") as? JsonObject
+            } ?: return
             else -> return
         }
         for (row in rows) if (row is JsonObject && projections.containsKey(row)) observedFields += row.keys

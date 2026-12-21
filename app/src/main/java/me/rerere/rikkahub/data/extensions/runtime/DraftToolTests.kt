@@ -14,6 +14,10 @@ internal data class ToolRun(
     val suite: String = "",
     val simulated: Boolean = false,
     val fingerprint: String = suite,
+    val comparison: SuiteComparison? = null,
+    val replayKey: String? = null,
+    val replayOrigin: String? = null,
+    @kotlinx.serialization.Transient val delta: CoverageDelta? = null,
 ) {
     // A matched rejection is useful regression evidence, but does not prove normal execution.
     val verifiedCases get() = cases.isNotEmpty() && cases.all { it.passed && (it.executed || it.scenario == "invalid") } &&
@@ -46,6 +50,8 @@ internal data class CaseResult(
     val action: String = "", val expected: String? = null, val scenario: String? = null,
     val sharedRead: Boolean = false,
     val readOnlyPage: Boolean? = null,
+    @kotlinx.serialization.Transient val observedSdk: String? = null,
+    @kotlinx.serialization.Transient val observedCode: String? = null,
     @kotlinx.serialization.Transient val collections: Set<String> = emptySet(),
 )
 
@@ -53,16 +59,25 @@ internal object DraftToolTests {
     val errorCodes = setOf("INVALID_ARGUMENTS", "EXECUTION_FAILED", "PERMISSION_DENIED",
         "SDK_CALL_FAILED", "COLLECTION_NOT_DECLARED", "SCHEMA_VALIDATION_FAILED")
 
-    fun valid(cases: JsonArray): Boolean = cases.size in 1..8 && cases.all { item ->
-        if (item !is JsonObject || item.keys != setOf("input", "expect") || item["input"] !is JsonObject) return@all false
-        val expect = item["expect"] as? JsonObject ?: return@all false
-        when (expect.keys) {
-            setOf("code") -> (expect["code"] as? JsonPrimitive)?.content in errorCodes
-            setOf("equals") -> true
-            setOf("equals", "path") -> (expect["path"] as? JsonPrimitive)?.let {
-                it.isString && it.content.length <= 160 && it.content.split('.').all { field -> field.isNotBlank() }
-            } == true
-            else -> false
+    fun valid(cases: JsonArray): Boolean = cases.size in 1..8 && cases.all(::validCase)
+
+    fun validCase(item: JsonElement) = caseIssue(item) == null
+
+    /** Suffix for a JSON Pointer. Only fixed field names, never caller-supplied keys. */
+    fun caseIssue(item: JsonElement): String? {
+        if (item !is JsonObject) return ""
+        if (item["input"] !is JsonObject) return "/input"
+        val expect = item["expect"] as? JsonObject ?: return "/expect"
+        if (item.size != 2) return ""
+        return when (expect.keys) {
+            setOf("code") -> if ((expect["code"] as? JsonPrimitive)?.content in errorCodes) null else "/expect/code"
+            setOf("equals") -> null
+            setOf("equals", "path") -> {
+                val path = expect["path"] as? JsonPrimitive
+                if (path != null && path.isString && path.content.length <= 160 &&
+                    path.content.split('.').all { it.isNotBlank() }) null else "/expect/path"
+            }
+            else -> "/expect"
         }
     }
 
@@ -118,7 +133,7 @@ internal object DraftToolTests {
                             val key = workspaceKey(params.getValue("collection").toString())
                             val value = reply["value"]
                             when (method) {
-                                "__evoliaStorageList", "__evoliaStorageGet" -> {
+                                "__evoliaStorageList", "__evoliaStorageListEntries", "__evoliaStorageGet" -> {
                                     reads += key
                                     val nonEmpty = if (method == "__evoliaStorageGet") value is JsonObject
                                         else (value as? JsonObject)?.get("items")?.jsonArray?.isNotEmpty() == true
@@ -131,7 +146,7 @@ internal object DraftToolTests {
                     }
                 }
             authorize()
-            val error = if (outcome.error == "EXECUTION_FAILED") sdk.failure ?: outcome.error else outcome.error
+            val error = outcome.error
             val actual = project(outcome.output, path)
             val passed = if (expectedCode != null) error == expectedCode
                 else error == null && actual != null && actual == expect["equals"]
@@ -141,14 +156,16 @@ internal object DraftToolTests {
                 !valid -> "invalid"
                 !executed -> null
                 error == null -> "normal"
-                outcome.error == "EXECUTION_FAILED" && sdk.failure == null -> "exception"
+                error == "EXECUTION_FAILED" -> "exception"
                 else -> "sdk"
             }
             CaseResult(passed, executed, error ?: if (passed) null else "ASSERTION_FAILED", snippet?.take(384),
                 (snippet?.length ?: 0) > 384, expectedCode ?: path.orEmpty(),
                 workspaceKey(input.toString(), expect.toString()), action = "invoke",
                 expected = expectedCode ?: testSummary(expect["equals"]?.toString()),
-                scenario = scenario, sharedRead = readPageData, collections = reads)
+                scenario = scenario, sharedRead = readPageData, collections = reads,
+                observedSdk = sdk.failedMethod.takeIf { privateTest == null },
+                observedCode = sdk.failure.takeIf { privateTest == null })
         }
         return ToolRun(candidate.index.id, toolId, results, simulated = synthetic != null)
     }

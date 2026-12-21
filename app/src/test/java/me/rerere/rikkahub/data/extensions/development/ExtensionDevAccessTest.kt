@@ -124,6 +124,8 @@ class ExtensionDevAccessTest {
                 job.cancelAndJoin()
             }
         }
+        var enabledEpoch = 0L
+        var disabledEpoch = 0L
         session { access ->
             access.bindMain(main)
             assertFalse(access.grant.value.enabled)
@@ -131,9 +133,11 @@ class ExtensionDevAccessTest {
             assertFalse(access.grant.value.enabled)
             access.setEnabled(main, access.grant.value.epoch, true)
             assertTrue(access.grant.value.enabled)
+            enabledEpoch = access.grant.value.epoch
         }
         session { access ->
             access.bindMain(main)
+            assertEquals(enabledEpoch, access.grant.value.epoch)
             val original = access.grant.value
             assertTrue(original.enabled)
             access.bindMain(main)
@@ -148,10 +152,15 @@ class ExtensionDevAccessTest {
             access.setEnabled(main, live.epoch, false)
             assertFalse(access.grant.value.enabled)
             assertTrue(access.grant.value.epoch > live.epoch)
+            disabledEpoch = access.grant.value.epoch
         }
         session { access ->
             access.bindMain(main)
             assertFalse(access.grant.value.enabled)
+            access.setEnabled(main, enabledEpoch, true)
+            assertFalse(access.grant.value.enabled)
+            access.setEnabled(main, access.grant.value.epoch, true)
+            assertTrue(access.grant.value.epoch > disabledEpoch)
         }
     }
 }

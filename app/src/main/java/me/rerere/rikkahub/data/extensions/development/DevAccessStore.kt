@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,7 +20,7 @@ import java.io.IOException
 import kotlin.uuid.Uuid
 
 /** One instance per SettingsStore. No assistant exports, settings backups or developer-mode override. */
-class DevAccessStore internal constructor(store: DataStore<Preferences>?) : LocalAssistantAccess(store) {
+class DevAccessStore internal constructor(store: DataStore<Preferences>?) : LocalAssistantAccess(store, durableEpoch = true) {
     companion object {
         private const val FILE = "extension_development.preferences_pb"
 
@@ -32,9 +33,13 @@ class DevAccessStore internal constructor(store: DataStore<Preferences>?) : Loca
 }
 
 /** Each permission has its own local file, observable state and revocation epoch. */
-open class LocalAssistantAccess internal constructor(private val store: DataStore<Preferences>?) {
+open class LocalAssistantAccess internal constructor(
+    private val store: DataStore<Preferences>?,
+    private val durableEpoch: Boolean = false,
+) {
     companion object {
         private val OWNER = stringPreferencesKey("authorized_main_id")
+        private val EPOCH = longPreferencesKey("authorization_epoch")
         internal fun pythonNetwork(context: Context) = LocalAssistantAccess(
             PreferenceDataStoreFactory.create { File(context.noBackupFilesDir, "python_network.preferences_pb") }
         )
@@ -55,12 +60,20 @@ open class LocalAssistantAccess internal constructor(private val store: DataStor
             state.value = revoked
             try {
                 val saved = storage.edit { prefs ->
-                    // Only the first real snapshot may restore a local grant after process restart.
-                    if (old.epoch != 0L || mainId == null || prefs[OWNER] != mainId.toString()) {
-                        prefs.remove(OWNER)
+                    // Only a matching first snapshot restores a grant. Extension test proofs
+                    // survive a process restart, but must not survive a revoke/re-enable cycle.
+                    val restoring = old.epoch == 0L && mainId != null && prefs[OWNER] == mainId.toString()
+                    if (!restoring) prefs.remove(OWNER)
+                    if (durableEpoch) {
+                        val previous = prefs[EPOCH] ?: 0L
+                        prefs[EPOCH] = if (restoring && previous > 0) previous
+                            else maxOf(old.epoch, previous) + 1
                     }
                 }
-                state.value = revoked.copy(enabled = mainId != null && saved[OWNER] == mainId.toString())
+                state.value = revoked.copy(
+                    enabled = mainId != null && saved[OWNER] == mainId.toString(),
+                    epoch = if (durableEpoch) checkNotNull(saved[EPOCH]) else revoked.epoch,
+                )
             } catch (_: IOException) {
                 state.value = revoked.copy(storageError = true)
             }
@@ -78,10 +91,14 @@ open class LocalAssistantAccess internal constructor(private val store: DataStor
             state.value = revoked
             withContext(NonCancellable) {
                 try {
-                    storage.edit { prefs ->
+                    val saved = storage.edit { prefs ->
                         if (enabled) prefs[OWNER] = assistantId.toString() else prefs.remove(OWNER)
+                        if (durableEpoch) prefs[EPOCH] = maxOf(old.epoch, prefs[EPOCH] ?: 0L) + 1
                     }
-                    state.value = revoked.copy(enabled = enabled)
+                    state.value = revoked.copy(
+                        enabled = enabled,
+                        epoch = if (durableEpoch) checkNotNull(saved[EPOCH]) else revoked.epoch,
+                    )
                 } catch (_: IOException) {
                     state.value = revoked.copy(storageError = true)
                 }

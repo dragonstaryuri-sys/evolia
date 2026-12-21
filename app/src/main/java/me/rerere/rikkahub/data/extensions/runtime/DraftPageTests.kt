@@ -54,30 +54,43 @@ internal object DraftPageTests {
         "close" to setOf("action", "equals"),
     )
 
-    fun valid(steps: JsonArray): Boolean {
-        if (steps.size !in 1..24) return false
+    data class Issue(val reason: String, val number: Int? = null)
+
+    fun valid(steps: JsonArray) = issue(steps) == null
+
+    /** Use the same strict validator for the engine and the model-facing preflight.
+     * The reason and 1-based location never contain selectors, DOM text or unknown keys. */
+    fun issue(steps: JsonArray): Issue? {
+        if (steps.size !in 1..24) return Issue("STEP_COUNT")
         var assertion = false
         for ((index, step) in steps.withIndex()) {
-            if (step !is JsonObject) return false
-            val action = (step["action"] as? JsonPrimitive)?.content ?: return false
-            if (fields[action] != step.keys) return false
+            fun problem(reason: String) = Issue(reason, index + 1)
+            if (step !is JsonObject) return problem("EXPECTED_STEP_OBJECT")
+            val action = (step["action"] as? JsonPrimitive)?.content ?: return problem("EXPECTED_ACTION")
+            val expected = fields[action] ?: return problem("UNSUPPORTED_ACTION")
+            if (expected != step.keys) return problem("STEP_FIELDS")
             if (action == "reload" && (index == 0 || steps.drop(index + 1).none {
                     (it as? JsonObject)?.get("action") == JsonPrimitive("assert")
-                })) return false
+                })) return problem("RELOAD_REQUIRES_PRIOR_STEP_AND_LATER_ASSERT")
             for ((name, v) in step) {
-                if (v !is JsonPrimitive) return false
+                if (v !is JsonPrimitive) return problem("EXPECTED_SCALAR")
                 if (action == "dialog" && name == "confirm") {
-                    if (v.isString || v.booleanOrNull == null) return false
+                    if (v.isString || v.booleanOrNull == null) return problem("CONFIRM_REQUIRES_BOOLEAN")
                 } else if (action == "close" && name == "equals") {
-                    if (index != steps.lastIndex || v != JsonPrimitive(true)) return false
+                    if (index != steps.lastIndex || v != JsonPrimitive(true)) return problem("CLOSE_LAST_AND_TRUE")
                 } else if (action == "count" && name == "equals") {
-                    if (v.isString || v.intOrNull !in 0..10_000) return false
-                } else if (!v.isString || v.content.length > (if (name == "value") 1024 else 256) ||
-                    name in setOf("collection", "selector") && v.content.isBlank()) return false
+                    if (v.isString || v.intOrNull !in 0..10_000) return problem("COUNT_REQUIRES_INTEGER")
+                } else {
+                    if (!v.isString) return problem("STEP_REQUIRES_STRING")
+                    if (v.content.length > (if (name == "value") 1024 else 256)) return problem("STEP_TEXT_LIMIT")
+                    if ((name == "collection" || name == "selector") && v.content.isBlank()) {
+                        return problem("EMPTY_STEP_TARGET")
+                    }
+                }
             }
             if (action == "assert") assertion = true
         }
-        return assertion
+        return if (assertion) null else Issue("DOM_ASSERT_REQUIRED")
     }
 
     // One private set per document. Do not modify controls or use caller-controlled selector

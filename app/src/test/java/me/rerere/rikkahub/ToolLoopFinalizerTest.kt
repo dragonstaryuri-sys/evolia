@@ -14,6 +14,28 @@ import org.junit.Test
 
 class ToolLoopFinalizerTest {
 
+    @Test fun finalizerHandlesIncrementalEmptyAndDsmlWithoutExecutingOrDamagingExamples() {
+        fun response(text: String) = listOf(UIMessage(role = MessageRole.ASSISTANT,
+            parts = listOf(UIMessagePart.Text(text))))
+        val open = "<｜｜DSML｜｜ calls>"
+        val marker = "$open<｜｜DSML｜｜ invoke name=\"ext_dev\"></｜｜DSML｜｜ calls>"
+        for (length in 1..open.length) {
+            val fragment = open.take(length)
+            assertEquals("done", ToolLoopFinalizer.stripForceFinalToolCalls(response("done\n$fragment")).single().toText())
+        }
+        assertEquals("done <", ToolLoopFinalizer.stripForceFinalToolCalls(response("done <"), true).single().toText())
+        val partial = ToolLoopFinalizer.stripForceFinalToolCalls(response("done\n$open"))
+        assertEquals("done", partial.single().toText())
+        val full = ToolLoopFinalizer.stripForceFinalToolCalls(response("done\n$marker\nnext"), true)
+        assertTrue(full.single().toText().contains("next"))
+        assertTrue(full.single().getToolCalls().isEmpty())
+        val example = response("```xml\n$marker\n```")
+        assertEquals(example, ToolLoopFinalizer.stripForceFinalToolCalls(example, true))
+        val empty = ToolLoopFinalizer.stripForceFinalToolCalls(response(marker))
+        assertEquals(ToolLoopFinalizer.FORCE_FINAL_PLACEHOLDER,
+            ToolLoopFinalizer.stripForceFinalToolCalls(empty, true).single().toText())
+    }
+
     private fun toolCall(id: String = "call-1") = UIMessagePart.ToolCall(
         toolCallId = id,
         toolName = "search_web",

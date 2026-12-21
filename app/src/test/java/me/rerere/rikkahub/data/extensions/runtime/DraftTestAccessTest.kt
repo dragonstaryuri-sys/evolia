@@ -130,6 +130,25 @@ class DraftTestAccessTest {
         assertTrue(s.verified)
     }
 
+    @Test fun entriesExposeOnlyTemporaryIdsAndCountOnlyOriginalProjectionReads() = runBlocking {
+        val store = InMemoryMiniAppStorage(listOf(ResolvedCollection("costs", 1, null)))
+        val source = buildJsonObject { put("amount", 12); put("id", "private-id"); put("secret", 99) }
+        val session = PrivateTestSession(request(access(data)), consent(true, false), { _, _ -> listOf(source) }, { null })
+        session.prepare("app", store) {}
+        val sdk = DraftCapabilities("app", setOf("storage.read"), store, {})
+        val params = buildJsonObject { put("collection", "costs") }
+        val method = "__evoliaStorageListEntries"
+        val reply = sdk.invoke(method, params)
+        val row = reply.getValue("value").jsonObject.getValue("items").jsonArray.single().jsonObject
+        assertFalse(row.toString().contains("private-id"))
+        assertEquals(buildJsonObject { put("amount", 12) }, row["data"])
+        assertTrue(row.getValue("id").jsonPrimitive.content.isNotBlank())
+        session.noteRead(method, params, Json.parseToJsonElement(reply.toString()).jsonObject)
+        assertFalse(session.verified)
+        session.noteRead(method, params, reply)
+        assertTrue(session.verified)
+    }
+
     @Test fun partialAuthorizationDoesNotProveTheMissingField() = runBlocking {
         val scope = access(data).copy(fields = setOf("amount", "currency"))
         val store = InMemoryMiniAppStorage(listOf(ResolvedCollection("costs", 1, null)))
