@@ -38,7 +38,17 @@ class ExtensionDeliveryLoopTest {
         val access = store.extensionDevAccess
         val grant = withTimeout(5_000) { access.grant.first { it.mainId != null } }
         val main = checkNotNull(grant.mainId)
-        check(!grant.enabled)
+        // The optional two-process variant runs only on a disposable fixture emulator.
+        // Keep only routing IDs and the old run ID between launches, never the input plan.
+        val phase = InstrumentationRegistry.getArguments().getString("restartPhase")
+        val useUi = InstrumentationRegistry.getArguments().getString("deliveryUi") == "true"
+        require(!useUi || phase == null && !measure)
+        require(phase == null || !measure && phase in setOf("save", "resume"))
+        val cache = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
+        val handoff = File(cache, "delivery-resume.json")
+        val saved = if (phase == "resume") Json.parseToJsonElement(handoff.readText()).jsonObject else null
+        check(grant.enabled == (saved != null))
+        var keepFixture = false
         val creator = koin.get<ExtensionCreator>()
         val registry = koin.get<ExtensionRegistry>()
         val installer = koin.get<ExtensionInstaller>()
@@ -49,13 +59,15 @@ class ExtensionDeliveryLoopTest {
         val assistant = Assistant(id = main, isMain = true, streamOutput = false, chatModelId = model.id,
             enableMemory = false, enableMasterMemory = false, enableScheduleAccess = false,
             enableRecentChatsReference = false, useRagMemoryRetrieval = false, localTools = emptyList())
-        val conversation = Uuid.random()
-        val step = AtomicInteger()
-        val wire = mutableListOf<JsonObject>()
-        val root = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "delivery-$conversation")
+        fun restored(key: String) = saved?.getValue(key)?.jsonPrimitive?.content
+        val conversation = restored("conversation")?.let { Uuid.parse(it) } ?: Uuid.random()
+        val step = AtomicInteger(if (saved == null) 0 else 6)
+        val wire = mutableMapOf<Int, JsonObject>()
+        val root = File(cache, "delivery-$conversation")
         check(root.mkdir())
-        var draft = ""
-        var target = ""
+        var draft = restored("draft").orEmpty()
+        var target = restored("target").orEmpty()
+        fun firstRun(key: String) = (saved ?: wire.getValue(6)).getValue(key)
         val name = "Converter" + conversation.toString().take(6)
         val client = OkHttpClient.Builder().addInterceptor { chain ->
             check(chain.request().url.host == "fixture.invalid")
@@ -65,12 +77,27 @@ class ExtensionDeliveryLoopTest {
             val functions = body["tools"]?.jsonArray.orEmpty().map { it.jsonObject["function"]?.jsonObject }
             val dev = functions.singleOrNull { it?.get("name") == JsonPrimitive("ext_dev") }
             // Title/summary requests, if enabled, do not run tools or advance the script.
-            val n = if (dev == null) 0 else step.incrementAndGet()
             val messages = body.getValue("messages").jsonArray
             val last = messages.last().jsonObject
             val reply = if (last["role"] == JsonPrimitive("tool")) {
                 Json.parseToJsonElement(last.getValue("content").jsonPrimitive.content).jsonObject
             } else buildJsonObject {}
+            if (reply["code"] == JsonPrimitive("WAIT_FOR_DECISION")) {
+                assertEquals(JsonPrimitive(false), reply["executed"])
+                val proposal = messages[messages.lastIndex - 1].jsonObject
+                assertEquals(JsonPrimitive("pending"),
+                    Json.parseToJsonElement(proposal.getValue("content").jsonPrimitive.content).jsonObject["status"])
+                assertEquals(JsonPrimitive("call_12_skip"), last["tool_call_id"])
+                val skipped = messages.flatMap { it.jsonObject["tool_calls"]?.jsonArray.orEmpty() }
+                    .single { it.jsonObject["id"] == last["tool_call_id"] }.jsonObject
+                val original = skipped.getValue("function").jsonObject.getValue("arguments").jsonPrimitive.content
+                val envelope = Json.parseToJsonElement(original).jsonObject
+                assertEquals(JsonPrimitive("write"), envelope["op"])
+                assertEquals(JsonPrimitive(4), envelope.getValue("args").jsonObject["rev"])
+            }
+            val pending = reply["status"] == JsonPrimitive("pending")
+            if (pending) assertTrue("approval must end with no tools", functions.isEmpty())
+            val n = if (dev == null && !pending) 0 else step.incrementAndGet()
             if (n == 2) {
                 draft = reply.getValue("draft").jsonPrimitive.content
                 target = reply.getValue("app_id").jsonPrimitive.content
@@ -89,11 +116,12 @@ class ExtensionDeliveryLoopTest {
                 3 -> operation("write","""$ref,"rev":2,"path":"tools/my_tool.js","content":${JsonPrimitive(code)}""")
                 4 -> operation("check","""$ref,"rev":3""")
                 5 -> test(3)
-                7 -> operation("discover",""""name":"$name"""")
+                7 -> if (saved != null) operation("status", ref) else operation("discover",""""name":"$name"""")
                 8 -> operation("open",ref)
                 9 -> operation("patch","""$ref,"rev":3,"path":"tools/my_tool.js","old":"v*9/5+32","new":"Math.round((v*9/5+32)*10)/10"""")
                 10 -> operation("check","""$ref,"rev":4""")
-                11 -> test(4)
+                11 -> if (measure) test(4) else operation("test",
+                    """$ref,"rev":4,"rerun_id":${firstRun("run_id")}""")
                 12 -> operation("request_install","""$ref,"rev":4,"candidate_id":${reply.getValue("candidate_id")}""")
                 14 -> operation("status",ref)
                 15 -> """{"app_id":"$target","tool_id":"my_tool","arguments":{"c":12.34}}"""
@@ -103,7 +131,7 @@ class ExtensionDeliveryLoopTest {
             }
             val tool = if (n == 15) "call_extension_tool" else "ext_dev"
             if (n != 0) {
-                wire += reply
+                wire[n] = reply
             }
             if (measure && n != 0) {
                 // Capture only fixture operations and their responses, never prompts, headers or user settings.
@@ -111,13 +139,18 @@ class ExtensionDeliveryLoopTest {
                     put("step",n)
                     if (args != null) put("call",args)
                     put("result",reply)
-                    put("definition",checkNotNull(dev))
+                    if (dev != null) put("definition",dev)
                     put("tool_history",JsonArray(messages.filter { it.jsonObject["role"] == JsonPrimitive("tool") }))
                 }
                 File(root.parentFile,"ext-dev-cost-$n.json").writeText(frame.toString())
             }
+            // A permitted write at the same revision would invalidate the pending review if run.
+            val later = if (n == 12 && !measure) {
+                val write = operation("write", """$ref,"rev":4,"path":"tools/my_tool.js","content":"false" """)
+                """,{"index":1,"type":"function","id":"call_12_skip","function":{"name":"ext_dev","arguments":${JsonPrimitive(write)}}}"""
+            } else ""
             val message = if (args == null) """"content":"done"""" else
-                """"tool_calls":[{"index":0,"type":"function","id":"call_$n","function":{"name":"$tool","arguments":${JsonPrimitive(args)}}}]"""
+                """"tool_calls":[{"index":0,"type":"function","id":"call_$n","function":{"name":"$tool","arguments":${JsonPrimitive(args)}}}$later]"""
             val finish = if (args == null) "stop" else "tool_calls"
             val result = """{"id":"m$n","model":"offline-fixture","choices":[{"index":0,"finish_reason":"$finish","message":{"role":"assistant",$message}}]}"""
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200)
@@ -136,58 +169,130 @@ class ExtensionDeliveryLoopTest {
                     get(), get(), get(), get(), get(), get(), registry, get(), creator)
             }
         }
+        val ui = if (useUi) DeliveryChatUi() else null
+        val sent = mutableListOf<String>()
         suspend fun turn(prompt: String, expectedStep: Int) = coroutineScope {
+            val jobs = mutableSetOf<Job>()
+            val observeJobs = if (ui == null) null else launch(start = CoroutineStart.UNDISPATCHED) {
+                chat.getGenerationJobStateFlow(conversation).collect { job ->
+                    if (job != null && job.isActive) jobs.add(job)
+                }
+            }
             val end = async(start = CoroutineStart.UNDISPATCHED) { chat.generationDoneFlow.first { it == conversation } }
             val errors = launch(start = CoroutineStart.UNDISPATCHED) { throw chat.errorFlow.first() }
-            chat.sendMessage(conversation, listOf(UIMessagePart.Text(prompt)),devOrigin = DevOrigin.USER_CHAT)
+            if (ui != null) ui.send(prompt)
+            else chat.sendMessage(conversation, listOf(UIMessagePart.Text(prompt)), devOrigin = DevOrigin.USER_CHAT)
             withTimeout(60_000) { end.await() }
             errors.cancelAndJoin()
-            assertEquals("Turn $prompt, last received ${wire.lastOrNull()?.keys}",expectedStep,step.get())
+            if (ui != null) {
+                withTimeout(10_000) { chat.getGenerationJobStateFlow(conversation).first { it == null } }
+                observeJobs?.cancelAndJoin()
+                assertEquals("Expected one job after step $expectedStep", 1, jobs.size)
+                assertFalse("Unexpected job cancellation", jobs.single().isCancelled)
+                val messages = chat.getConversationFlow(conversation).value.currentMessages
+                assertFalse("Unexpected interrupted message after step $expectedStep", messages.any { it.interrupted })
+                sent += prompt
+                val userTexts = messages.filter { it.role == me.rerere.ai.core.MessageRole.USER }
+                    .map { it.parts.filterIsInstance<UIMessagePart.Text>().single().text }
+                assertEquals(sent, userTexts)
+                InstrumentationRegistry.getInstrumentation().sendStatus(2, Bundle().apply {
+                    putInt("chatUiTurn", expectedStep)
+                    putInt("generationJobs", jobs.size)
+                })
+            }
+            assertEquals("Turn $prompt, last received ${wire.values.lastOrNull()?.keys}",expectedStep,step.get())
         }
         try {
             store.update { before.copy(providers = listOf(provider), chatModelId = model.id,
                 assistants = listOf(assistant), mcpServers = emptyList()) }
             access.setEnabled(main,grant.epoch,true)
             chat.addConversationReference(conversation)
-            chat.initializeConversation(conversation,main,skipAutoArchive = true,skipMemoryReload = true)
-            turn("Create a Celsius converter and test valid, missing and impossible temperatures.",6)
-            assertEquals(JsonPrimitive("PASS"), wire[5]["result"])
+            chat.initializeConversation(conversation,main,skipAutoArchive = true,skipMemoryReload = saved == null)
+            ui?.open(conversation, chat)
+            if (saved == null) {
+                turn("Create a Celsius converter and test valid, missing and impossible temperatures.",6)
+                assertEquals(JsonPrimitive("PASS"), firstRun("result"))
+                if (phase == "save") {
+                    handoff.writeText(buildJsonObject {
+                        put("conversation", conversation.toString())
+                        put("draft", draft)
+                        put("target", target)
+                        put("run_id", firstRun("run_id"))
+                        put("candidate_id", firstRun("candidate_id"))
+                        put("epoch", access.grant.value.epoch)
+                    }.toString())
+                    keepFixture = true
+                    return@runBlocking
+                }
+            } else {
+                assertEquals(saved.getValue("epoch"), JsonPrimitive(grant.epoch))
+            }
             turn("Please round the result to one decimal, repeat tests and request installation.",13)
-            assertEquals(JsonPrimitive("PASS"),wire[10]["level"])
-            assertEquals(JsonPrimitive("PASS"),wire[11]["result"])
+            if (saved != null) {
+                val status = wire.getValue(8)
+                assertEquals(JsonPrimitive("editing"), status.getValue("progress").jsonObject["state"])
+                val options = status.getValue("tests").jsonObject.getValue("rerun_options").jsonArray
+                assertEquals(firstRun("run_id"), options.single().jsonObject["rerun_id"])
+            }
+            assertEquals(JsonPrimitive("PASS"),wire.getValue(11)["level"])
+            assertEquals(JsonPrimitive("PASS"),wire.getValue(12)["result"])
+            if (!measure) {
+                assertEquals(firstRun("run_id"), wire.getValue(12)["rerun_id"])
+                assertNotEquals(firstRun("run_id"), wire.getValue(12)["run_id"])
+                assertNotEquals(firstRun("candidate_id"), wire.getValue(12)["candidate_id"])
+            }
             val review = ws.reviews.value.getValue(draft)
             assertTrue(review.install)
             assertEquals(conversation.toString(),review.task.owner.conversation)
             assertTrue(review.acknowledgements.isEmpty())
-            assertEquals("READY",ws.deliver(review,installer,registry,store,false,false,false,true,null,emptySet()) {
-                access.grant.value.enabled && access.grant.value.epoch == review.epoch
-            })
+            if (ui != null) {
+                assertTrue(review.addedUses.isEmpty())
+                assertEquals(CheckLevel.PASS, review.checked.level)
+                ui.enableAndInstall(assistant.name.ifBlank { main.toString() })
+                withTimeout(10_000) { ws.reviews.first { draft !in it } }
+                assertNotNull(registry.getInstalled(target))
+            } else {
+                assertEquals("READY", ws.deliver(review, installer, registry, store, false, false, false, true, null, emptySet()) {
+                    access.grant.value.enabled && access.grant.value.epoch == review.epoch
+                })
+            }
             turn("Convert 12.34 degrees and export this version.",17)
-            assertEquals(JsonPrimitive("installed"),wire[14].getValue("review").jsonObject["state"])
-            assertEquals(JsonPrimitive(54.2),wire[15].getValue("data").jsonObject["f"])
+            assertEquals(JsonPrimitive("installed"),wire.getValue(15).getValue("review").jsonObject["state"])
+            assertEquals(JsonPrimitive(54.2),wire.getValue(16).getValue("data").jsonObject["f"])
             val export = ws.exports.value.getValue(review.task.owner)
             val installed = checkNotNull(registry.getInstalled(target))
             assertTrue(export.matches(installed))
             val inventory = installer.exportInventory(installed)
             assertEquals(export.digest,inventory.digest())
-            val archive = File(root,"converter.evolia")
-            installer.export(installed,false,ExtensionPackageExport.sensitiveValues(store.settingsFlow.value),inventory) {
-                it.copyTo(archive)
+            if (ui != null) {
+                ui.declineExport()
+                withTimeout(10_000) { ws.exports.first { review.task.owner !in it } }
+                turn("Check whether the archive was saved.", 19)
+                assertEquals(JsonPrimitive("declined"), wire.values.last()["state"])
+            } else {
+                val archive = File(root, "converter.evolia")
+                installer.export(installed, false, ExtensionPackageExport.sensitiveValues(store.settingsFlow.value), inventory) {
+                    it.copyTo(archive)
+                }
+                val imported = ZipPackageReader().extractTo(archive, File(root, "unpacked").apply { mkdir() })
+                assertEquals(target, imported.manifest.appId)
+                assertFalse(imported.manifest.isModificationAllowed)
+                ws.finishExport(export, "exported")
+                turn("Check whether the archive was saved.", 19)
+                assertEquals(JsonPrimitive("exported"), wire.values.last()["state"])
             }
-            val imported = ZipPackageReader().extractTo(archive,File(root,"unpacked").apply { mkdir() })
-            assertEquals(target,imported.manifest.appId)
-            assertFalse(imported.manifest.isModificationAllowed)
-            ws.finishExport(export,"exported")
-            turn("Check whether the archive was saved.",19)
-            assertEquals(JsonPrimitive("exported"),wire.last()["state"])
             InstrumentationRegistry.getInstrumentation().sendStatus(2,Bundle().apply {putInt("deliverySteps",wire.size)})
         } finally {
-            if (access.grant.value.enabled) access.setEnabled(main,access.grant.value.epoch,false)
+            ui?.close()
             chat.removeConversationReference(conversation)
-            val repository = koin.get<ConversationRepository>()
-            repository.getConversationById(conversation)?.let { repository.deleteConversation(it) }
-            if (target.isNotEmpty() && registry.getInstalled(target)?.name == name) installer.uninstall(target)
-            ws.list().singleOrNull { it.draftId == draft && it.name == name }?.let { ws.deleteDraft(draft,it.rev) }
+            if (!keepFixture) {
+                if (access.grant.value.enabled) access.setEnabled(main,access.grant.value.epoch,false)
+                val repository = koin.get<ConversationRepository>()
+                repository.getConversationById(conversation)?.let { repository.deleteConversation(it) }
+                if (target.isNotEmpty() && registry.getInstalled(target)?.name == name) installer.uninstall(target)
+                ws.list().singleOrNull { it.draftId == draft && it.name == name }?.let { ws.deleteDraft(draft,it.rev) }
+                if (saved != null) handoff.delete()
+            }
             store.update(before)
             root.deleteRecursively()
         }

@@ -30,7 +30,12 @@ def main():
     print("step operation call_args result definition tool_history")
     for step in range(1, 20):
         frame = json.loads((args.frames / f"{step}.json").read_bytes())
-        if frame["step"] != step or frame["definition"]["name"] != "ext_dev":
+        definition = frame.get("definition")
+        pending = frame.get("result", {}).get("status") == "pending"
+        expected = step in {13, 17} and pending
+        if frame["step"] != step or (definition is None) != expected or (
+            definition is not None and definition["name"] != "ext_dev"
+        ):
             raise ValueError(f"unexpected fixture step {step}")
         call = frame.get("call", "")
         op = json.loads(call).get("op", "call_extension_tool") if call else "-"
@@ -39,7 +44,7 @@ def main():
         counts = [
             size(call),
             size(frame["result"]) if frame["result"] else 0,
-            size({"type": "function", "function": frame["definition"]}),
+            size({"type": "function", "function": definition}) if definition is not None else 0,
             size(frame["tool_history"]),
         ]
         print(step, op, *counts)

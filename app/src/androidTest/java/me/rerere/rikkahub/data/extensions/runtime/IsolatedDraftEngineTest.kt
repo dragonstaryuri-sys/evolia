@@ -115,12 +115,24 @@ class IsolatedDraftEngineTest {
             assertEquals("FAIL", run(guard + "({f:arguments.c + 32})", cases).result)
             val fixed = run(guard + "({f:arguments.c*9/5 + 32})", cases)
             assertEquals("PASS", fixed.result)
+            assertTrue("tool:my_tool:normal" in checkNotNull(fixed.delta).satisfied)
+            assertTrue(fixed.delta!!.missing.isEmpty())
             assertTrue(fixed.cases.first().executed)
             assertTrue(fixed.cases[1].executed)
             assertEquals(listOf("normal", "exception", "invalid", "invalid"), fixed.cases.map { it.scenario })
             assertFalse(fixed.cases[2].executed)
             assertFalse(fixed.cases.last().executed)
             assertTrue(ws.status(id, actor()).tests!!.complete)
+            val structures = run("arguments.c === 1 ? [] : arguments.c === 2 ? ({}) : ({rows:[], meta:{}})", """[
+                {"input":{"c":1},"expect":{"equals":[]}},
+                {"input":{"c":2},"expect":{"equals":{}}},
+                {"input":{"c":3},"expect":{"path":"rows","equals":[]}},
+                {"input":{"c":3},"expect":{"path":"meta","equals":{}}},
+                {"input":{"c":3},"expect":{"equals":{"meta":{},"rows":[]}}}
+            ]""")
+            assertEquals("PASS", structures.result)
+            val different = run("[]", """[{"input":{"c":1},"expect":{"equals":{}}}]""")
+            assertEquals("ASSERTION_FAILED", different.cases.single().error)
             val storage = run("""
                 evolia.storage.insert("items", {x:arguments.c});
                 evolia.storage.list("items")
@@ -131,6 +143,16 @@ class IsolatedDraftEngineTest {
             assertEquals("NOT_RUN", denied.result)
             assertTrue(denied.cases.single().passed)
             assertEquals("PERMISSION_DENIED", denied.cases.single().error)
+            val caught = "try { evolia.network.get('https://example.invalid') } catch (ignored) {};"
+            val unrelated = run(caught + "throw Error('private')",
+                """[{"input":{"c":0},"expect":{"code":"EXECUTION_FAILED"}}]""").cases.single()
+            assertTrue(unrelated.passed)
+            assertEquals("exception", unrelated.scenario)
+            assertEquals("PERMISSION_DENIED", unrelated.observedCode)
+            val recovered = run(caught + "42", """[{"input":{"c":0},"expect":{"equals":42}}]""").cases.single()
+            assertTrue(recovered.passed)
+            assertNull(recovered.error)
+            assertEquals("network.request", recovered.observedSdk)
             val network = JsonObject(changed + ("permissions" to Json.parseToJsonElement("""["network.request"]""")))
             save("manifest.json", network.toString())
             save("tools/my_tool.js", """

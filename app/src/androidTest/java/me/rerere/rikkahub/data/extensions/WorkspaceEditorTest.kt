@@ -222,7 +222,14 @@ class WorkspaceEditorTest {
         val runtime = ExtensionToolRuntime(context, MiniAppStorageService(repo, registry), ExtensionNetworkService())
         val result = runtime.execute(ExtensionToolRuntime.ToolExecutionRequest(ext.appId, "my_tool",
             """
-            evolia.storage.insert("items",{amount:42});
+            var id = evolia.storage.insert("items",{amount:42,id:"business-id"});
+            var rejected = 0;
+            for (const bad of [undefined,null,[],1,true,"wrong"]) {
+                try { evolia.storage.update("items",id,bad); }
+                catch (err) { if (err.code === "INVALID_ARGUMENTS") rejected++; }
+            }
+            var entry = evolia.storage.listEntries("items").items[0];
+            if (rejected !== 6 || entry.id !== id || entry.data.id !== "business-id") throw Error("contract");
             var spoof = JSON.parse(__evoliaStorageList(JSON.stringify({app_id:"foreign", collection:"items"})));
             ({amount:evolia.storage.list("items").items[0].amount, spoof:spoof.ok})
             """.trimIndent(), JsonObject(emptyMap()), setOf("storage.read", "storage.write")))

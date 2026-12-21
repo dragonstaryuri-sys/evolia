@@ -10,6 +10,9 @@ import kotlinx.serialization.json.*
 import me.rerere.rikkahub.core.data.model.Assistant
 import me.rerere.rikkahub.data.ai.tools.ExtensionAgentTools
 import me.rerere.rikkahub.data.extensions.*
+import me.rerere.rikkahub.data.extensions.development.DevOperationCatalog
+import me.rerere.rikkahub.data.extensions.development.executeWorkspaceOp
+import me.rerere.rikkahub.data.extensions.development.testReceipt
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -17,6 +20,66 @@ class DraftPageEngineTest {
     private val host = InstrumentationRegistry.getInstrumentation().targetContext
     private fun actor() = WorkspaceRequest(WorkspaceOwner("one", "two"), "turn", UUID.randomUUID().toString(), 1) { true }
     private fun array(json: String) = Json.parseToJsonElement(json).jsonArray
+
+    @Test fun splitStarterLoadsAppScriptAndRetainsLedgerRowsAcrossReload() = runBlocking(Dispatchers.IO) {
+        val root = File(host.noBackupFilesDir, "split-ledger-" + UUID.randomUUID())
+        val ws = WorkspaceService(File(root, "source"), File(root, "local"), { null },
+            engine = IsolatedDraftEngine(host), pageEngine = AndroidDraftPageEngine(host) { true })
+        try {
+            val draft = ws.create("A&B <Ledger>", "mini_app", agent = actor())
+            val id = draft.id
+            val manifest = checkNotNull(draft.manifest).copy(storage = ManifestStorage(
+                collections = listOf(ManifestCollection("rows"))))
+            val first = ws.write(id, "manifest.json", Json.encodeToString(manifest), draft.rev, actor())
+            val prefix = """
+                const app = document.getElementById('app');
+                const db = Evolia.storage;
+                app.innerHTML = '<button id="add">+</button><button id="remove">-</button><output id="sum"></output>';
+                async function render() {
+                    const rows = (await db.listEntries('rows',1,100)).items;
+                    const amounts = rows.map(r=>r.data).filter(r=>r.date.startsWith('2026-05')).map(r=>r.amount);
+                    document.querySelector('#sum').textContent = amounts.reduce((a,b)=>a+b,0);
+                }
+            """.trimIndent() + "/*" + "x".repeat(7500) + "*/"
+            val second = ws.write(id, "web/app.js", prefix, first.rev, actor())
+            val third = ws.append(id, "web/app.js", second.rev, """
+                document.querySelector('#add').onclick = async () => {
+                    await db.insert('rows',{date:'2026-04-30',amount:100});
+                    await db.insert('rows',{date:'2026-05-01',amount:50});
+                    await db.insert('rows',{date:'2026-05-10',amount:-12});
+                    await render();
+                };
+                document.querySelector('#remove').onclick = async () => {
+                    const rows = (await db.listEntries('rows',1,100)).items;
+                    await db.delete('rows',rows.find(r=>r.data.amount < 0).id);
+                    await render();
+                };
+                render();
+            """.trimIndent(), actor())
+            assertTrue(third.tree.getValue("web/app.js").size > 8192)
+            val check = ws.checkCandidate(id, third.rev, actor())
+            assertEquals(check.issues.toString(), CheckLevel.PASS, check.level)
+            val plan = array("""[
+                {"action":"assert","selector":"#sum","equals":"0"},
+                {"action":"click","selector":"#add"},
+                {"action":"assert","selector":"#sum","equals":"38"},
+                {"action":"count","collection":"rows","equals":3},
+                {"action":"reload"},
+                {"action":"assert","selector":"#sum","equals":"38"},
+                {"action":"click","selector":"#remove"},
+                {"action":"count","collection":"rows","equals":2},
+                {"action":"reload"},
+                {"action":"assert","selector":"#sum","equals":"50"}
+            ]""")
+            assertTrue(DraftPageTests.valid(plan))
+            val run = ws.testTool(id, third.rev, null, null, actor(), plan)
+            assertEquals(run.cases.toString(), "PASS", run.result)
+            assertTrue(ws.status(id, actor()).tests!!.complete)
+            val preview = ws.requestReview(id, third.rev, null, actor())
+            assertFalse(preview.install)
+            assertEquals("preview", preview.operation)
+        } finally { root.deleteRecursively() }
+    }
 
     @Test fun selectorAliasesCannotProveSavingButAnIndependentReadAfterReloadCan() = runBlocking(Dispatchers.IO) {
         val root = File(host.noBackupFilesDir, "notes-" + UUID.randomUUID())
@@ -162,7 +225,9 @@ class DraftPageEngineTest {
         el("clean").textContent = localStorage.getItem("marker") || "fresh";
         localStorage.setItem("marker","dirty");
         async function render() {
-          const list = await Evolia.storage.list("items");
+          const entries = await Evolia.storage.listEntries("items");
+          if (entries.items.some(entry => !entry.id)) throw Error("missing id");
+          const list = { items: entries.items.map(entry => entry.data) };
           const category = el("filter").value;
           const sum = list.items.filter(row => category === 'all' || row.category === category)
             .reduce((total, row) => total + row.amount, 0);
@@ -190,7 +255,7 @@ class DraftPageEngineTest {
                 Json.parseToJsonElement("""{"collections":[{"name":"items"}]}"""))).toString())
             save("web/index.html", page)
             save("web/ledger.js", script)
-            val sum = "evolia.storage.list('items',1,20).items.reduce((n,r)=>n+r.amount,0)"
+            val sum = "evolia.storage.listEntries('items',1,20).items.reduce((n,r)=>n+r.data.amount,0)"
             save("tools/my_tool.js", "1 + " + sum)
             val check = ws.checkCandidate(id, rev, actor())
             assertEquals(check.issues.toString(), CheckLevel.PASS, check.level)
@@ -211,6 +276,13 @@ class DraftPageEngineTest {
             assertEquals(first.toString(), "FAIL", first.result)
             assertEquals(first.toString(), steps.size + 1, first.cases.size)
             assertTrue(first.cases.dropLast(1).all { it.passed })
+            val receipt = buildJsonObject { testReceipt(first) }
+            assertTrue(receipt.getValue("hint").jsonPrimitive.content.contains("paired tool"))
+            val late = receipt.getValue("first_unmatched").jsonObject
+            assertEquals(JsonPrimitive(steps.size + 1), late["case"])
+            assertEquals(JsonPrimitive("invoke"), late["action"])
+            assertEquals(JsonPrimitive("20"), late["expected"])
+            assertEquals(JsonPrimitive("21"), late["actual"])
             // Clicking a control but checking only an unrelated, unchanged label is still insufficient.
             val unchanged = ws.testTool(id, rev, null, null, actor(), array("""[
                 {"action":"click","selector":"#save"},
@@ -276,6 +348,99 @@ class DraftPageEngineTest {
                 assertEquals(20.0, total(), 0.0)
                 assertEquals(2, repo.countMiniAppData(appId, "items"))
             }
+        } finally { root.deleteRecursively() }
+    }
+
+    /** One operation per response, no hidden writes or shared state between independent tests. */
+    @Test fun installedLedgerCanReachReviewInSixteenOperations() = installedLedger(batch = false)
+
+    @Test fun groupedTestsReachTheSameLedgerReviewInElevenOperations() = installedLedger(batch = true)
+
+    private fun installedLedger(batch: Boolean) = runBlocking(Dispatchers.IO) {
+        val root = File(host.noBackupFilesDir, "ledger-routes-" + UUID.randomUUID())
+        try {
+            val dir = File(root, "installed")
+            val app = "demo.ledger"
+            val manifest = """{"manifest_version":1,"app_id":"$app","name":"Ledger","description":"Budget",
+                "extension_type":"mini_app","version":"1.0.0","frontend":{"entry":"web/index.html"},
+                "storage":{"schema_version":1,"collections":[{"name":"items"}]},
+                "permissions":["storage.read","storage.write"]}"""
+            File(dir, "web").mkdirs()
+            File(dir, "manifest.json").writeText(manifest)
+            File(dir, "web/index.html").writeText(page.replace("""src="ledger.js">""", ">$script"))
+            val base = WorkspaceBase(dir, "1.0.0", ExtensionType.MINI_APP, "stamp")
+            val ws = WorkspaceService(File(root, "source"), File(root, "local"), { if (it == app) base else null },
+                engine = IsolatedDraftEngine(host), pageEngine = AndroidDraftPageEngine(host) { true },
+                installedCatalog = { mapOf(app to base) })
+            var count = 0
+            suspend fun call(op: String, args: JsonObject): JsonObject {
+                val request = buildJsonObject { put("op", op); put("args", args) }
+                assertNull(DevOperationCatalog.validate(request, true, true))
+                count++
+                return executeWorkspaceOp(ws, actor(), op, args)
+            }
+            val target = call("discover", buildJsonObject { put("name", "Ledger") })
+                .getValue("targets").jsonArray.single().jsonObject
+            val opened = call("open", buildJsonObject { put("app_id", target.getValue("app_id")) })
+            val id = opened.getValue("draft")
+            var rev = opened.getValue("rev")
+            suspend fun read(path: String) = call("read", buildJsonObject { put("draft", id); put("path", path) })
+                .getValue("content").jsonPrimitive.content
+            val current = Json.parseToJsonElement(read("manifest.json")).jsonObject
+            assertTrue("storage.insert" in read("web/index.html"))
+            suspend fun write(path: String, text: String) {
+                rev = call("write", buildJsonObject {
+                    put("draft", id); put("rev", rev); put("path", path); put("content", text)
+                }).getValue("rev")
+            }
+            val rows = "evolia.storage.listEntries('items',1,100).items"
+            val sources = mapOf(
+                "add" to "!!evolia.storage.insert('items', {amount:1,category:arguments.category})",
+                "query" to "$rows.length",
+                "sum" to "$rows.filter(r=>r.data.category===arguments.category).reduce((s,r)=>s+r.data.amount,0)"
+            )
+            val tools = sources.keys.map { name -> Json.parseToJsonElement(
+                """{"tool_id":"$name","name":"$name","description":"$name items","entry":"tools/$name.js",
+                    "schema":{"type":"object","properties":{"category":{"type":"string"}},"required":["category"]}}"""
+            ) }
+            write("manifest.json", JsonObject(current + ("tools" to JsonArray(tools))).toString())
+            sources.forEach { (name, source) -> write("tools/$name.js", source) }
+            val checked = call("check", buildJsonObject { put("draft", id); put("rev", rev) })
+            assertTrue(checked.toString(), checked["level"]?.jsonPrimitive?.content in setOf("PASS", "WARN"))
+            fun suite(name: String, expected: String, shared: Boolean = false) = buildJsonObject {
+                val cases = """{"input":{"category":"A"},"expect":{"equals":$expected}}"""
+                put("tool_id", name)
+                if (shared) put("steps", steps)
+                put("cases", if (shared) array("[$cases]") else
+                    array("""[$cases,{"input":{},"expect":{"code":"INVALID_ARGUMENTS"}}]"""))
+            }
+            val plan = listOf(suite("add", "true"), suite("query", "0"), suite("sum", "0"),
+                suite("query", "2", true), suite("sum", "12.5", true))
+            val state = if (batch) {
+                val reply = call("test", buildJsonObject {
+                    put("draft", id); put("rev", rev); put("suites", JsonArray(plan))
+                })
+                val reports = reply.getValue("reports").jsonArray
+                assertEquals(5, reports.size)
+                assertEquals(5, reports.map { it.jsonObject.getValue("run_id") }.distinct().size)
+                for (report in reports) assertEquals(report.toString(), JsonPrimitive("PASS"), report.jsonObject["result"])
+                reply
+            } else {
+                for (test in plan) {
+                    val report = call("test", JsonObject(test + mapOf("draft" to id, "rev" to rev)))
+                    assertEquals(report.toString(), JsonPrimitive("PASS"), report["result"])
+                    assertTrue("coverage_delta" in report)
+                }
+                call("status", buildJsonObject { put("draft", id) })
+            }
+            val suggestion = state.getValue("progress").jsonObject.getValue("proposal_if_inapplicable").jsonObject
+            val proposal = suggestion.getValue("args").jsonObject
+            assertEquals(setOf("tool:add:shared", "tool:add:exception", "tool:query:exception", "tool:sum:exception"),
+                proposal.getValue("exemptions").jsonArray.map { it.jsonPrimitive.content }.toSet())
+            assertEquals(JsonPrimitive("pending"), call("request_install", proposal)["status"])
+            assertEquals(if (batch) 11 else 16, count)
+            assertEquals(4, ws.reviews.value.values.single().acknowledgements.size)
+            assertEquals(manifest, File(dir, "manifest.json").readText())
         } finally { root.deleteRecursively() }
     }
 }
