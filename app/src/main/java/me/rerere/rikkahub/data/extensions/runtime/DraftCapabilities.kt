@@ -12,6 +12,8 @@ internal class DraftCapabilities(
     private val authorize: () -> Unit,
     private val network: suspend (JsonObject, () -> Unit) -> JsonObject = DraftNetwork::fetch,
 ) {
+    var failedMethod: String? = null
+        private set
     var failure: String? = null
         private set
     var external = false
@@ -19,9 +21,18 @@ internal class DraftCapabilities(
 
     suspend fun invoke(method: String, args: JsonObject): JsonObject {
         authorize()
-        val permission = when (method) {
-            "__evoliaStorageGet", "__evoliaStorageList" -> ExtensionPermissions.STORAGE_READ
-            "__evoliaStorageInsert", "__evoliaStorageUpdate", "__evoliaStorageDelete" -> ExtensionPermissions.STORAGE_WRITE
+        val operation = ExtensionStorageCall.entries.find { it.bridge == method }
+        fun denied(code: String): JsonObject {
+            failedMethod = operation?.let { "storage." + it.action } ?: when (method) {
+                "__evoliaRequest" -> "network.request"
+                "__evoliaToast" -> "ui.toast"
+                "__evoliaDialog" -> "ui.dialog"
+                else -> null
+            }
+            failure = code
+            return buildJsonObject { put("ok", false); put("code", code) }
+        }
+        val permission = operation?.permission ?: when (method) {
             "__evoliaRequest" -> ExtensionPermissions.NETWORK_REQUEST
             "__evoliaToast" -> ExtensionPermissions.UI_TOAST
             "__evoliaDialog" -> ExtensionPermissions.UI_DIALOG
@@ -29,26 +40,8 @@ internal class DraftCapabilities(
         }
         if (permission !in permissions || "app_id" in args) return denied("PERMISSION_DENIED")
         fun string(name: String) = requireNotNull((args[name] as? JsonPrimitive)?.takeIf { it.isString }?.content)
-        fun collection() = string("collection")
-        fun data() = requireNotNull(args["data"] as? JsonObject)
         return try {
-            val value = when (method) {
-                "__evoliaStorageGet" -> storage.get(appId, collection(), string("id")) ?: JsonNull
-                "__evoliaStorageList" -> {
-                    val page = args["page"]?.jsonPrimitive?.int ?: 1
-                    val count = args["pageSize"]?.jsonPrimitive?.int ?: 20
-                    require(page in 1..1_000_000)
-                    val result = storage.list(appId, collection(), page, count)
-                    buildJsonObject {
-                        put("items", JsonArray(result.items))
-                        put("page", result.page)
-                        put("pageSize", result.pageSize)
-                        put("total", result.total)
-                    }
-                }
-                "__evoliaStorageInsert" -> JsonPrimitive(storage.insert(appId, collection(), data()))
-                "__evoliaStorageUpdate" -> JsonPrimitive(storage.update(appId, collection(), string("id"), data()))
-                "__evoliaStorageDelete" -> JsonPrimitive(storage.delete(appId, collection(), string("id")))
+            val value = operation?.execute(storage, appId, args) ?: when (method) {
                 "__evoliaRequest" -> {
                     external = true
                     network(args, authorize)
@@ -71,8 +64,4 @@ internal class DraftCapabilities(
         catch (_: Exception) { denied("SDK_CALL_FAILED") }
     }
 
-    private fun denied(code: String): JsonObject {
-        failure = code
-        return buildJsonObject { put("ok", false); put("code", code) }
-    }
 }

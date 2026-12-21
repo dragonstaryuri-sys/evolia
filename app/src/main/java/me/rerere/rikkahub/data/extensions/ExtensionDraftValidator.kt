@@ -198,6 +198,7 @@ object ExtensionDraftValidator {
     internal val SDK_PERMISSION_BY_METHOD: Map<String, String> = mapOf(
         "storage.get" to ExtensionPermissions.STORAGE_READ,
         "storage.list" to ExtensionPermissions.STORAGE_READ,
+        "storage.listEntries" to ExtensionPermissions.STORAGE_READ,
         "storage.insert" to ExtensionPermissions.STORAGE_WRITE,
         "storage.update" to ExtensionPermissions.STORAGE_WRITE,
         "storage.delete" to ExtensionPermissions.STORAGE_WRITE,

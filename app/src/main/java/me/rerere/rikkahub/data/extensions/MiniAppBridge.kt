@@ -214,10 +214,9 @@ class MiniAppBridgeSession(
         replyProxy: JavaScriptReplyProxy,
         callId: Long,
     ) {
-        val collection = params.readString("collection").orEmpty()
-        val recordId = params.readString("id").orEmpty()
-        val isWrite = action in setOf("insert", "update", "delete")
-        val requiredPermission = if (isWrite) ExtensionPermissions.STORAGE_WRITE else ExtensionPermissions.STORAGE_READ
+        val operation = ExtensionStorageCall.entries.find { it.action == action }
+            ?: return replyError(replyProxy, callId, ExtensionToolError.INVALID_ARGUMENTS, ExtensionToolError.INVALID_ARGUMENTS)
+        val requiredPermission = operation.permission
 
         // 每次调用校验 5：权限
         if (!policy.isPermissionAllowed(appId, requiredPermission)) {
@@ -226,44 +225,7 @@ class MiniAppBridgeSession(
             return
         }
 
-        val result: kotlinx.serialization.json.JsonElement = when (action) {
-            "get" -> storage.get(appId, collection, recordId) ?: kotlinx.serialization.json.JsonNull
-            "list" -> {
-                val page = params.readInt("page") ?: 1
-                val pageSize = params.readInt("pageSize") ?: MiniAppStorageService.DEFAULT_PAGE_SIZE
-                val listResult = storage.list(appId, collection, page, pageSize)
-                buildJsonObject {
-                    put("items", JsonInstant.parseToJsonElement(JsonInstant.encodeToString(kotlinx.serialization.json.JsonArray(listResult.items))))
-                    put("total", listResult.total)
-                    put("page", listResult.page)
-                    put("pageSize", listResult.pageSize)
-                }
-            }
-
-            "insert" -> {
-                val data = params["data"] as? JsonObject
-                    ?: return replyError(replyProxy, callId, ExtensionToolError.INVALID_ARGUMENTS, "insert 需要 data 对象")
-                JsonPrimitive(storage.insert(appId, collection, data))
-            }
-
-            "update" -> {
-                val data = params["data"] as? JsonObject
-                    ?: return replyError(replyProxy, callId, ExtensionToolError.INVALID_ARGUMENTS, "update 需要 data 对象")
-                if (recordId.isBlank()) {
-                    return replyError(replyProxy, callId, ExtensionToolError.INVALID_ARGUMENTS, "update 需要 id")
-                }
-                JsonPrimitive(storage.update(appId, collection, recordId, data))
-            }
-
-            "delete" -> {
-                if (recordId.isBlank()) {
-                    return replyError(replyProxy, callId, ExtensionToolError.INVALID_ARGUMENTS, "delete 需要 id")
-                }
-                JsonPrimitive(storage.delete(appId, collection, recordId))
-            }
-
-            else -> return replyError(replyProxy, callId, ExtensionToolError.INVALID_ARGUMENTS, "未知的 storage 方法：$action")
-        }
+        val result = operation.execute(storage, appId, params)
         replyOk(replyProxy, callId, result)
     }
 
@@ -381,6 +343,4 @@ class MiniAppBridgeSession(
     private fun JsonObject.readString(key: String): String? =
         (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
 
-    private fun JsonObject.readInt(key: String): Int? =
-        (this[key] as? JsonPrimitive)?.content?.toIntOrNull()
 }

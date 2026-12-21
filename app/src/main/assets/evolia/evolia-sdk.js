@@ -86,6 +86,9 @@
       list: function (collection, page, pageSize) {
         return call('storage.list', { collection: collection, page: page || 1, pageSize: pageSize || 20 });
       },
+      listEntries: function (collection, page, pageSize) {
+        return call('storage.listEntries', { collection: collection, page: page || 1, pageSize: pageSize || 20 });
+      },
       insert: function (collection, data) { return call('storage.insert', { collection: collection, data: data }); },
       update: function (collection, id, data) {
         return call('storage.update', { collection: collection, id: id, data: data });

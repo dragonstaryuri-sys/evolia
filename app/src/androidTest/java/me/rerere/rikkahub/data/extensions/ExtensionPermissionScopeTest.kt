@@ -1,13 +1,17 @@
 package me.rerere.rikkahub.data.extensions
 
+import androidx.room.withTransaction
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.*
+import me.rerere.rikkahub.core.data.db.entity.ExtensionInstallOperationEntity
 import me.rerere.rikkahub.core.data.db.entity.ExtensionPermissionEntity
 import me.rerere.rikkahub.core.data.model.Assistant
 import me.rerere.rikkahub.data.ai.tools.ExtensionAgentTools
@@ -33,6 +37,62 @@ class ExtensionPermissionScopeTest {
             File(source, path).apply { parentFile!!.mkdirs() }.writeText(text)
         }
         return source
+    }
+
+    @Test fun firstRegistryEmissionReflectsOneCommitIncludingToolSwitchesAndGrants() = runBlocking(Dispatchers.IO) {
+        withExtensionFixture {
+            val source = scaffold(ExtensionType.MINI_APP, ExtensionTemplates.TEMPLATE_MIXED)
+            val initial = installer.installFromDirectory(source, grantNewPermissions = true)
+            val grants = repo.getPermissions(app)
+            assertTrue(grants.isNotEmpty())
+            var last = awaitVersion(initial.version) { it.toolConfigs["my_tool"]?.enable == true }
+            repeat(12) { step ->
+                // Observe the first changed state, just as delivery does. Waiting for all fields
+                // to match the expected outcome here would hide torn registry snapshots.
+                val next = async(start = CoroutineStart.UNDISPATCHED) {
+                    withTimeout(5000) {
+                        registry.installedExtensions.first { entries ->
+                            entries.any { it.appId == app && it != last }
+                        }.single { it.appId == app }
+                    }
+                }
+                val enabled = step % 2 != 0
+                val stamp = initial.updatedAt + step + 1
+                db.withTransaction {
+                    repo.upsertExtension(initial.copy(updatedAt = stamp))
+                    repo.setToolEnable(app, "my_tool", enabled, stamp)
+                    repo.upsertPermissions(grants.map { it.copy(granted = enabled, updatedAt = stamp) })
+                }
+                val observed = next.await()
+                val label = "commit=$step tool=${observed.toolConfigs["my_tool"]?.enable} grants=${observed.grantedKeys.size}"
+                assertEquals(label, stamp, observed.updatedAt)
+                assertEquals(label, enabled, observed.toolConfigs.getValue("my_tool").enable)
+                assertEquals(label, if (enabled) grants.size else 0, observed.grantedKeys.size)
+                val expected = if (enabled) ToolCallCheck.OK else ToolCallCheck.TOOL_DISABLED
+                assertEquals(label, expected, registry.checkToolCallable(app, "my_tool", setOf(app)))
+                last = observed
+            }
+        }
+    }
+
+    @Test fun journalOnlyRollbackRestoresTheDisabledToolWithoutReinstalling() = runBlocking(Dispatchers.IO) {
+        withExtensionFixture {
+            val source = scaffold(ExtensionType.MINI_APP, ExtensionTemplates.TEMPLATE_MIXED)
+            val initial = installer.installFromDirectory(source, grantNewPermissions = true)
+            awaitVersion(initial.version) { it.toolConfigs["my_tool"]?.enable == true }
+            // Each change below affects only one table, including the simulated rollback.
+            repo.setToolEnable(app, "my_tool", false, initial.updatedAt + 1)
+            val disabled = awaitVersion(initial.version) { it.toolConfigs["my_tool"]?.enable == false }
+            val operation = ExtensionInstallOperationEntity(
+                operationId = "pending", appId = app, operationType = "UPDATE",
+                operationState = ExtensionInstallOperationState.PREPARING, createdAt = 1, updatedAt = 1,
+            )
+            repo.upsertInstallOperation(operation)
+            withTimeout(5_000) { registry.installedExtensions.first { list -> list.none { it.appId == app } } }
+            repo.deleteInstallOperation(operation.operationId)
+            assertEquals(disabled, awaitVersion(initial.version))
+            assertEquals(ToolCallCheck.TOOL_DISABLED, registry.checkToolCallable(app, "my_tool", setOf(app)))
+        }
     }
 
     @Test fun mixedAppRejectsUndeclaredPageAndScopesEditorAndZipConsent() = runBlocking(Dispatchers.IO) {

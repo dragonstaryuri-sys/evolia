@@ -49,9 +49,10 @@ class InMemoryMiniAppStorage(
                 .asReversed()
             val total = items.size
             val from = (safePage - 1) * safeSize
-            val pageItems = items.drop(from).take(safeSize).map { it.value }
+            val pageItems = items.drop(from).take(safeSize)
             MiniAppStorage.PageResult(
-                items = pageItems,
+                items = pageItems.map { it.value },
+                recordIds = pageItems.map { it.key.substringAfter('/') },
                 total = total,
                 page = safePage,
                 pageSize = safeSize,

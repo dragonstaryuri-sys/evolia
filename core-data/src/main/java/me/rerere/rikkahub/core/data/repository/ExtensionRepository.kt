@@ -2,6 +2,7 @@ package me.rerere.rikkahub.core.data.repository
 
 import kotlinx.coroutines.flow.Flow
 import me.rerere.rikkahub.core.data.db.dao.ExtensionDAO
+import me.rerere.rikkahub.core.data.db.dao.ExtensionRegistration
 import me.rerere.rikkahub.core.data.db.dao.MiniAppDataDAO
 import me.rerere.rikkahub.core.data.db.dao.MiniAppVersionDAO
 import me.rerere.rikkahub.core.data.db.dao.ExtensionToolConfigDAO
@@ -27,6 +28,8 @@ class ExtensionRepository(
     fun observeAllExtensions(): Flow<List<ExtensionEntity>> = extensionDAO.observeAll()
 
     fun observeSettledExtensions(): Flow<List<ExtensionEntity>> = extensionDAO.observeSettledExtensions()
+
+    fun observeRegistry(): Flow<List<ExtensionRegistration>> = extensionDAO.observeRegistry()
 
     suspend fun getAllExtensions(): List<ExtensionEntity> = extensionDAO.getAll()
 

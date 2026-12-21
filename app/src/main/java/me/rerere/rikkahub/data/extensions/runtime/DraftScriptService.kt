@@ -32,7 +32,7 @@ internal object ScriptWire {
     const val FINISH = 5
     const val MAX_TEXT = 48 * 1024
     const val MAX_CALLS = 128
-    val methods = listOf("__evoliaRequest", "__evoliaStorageGet", "__evoliaStorageList", "__evoliaStorageInsert",
+    val methods = listOf("__evoliaRequest", "__evoliaStorageGet", "__evoliaStorageList", "__evoliaStorageListEntries", "__evoliaStorageInsert",
         "__evoliaStorageUpdate", "__evoliaStorageDelete", "__evoliaToast")
 }
 
@@ -78,6 +78,8 @@ class DraftScriptService : Service() {
                             else value.length <= ScriptWire.MAX_TEXT
                         if (fits) reply(caller, value, null)
                         else reply(caller, null, "OUTPUT_LIMIT")
+                    } catch (e: Rejected) {
+                        reply(caller, null, e.code)
                     } catch (_: QuickJSException) {
                         reply(caller, null, if (arguments == null) "JS_SYNTAX" else "EXECUTION_FAILED")
                     } catch (_: Throwable) {
@@ -107,6 +109,8 @@ class DraftScriptService : Service() {
         } catch (_: Exception) { stop() }
     }
 
+    private class Rejected(val code: String) : Exception()
+
     private fun run(source: String, args: String?, caller: Messenger): String {
         QuickJSLoader.init()
         val context = QuickJSContext.create()
@@ -132,9 +136,16 @@ class DraftScriptService : Service() {
                     }
                 })
             }
-            val code = ExtensionSdkPrelude.SDK_PRELUDE + "\nglobalThis.arguments = Object.freeze(JSON.parse(" +
+            val program = "globalThis.arguments = Object.freeze(JSON.parse(" +
                 JsonPrimitive(args).toString() + "));\n" + source + "\n;"
-            return when (val value = context.evaluate(code)) {
+            val value = try {
+                context.evaluate(ExtensionSdkPrelude.diagnosticScript(program))
+            } catch (failure: QuickJSException) {
+                val code = runCatching { context.evaluate("__evoliaUncaught") as? String }.getOrNull()
+                if (code != null && code in DraftToolTests.errorCodes) throw Rejected(code)
+                throw failure
+            }
+            return when (value) {
                 null -> JsonNull.toString()
                 is JSObject -> context.stringify(value)
                 is Number -> JsonPrimitive(value).toString()

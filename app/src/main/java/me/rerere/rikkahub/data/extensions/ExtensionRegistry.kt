@@ -6,8 +6,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.sync.Mutex
@@ -78,20 +76,11 @@ class ExtensionRegistry(
      * 删除且孤儿清理尚未运行）时跳过该扩展并记日志。
      */
     val installedExtensions: StateFlow<List<InstalledExtension>> =
-        combine(
-            repository.observeSettledExtensions(),
-            repository.observeAllToolConfigs(),
-            repository.observeAllPermissions(),
-        ) { extensions, toolConfigs, _ ->
-            extensions to toolConfigs
-        }
-            .map { (extensions, toolConfigs) ->
+        repository.observeRegistry()
+            .map { rows ->
                 withContext(Dispatchers.IO) {
-                    // combine can pair a new installation with a previous version's unscoped rows.
-                    // Read a fresh table snapshot after the installed set has been emitted.
-                    val byApp = repository.observeAllPermissions().first().groupBy { it.appId }
-                    extensions.mapNotNull { entity ->
-                        buildInstalledExtension(entity, toolConfigs, byApp[entity.appId].orEmpty())
+                    rows.mapNotNull { row ->
+                        buildInstalledExtension(row.extension, row.toolConfigs, row.permissions)
                     }
                 }
             }
@@ -244,7 +233,7 @@ class ExtensionRegistry(
 
     /**
      * 判定某个 Tool 是否可被某助手调用（执行期完整复查）。
-     * 状态与权限均取自快照（Room Flow 实时驱动，等同最新库态）。
+     * 状态与权限取自同一事务快照。Flow 异步刷新，实际执行前仍需复核库态。
      *
      * @param assistantEnabledMiniAppIds 该助手已启用的 Mini App 集合
      * @param assistantEnabledToolExtensionIds 该助手已启用的 Tool 类扩展集合（2026-11-18 需求升级）

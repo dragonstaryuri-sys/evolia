@@ -135,7 +135,7 @@ class ExtensionToolRuntime(
                 success = false,
                 data = null,
                 errorCode = ExtensionToolError.EXECUTION_FAILED,
-                errorMessage = e.message ?: "工具执行失败",
+                errorMessage = ExtensionToolError.EXECUTION_FAILED,
                 logs = logs.toList(),
             )
         } finally {
@@ -176,9 +176,9 @@ class ExtensionToolRuntime(
                 // 注入调用参数（详设 9.5 统一调用结构）：工具脚本在顶层通过
                 // `arguments` 标识符读取 Agent 传入的参数。SDK_PRELUDE 是 IIFE，
                 // 挂在 globalThis 上不会污染其闭包作用域。
-                append("globalThis.arguments = Object.freeze(")
-                append(JsonInstant.encodeToString(request.arguments))
-                appendLine(");")
+                append("globalThis.arguments = Object.freeze(JSON.parse(")
+                append(JsonPrimitive(request.arguments.toString()).toString())
+                appendLine("));")
                 appendLine(request.entrySource)
                 appendLine(";")
             }
@@ -196,7 +196,7 @@ class ExtensionToolRuntime(
                 success = false,
                 data = null,
                 errorCode = ExtensionToolError.EXECUTION_FAILED,
-                errorMessage = "JS 执行错误：${e.message?.take(500)}",
+                errorMessage = ExtensionToolError.EXECUTION_FAILED,
                 logs = logs.toList(),
             )
         } catch (e: Throwable) {
@@ -204,7 +204,7 @@ class ExtensionToolRuntime(
                 success = false,
                 data = null,
                 errorCode = ExtensionToolError.EXECUTION_FAILED,
-                errorMessage = "工具执行异常：${e.javaClass.simpleName} ${e.message?.take(300)}",
+                errorMessage = ExtensionToolError.EXECUTION_FAILED,
                 logs = logs.toList(),
             )
         } finally {
@@ -304,84 +304,20 @@ class ExtensionToolRuntime(
             }
         }
 
-        native("__evoliaStorageGet") { raw ->
-            if (ExtensionPermissions.STORAGE_READ !in permissions) {
-                return@native errorEnvelope(
-                    ExtensionToolError.PERMISSION_DENIED,
-                    "当前扩展未获得 storage.read 权限"
-                )
-            }
-            handleStorage(request.appId, raw) { appId, collection, recordId, data ->
-                val item = storage.get(appId, collection, recordId)
-                okEnvelope(item)
-            }
-        }
-
-        native("__evoliaStorageList") { raw ->
-            if (ExtensionPermissions.STORAGE_READ !in permissions) {
-                return@native errorEnvelope(
-                    ExtensionToolError.PERMISSION_DENIED,
-                    "当前扩展未获得 storage.read 权限"
-                )
-            }
-            handleStorage(request.appId, raw) { appId, collection, _, _ ->
+        for (operation in ExtensionStorageCall.entries) {
+            native(operation.bridge) { raw ->
+                if (operation.permission !in permissions) {
+                    return@native errorEnvelope(ExtensionToolError.PERMISSION_DENIED, ExtensionToolError.PERMISSION_DENIED)
+                }
                 val params = runCatching { JsonInstant.parseToJsonElement(raw) as? JsonObject }.getOrNull()
-                    ?: JsonObject(emptyMap())
-                val page = (params["page"] as? JsonPrimitive)?.let { it.content.toIntOrNull() } ?: 1
-                val size = (params["pageSize"] as? JsonPrimitive)?.let { it.content.toIntOrNull() }
-                    ?: MiniAppStorageService.DEFAULT_PAGE_SIZE
-                val result = storage.list(appId, collection, page, size)
-                okEnvelope(
-                    JsonInstant.parseToJsonElement(
-                        JsonInstant.encodeToString(
-                            buildJsonObject {
-                                put("items", kotlinx.serialization.json.JsonArray(result.items))
-                                put("total", result.total)
-                                put("page", result.page)
-                                put("pageSize", result.pageSize)
-                            }
-                        )
-                    )
-                )
-            }
-        }
-
-        native("__evoliaStorageInsert") { raw ->
-            if (ExtensionPermissions.STORAGE_WRITE !in permissions) {
-                return@native errorEnvelope(
-                    ExtensionToolError.PERMISSION_DENIED,
-                    "当前扩展未获得 storage.write 权限"
-                )
-            }
-            handleStorage(request.appId, raw) { appId, collection, _, data ->
-                val recordId = storage.insert(appId, collection, data)
-                okEnvelope(JsonPrimitive(recordId))
-            }
-        }
-
-        native("__evoliaStorageUpdate") { raw ->
-            if (ExtensionPermissions.STORAGE_WRITE !in permissions) {
-                return@native errorEnvelope(
-                    ExtensionToolError.PERMISSION_DENIED,
-                    "当前扩展未获得 storage.write 权限"
-                )
-            }
-            handleStorage(request.appId, raw) { appId, collection, recordId, data ->
-                val updated = storage.update(appId, collection, recordId, data)
-                okEnvelope(JsonPrimitive(updated))
-            }
-        }
-
-        native("__evoliaStorageDelete") { raw ->
-            if (ExtensionPermissions.STORAGE_WRITE !in permissions) {
-                return@native errorEnvelope(
-                    ExtensionToolError.PERMISSION_DENIED,
-                    "当前扩展未获得 storage.write 权限"
-                )
-            }
-            handleStorage(request.appId, raw) { appId, collection, recordId, _ ->
-                val deleted = storage.delete(appId, collection, recordId)
-                okEnvelope(JsonPrimitive(deleted))
+                    ?: return@native errorEnvelope(ExtensionToolError.INVALID_ARGUMENTS, ExtensionToolError.INVALID_ARGUMENTS)
+                try {
+                    okEnvelope(operation.execute(storage, request.appId, params))
+                } catch (e: MiniAppStorage.StorageException) {
+                    errorEnvelope(e.code, e.code)
+                } catch (_: Exception) {
+                    errorEnvelope(ExtensionToolError.SDK_CALL_FAILED, ExtensionToolError.SDK_CALL_FAILED)
+                }
             }
         }
 
@@ -400,52 +336,6 @@ class ExtensionToolRuntime(
                 }
             }
             okEnvelope(kotlinx.serialization.json.JsonNull)
-        }
-    }
-
-    private suspend fun handleStorage(
-        appId: String,
-        raw: String,
-        handler: suspend (appId: String, collection: String, recordId: String, data: JsonObject) -> String,
-    ): String {
-        val params = runCatching { JsonInstant.parseToJsonElement(raw) as? JsonObject }.getOrNull()
-            ?: return JsonInstant.encodeToString(
-                buildJsonObject {
-                    put("ok", false)
-                    put("code", ExtensionToolError.INVALID_ARGUMENTS)
-                    put("message", "参数必须是对象")
-                }
-            )
-        val collection = (params["collection"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
-        val recordId = (params["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
-        val data = (params["data"] as? JsonObject) ?: JsonObject(emptyMap())
-        if ("app_id" in params || collection.isBlank()) {
-            return JsonInstant.encodeToString(
-                buildJsonObject {
-                    put("ok", false)
-                    put("code", ExtensionToolError.INVALID_ARGUMENTS)
-                    put("message", ExtensionToolError.INVALID_ARGUMENTS)
-                }
-            )
-        }
-        return try {
-            handler(appId, collection, recordId, data)
-        } catch (e: MiniAppStorage.StorageException) {
-            JsonInstant.encodeToString(
-                buildJsonObject {
-                    put("ok", false)
-                    put("code", e.code)
-                    put("message", e.message ?: "存储操作失败")
-                }
-            )
-        } catch (e: Exception) {
-            JsonInstant.encodeToString(
-                buildJsonObject {
-                    put("ok", false)
-                    put("code", ExtensionToolError.SDK_CALL_FAILED)
-                    put("message", e.message ?: "存储操作失败")
-                }
-            )
         }
     }
 }
