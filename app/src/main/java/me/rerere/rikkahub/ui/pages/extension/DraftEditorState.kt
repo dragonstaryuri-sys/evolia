@@ -19,6 +19,7 @@ internal fun workspaceErrorText(failure: Throwable): Int = when ((failure as? Wo
     WorkspaceError.REV_CONFLICT, WorkspaceError.EDITOR_BUSY -> R.string.workspace_conflict
     WorkspaceError.BASE_CHANGED -> R.string.workspace_base_changed
     WorkspaceError.REVIEW_REQUIRED -> R.string.extension_dev_review_required
+    WorkspaceError.RUN_IN_PROGRESS -> R.string.workspace_wait_test
     WorkspaceError.INVALID_PATH, WorkspaceError.NOT_TEXT -> R.string.workspace_invalid_path
     WorkspaceError.INVALID_MANIFEST -> R.string.workspace_invalid_manifest
     WorkspaceError.NOT_FOUND -> R.string.extension_draft_missing

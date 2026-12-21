@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.data.extensions
 
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -281,6 +282,8 @@ internal class WorkspaceDisk(
     private fun pointer(owner: WorkspaceOwner) =
         File(local, "active/${workspaceKey(owner.assistant, owner.conversation)}.json")
 
+    // Changes of ownership (including takeover and journal recovery) need not change the file revision.
+    val bindingChanges = MutableStateFlow(0L)
     fun task(id: String): WorkspaceTask? = read(taskFile(id))
     fun receipt(agent: WorkspaceRequest): WorkspaceReceipt? = read(receiptFile(agent.invocation))
     fun active(owner: WorkspaceOwner): String? = read<String>(pointer(owner))
@@ -289,6 +292,7 @@ internal class WorkspaceDisk(
     }
     fun bind(task: WorkspaceTask) {
         atomicText(taskFile(task.draft), JsonInstant.encodeToString(task))
+        bindingChanges.value++
         activate(task)
     }
 
@@ -297,10 +301,10 @@ internal class WorkspaceDisk(
     }
 
     fun unbind(id: String) {
-        task(id)?.let { previous ->
-            if (active(previous.owner) == id) remove(pointer(previous.owner))
-        }
+        val previous = task(id) ?: return
+        if (active(previous.owner) == id) remove(pointer(previous.owner))
         remove(taskFile(id))
+        bindingChanges.value++
     }
 
     fun record(receipt: WorkspaceReceipt) {

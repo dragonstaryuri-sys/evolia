@@ -211,7 +211,9 @@ class ExtensionCreator(
 
     suspend fun deleteDraft(draftId: String, expectedRev: Long) = workspace.deleteDraft(draftId, expectedRev)
 
-    suspend fun validate(draftId: String, expectedRev: Long) = workspace.validate(draftId, expectedRev) { dir, snapshot ->
+    suspend fun validate(draftId: String, expectedRev: Long, forInstall: Boolean = false) = workspace.validate(
+        draftId, expectedRev, forInstall,
+    ) { dir, snapshot ->
         val manifest = snapshot.manifest ?: throw WorkspaceException(WorkspaceError.INVALID_MANIFEST)
         ExtensionDraftValidator.validate(
             manifest = manifest,

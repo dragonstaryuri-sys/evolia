@@ -188,7 +188,7 @@ stateDiagram-v2
 | 对象 | 关键字段 | 保存与失效 |
 |---|---|---|
 | `WorkspaceMeta` | 原有 version、baseAppId、baseVersion、updatedAt、lastValidation，新增格式版本、固定 appId、类型、rev、来源指纹 | 保持旧字段可读。旧草稿首次载入核对清单与安装态，未能确定来源时只读待接管。不能由模型修改元数据。 |
-| `DevTask` | taskId、draftId、ownerAssistantId、originConversationId、lastRev、lastStep、needsUserAction、updatedAt | 本机私有记录，可恢复。不进入草稿、发布包或聊天正文。跨会话或换助手需显式接管。 |
+| `WorkspaceTask` | taskId、draft、owner.assistant、owner.conversation、rev、digest | 本机私有记录，可恢复。不进入草稿、发布包或聊天正文。跨会话或换助手需显式接管。 |
 | `Candidate` | candidateId、draftId、rev、appId、类型、版本、baseFingerprint、fileDigest、policyVersion、manifest 摘要 | 本机只读候选。摘要相同可复用内容。授权必须匹配全部身份。文件丢失后重新生成并校验。 |
 | `RunEvidence` | runId、候选、runnerVersion、SDK 版本、环境标签、用例摘要、预期、实际、耗时、状态、截断 | 本机只存脱敏结果。用例或环境变化按分项失效。源码变化令全部运行和旧确认失效。 |
 | `PendingDecision` | requestId、种类、请求来源、候选、资源范围、授权代次、过期时间、消费状态 | UI 宿主生成。持久化待处理事实，不落密钥、可重放许可或敏感原始值。进程重启尚未提交的决定重新确认。 |
@@ -197,9 +197,17 @@ stateDiagram-v2
 **并发和恢复约定**
 
 - 调用标识由宿主组合会话、回合和稳定 toolCallId，缺失时在第一次分发前生成并关联调用记录。同标识异参数拒绝。不同调用 ID 的重试还需修订约束、草稿绑定、未决请求去重及单次授权。未确定是否生效的联网写操作返回 `OUTCOME_UNKNOWN`，不自动重发。
-- 首版每个会话仅有一个活动草稿指针，可显式切换。每个已安装 appId 延续一个活动工作区的惯例。遇到人工作业时可选择接管或保留并停止本次编辑。跨会话引用先验证归属，不因能猜到 ID 就允许读取。
+- 每个会话仅有一个活动草稿指针，可显式切换。每个已安装 appId 延续一个活动工作区的惯例。遇到人工作业时可选择接管或保留并停止本次编辑。跨会话引用先验证归属，不因能猜到 ID 就允许读取。
 - 任务记录、工作日志、候选和报告位于 `noBackupFilesDir/extension-dev/`，分区保存，不存原始凭证。配置依据见 [Android Context](https://developer.android.com/reference/android/content/Context#getNoBackupFilesDir())。WebDAV 使用自定义打包规则，需要单独排除。工作区仍在现有位置。
 - 中断、取消、工具轮次用尽、切换主助手都保留最后已提交的草稿。恢复时检查归属、修订、基础版本、运行器版本和正式安装记录。失效的证据标为过期，未完成的测试标为中断。未判明的发布进入对账。用户拒绝安装后可继续编辑。
+
+### 编辑器中的草稿归属
+
+编辑器标题下方显示绑定的助手和会话，点按可查看操作说明。切换活动草稿或关闭开发开关不会清除绑定。只查看、预览、单独校验或在没有修改时点击保存，也不会解除绑定。
+
+- 绑定期间手动安装会返回 `REVIEW_REQUIRED`。可回到原会话完成测试并请求安装，或在编辑器修改内容并成功保存。自动保存同样生效。
+- 原会话已删除时，点按编辑器顶部的“解除绑定”并确认，无需修改或删除草稿。原任务失去访问权，挂起的测试和安装请求失效，文件和修订不变。随后可重新校验并手动安装。
+- 空标题仍是有效会话。会话查询失败时不提供解绑。会话恢复、草稿已转交或修订变化时，旧确认不能解除当前绑定。此入口仅供用户操作，`ext_dev` 不提供解绑指令。
 
 ## 4. 错误与 UI
 

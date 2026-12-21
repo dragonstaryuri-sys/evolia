@@ -266,7 +266,7 @@ private fun DraftEditorScreen(
 
     fun validate(install: Boolean) = submit {
         validatedRev = editor.rev
-        val result = creator.validate(draftId, validatedRev)
+        val result = creator.validate(draftId, validatedRev, forInstall = install)
         if (install && result.errors.isEmpty() && result.warnings.isEmpty()) installAfterChecks()
         else validationUi = ValidationUi(result.errors, result.warnings, install && result.errors.isEmpty())
     }
@@ -441,7 +441,10 @@ private fun DraftEditorScreen(
     editor.failure?.let { failure ->
         AlertDialog(
             onDismissRequest = { editor.failure = null },
-            title = { Text(stringResource(R.string.extension_editor_fallback_title)) },
+            title = {
+                Text(stringResource(if (failure == R.string.extension_dev_review_required)
+                    R.string.workspace_binding_title else R.string.extension_editor_fallback_title))
+            },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     Text(stringResource(failure))
@@ -530,6 +533,7 @@ private fun DraftEditorScreen(
         },
     ) { padding ->
         ImeAwareEditorColumn(modifier = Modifier.fillMaxSize().padding(padding)) {
+            if (draftMeta != null) DraftBindingRow(draftId, editor, creator.workspace)
             recipient?.let { target ->
                 TextButton(onClick = { shareWith = target }) { Text(stringResource(R.string.workspace_share_asset)) }
             }

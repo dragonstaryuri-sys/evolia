@@ -116,6 +116,8 @@ Agent 新建默认 Mini App 时，`ExtensionTemplates.splitMiniApp` 提供独立
 
 `discover` 按可二开的安装版本及草稿列出身份摘要。`open` 请求接管时绑定申请会话与当前修订，同名或冲突时须明确目标。人工编辑和对话开发共享 `ExtensionCreator` 持有的工作区服务。助手与会话身份来自宿主，独立于草稿文件。写入按加载时的修订提交，发生冲突时人工编辑器保留输入。工作区摘要用于核对写入中断后的文件状态。安装和导出均排除 `workspace.json`。
 
+编辑器的 `DraftBindingRow` 订阅 `WorkspaceService.observeBinding`，同一修订上的会话接管也会刷新。助手名来自本机设置，原会话标题由 `ConversationRepository.observeConversationTitle` 只查询对应行的标题列。会话缺失时经用户确认，`releaseDeletedConversation` 在工作区锁内核对原任务、修订和文件摘要，重新查库并拒绝有未保存输入或正在测试的草稿。解绑清理当前任务的访问、候选与待审请求，保留文件和修订，其他草稿的活动指针不变。手动安装仍须通过校验、内容比对和权限确认。
+
 清单写入通过 `WorkspaceService.mutate` 校验本次提交。解码失败时，`ManifestValidator` 按 `ExtensionManifest` 的序列化描述定位字段，身份不匹配由工作区定位。失败时文件和修订保持不变。`WorkspaceOperations` 在保存后检查清单和各工具的权限声明，提示超出白名单的字段。完整包校验仍以 `check` 的候选快照为准。诊断格式见[开发协议](extension-development/protocol.md#4-错误与-ui)。
 
 `ext_dev` 的设备回放使用合成数据。文本分页绑定任务和修订，资源引用由宿主签发并绑定原始文件摘要。`check` 先在锁内复制并核对文件清单，随后在锁外校验只读副本，最后重新核对任务、修订和摘要。缺少必需检查时返回 `NOT_RUN`。静态结果不等同于运行、安装或授权记录。

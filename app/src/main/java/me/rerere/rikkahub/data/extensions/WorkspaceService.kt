@@ -6,6 +6,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -26,6 +28,7 @@ import java.io.IOException
 import java.nio.charset.CharacterCodingException
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.uuid.Uuid
 
 internal data class WorkspaceBase(val dir: File, val version: String, val type: String, val stamp: String)
 internal data class WorkspaceTakeover(
@@ -118,6 +121,31 @@ internal class WorkspaceService(
     }.sortedByDescending { it.updatedAt }
 
     suspend fun list() = locked { drafts() }
+
+    /** Host editor only. Binding persists independently of the active pointer and development switch. */
+    fun observeBinding(id: String) = disk.bindingChanges.map {
+        locked {
+            disk.dir(id)
+            disk.task(id)?.also { workspaceCheck(it.draft == id, WorkspaceError.RECOVERY_REQUIRED) }
+        }
+    }.distinctUntilChanged()
+
+    /** Recheck the exact displayed task, including same-revision takeovers, before manual release. */
+    suspend fun releaseDeletedConversation(expected: WorkspaceTask, title: suspend (Uuid) -> String?): Boolean = locked {
+        val id = expected.draft
+        val current = load(id)
+        if (disk.task(id) != expected || current.rev != expected.rev ||
+            current.meta.fileDigest != expected.digest) return@locked false
+        workspaceCheck(id !in testing, WorkspaceError.RUN_IN_PROGRESS)
+        // A failed lookup propagates. Only absence of a row permits release, never a blank title.
+        if (title(Uuid.parse(expected.owner.conversation)) != null) return@locked false
+        currentCoroutineContext().ensureActive()
+        clean(id)
+        disk.unbind(id)
+        invalidate(id)
+        sources.values.removeAll { it.taskId == expected.taskId }
+        true
+    }
 
     private suspend fun targets(
         agent: WorkspaceRequest, drafts: List<DraftMeta>, exportOnly: Boolean = false,
@@ -584,11 +612,13 @@ internal class WorkspaceService(
         } }
     }
 
-    suspend fun validate(id: String, expectedRev: Long, check: (File, WorkspaceSnapshot) -> ExtensionDraftValidator.Result) =
+    suspend fun validate(id: String, expectedRev: Long, forInstall: Boolean = false,
+        check: (File, WorkspaceSnapshot) -> ExtensionDraftValidator.Result) =
         locked {
             val current = load(id)
             current.expect(expectedRev)
             clean(id)
+            if (forInstall) workspaceCheck(disk.task(id) == null, WorkspaceError.REVIEW_REQUIRED)
             val dir = disk.dir(id)
             val checked = check(dir, current)
             val problem = if (current.meta.baseAppId != null && current.manifest != null && checked.errors.isEmpty()) {
