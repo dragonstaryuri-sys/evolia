@@ -100,6 +100,41 @@ if (!Array.isArray(globalThis.arguments.readback)) run(arguments);
 
 **响应约定**　所有操作带 `status`。`ok` 表示本次请求成功，具体校验和运行结果读 `level` 或 `result`。`pending` 带 `request_id` 和待处理动作，`conflict` 或 `error` 带稳定的 `code`、字段和允许的下一步。协议中的具体状态码独立于 UI 翻译。`test` 可以返回 `result=FAIL`，不得只读取外层调用成功标记。`request_install` 的终态必须以宿主回执为准。
 
+### 联合自测最小示例
+
+先用 `open(type="mini_app",name="Shared",template="mixed_miniapp")` 建立草稿。沿用模板的 `app_id`、版本、`my_tool` 和读写权限。用 `patch` 将 `manifest.json` 的 `storage.collections` 从空数组改成 `[{"name":"records"}]`，按读取到的唯一上下文定位。每次修改成功后用最新修订号。
+
+将 `web/index.html` 写成以下页面。
+
+```html
+<!doctype html>
+<meta charset="utf-8">
+<button id="save">Save</button><output id="state"></output>
+<script>
+document.querySelector('#save').onclick = async () => {
+  await window.Evolia.storage.insert('records', {n: 7})
+  document.querySelector('#state').textContent = 'saved'
+}
+</script>
+```
+
+将 `tools/my_tool.js` 写成以下同步脚本。页面和工具都可用 `listEntries`。修改或删除记录时使用 `entry.id`，无须回填业务字段。
+
+```js
+const entry = evolia.storage.listEntries('records', 1, 1).items[0]
+entry ? entry.data : null
+```
+
+执行 `check(draft,rev)` 后，将下例中的 `DRAFT` 和 `4` 换成已检查草稿的真实标识和修订号。若有警告先检查内容。
+
+```json
+{"op":"test","args":{"draft":"DRAFT","rev":4,"steps":[{"action":"click","selector":"#save"},{"action":"assert","selector":"#state","equals":"saved"}],"tool_id":"my_tool","cases":[{"input":{},"expect":{"path":"n","equals":7}}]}}
+```
+
+同组页面先写入，随后一条工具用例在自己写入前读到该集合的非空数据。检查 `result=PASS`、工具用例的 `shared_read=true` 以及当前覆盖清单是否已消除 `tool:my_tool:shared`。这只证明本次临时存储的读写。单独的工具用例互相隔离。正式库读写及旧数据保留需安装后独立验证。
+
+离线自测参数组合错误时查看 `test_forms` 和 `example`。对能定位的错误，`suite_number`、`step_number` 和 `case_number` 从 1 开始计数。若单组首屏未见失败，先读 `first_unmatched`，再按游标翻页。若当前候选仍欠失败用例，`progress.missing_suite_count` 与 `first_failed_suite` 提供核对起点。可用 `report(draft,run_id)` 查原始失败的可用摘要，用同一 `suite_id` 复测。新增通过的测试不会消掉原失败。改动断言后仍须用户审阅。
+
 ### 一条可以测试的对话
 
 ```json
@@ -165,6 +200,10 @@ stateDiagram-v2
 - 中断、取消、工具轮次用尽、切换主助手都保留最后已提交的草稿。恢复时检查归属、修订、基础版本、运行器版本和正式安装记录。失效的证据标为过期，未完成的测试标为中断。未判明的发布进入对账。用户拒绝安装后可继续编辑。
 
 ## 4. 错误与 UI
+
+- `patch` 返回 `NO_UNIQUE_MATCH` 时，`reason=NO_MATCH` 表示未匹配，`MULTIPLE_MATCHES` 表示重复匹配。前者重新读取并保留空白，后者增加唯一上下文。两者均未写入。单次文本字段超过限制时对照 `utf8_bytes` 和 `max_utf8_bytes`，不能只数字符。
+- 非法工具用例给出 `pointer`，如 `/args/suites/1/cases/0/expect/code`，对应第 2 组第 1 条。返回的 `allowed_codes` 来自实际校验器。Schema 拒绝发生在执行前，匹配 `INVALID_ARGUMENTS`。代码自己返回错误对象要断言对象内容。只有实际脚本异常才用 `EXECUTION_FAILED`。
+- 新增通过组不能替代原失败。先查 `progress.first_failed_suite` 或翻页查 `status(draft).tests.failed_suites`，再用 `report(draft,run_id)` 查看原始失败。修复后以当前修订、原 `suite_id`、原工具和相同的页面模式重测。混合组的 `case_number` 从工具用例开始计数，`step_number` 从页面步骤开始计数。换断言仍须用户审阅，场景豁免不能代替修复失败。
 
 | 返回状态或错误 | 处理方式 |
 |---|---|

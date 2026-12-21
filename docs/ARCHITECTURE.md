@@ -87,7 +87,7 @@
 | 统一沙盒命令工具 `sandbox_command` | `AGENTS.md` §6（解析器 / 安全层 / 执行器） |
 | 桌面浮岛小组件与关系记忆 | `AGENTS.md` §7（Glance / 纪念日 / 每日寄语 / 里程碑） |
 | 主助手扩展开发 | [AGENTS.md 第 8 节](../AGENTS.md#8-主助手扩展开发与安装恢复) · [实施与验收](extension-development/delivery.md) |
-| 扩展安装与恢复 | `ExtensionInstaller` → `ExtensionRules.decideRecovery` → `ExtensionDAO.observeSettledExtensions` → `ExtensionRegistry` |
+| 扩展安装与恢复 | `ExtensionInstaller` → `ExtensionRules.decideRecovery` → `ExtensionDAO.observeRegistry` → `ExtensionRegistry` |
 | 人工编辑与 Agent 草稿读写 | `DraftEditorState` / `ExtensionDevTools` → `WorkspaceService` → `WorkspaceDisk` · [阶段 2A](extension-development/phase2a-results.md) |
 | 授权资源和候选校验 | `WorkspaceOperations` → `WorkspaceService` → `WorkspaceCandidates` → `CandidateValidator` · [阶段 2B](extension-development/phase2b-results.md) |
 | 候选自测和报告 | `WorkspaceService` → `DraftToolTests` / `DraftPageTests` → `IsolatedDraftEngine` / `AndroidDraftPageEngine`。主应用中的 `DraftCapabilities` 代理临时存储与公共网络，混合测试可共享一个临时集合 |
@@ -98,9 +98,27 @@
 
 `ChatVM` 标明用户发送来源，`ChatService` 捕获本机授权并在主助手会话中装配开发入口。`GenerationHandler` 在每次请求、重试和工具执行前复核资格。`ext_dev` 与已安装扩展的 `call_extension_tool` 分开，沿用现有 ToolCall、ToolResult 和 Activity 结构。Debug 在检查应用内隔离服务声明并得到本机用户授权后提供入口。Python 联网另行授权。Release 暂不开放。
 
+扩展列表与注册表共用安装日志过滤条件。注册表通过 Room 事务和 `@Relation` 同时读取已完成安装的扩展、工具开关和权限，再在 IO 线程解析安装目录。执行入口仍需复查授权与版本。预览首次加载成功后才允许结束并记录已查看。自动测试刷新入口前先发送待处理的 SDK 回执。批量测试参数错误可按组定位，已运行的组独立记录结果。详见[阶段 28 业务回放与注册表修复](extension-development/phase28.md)。
+
+普通聊天与临时聊天共用 `PendingVoiceReplies` 的调度规则。每次文字发送只走一次 `ChatService.sendMessage`，同一会话有新语音时并入转写完成后的回复。单组和批量自测先验证目标。安装缺少证据时，工具可在重新核对当前候选后返回只读进度。详见[阶段 29 聊天发送与自测纠错](extension-development/phase29.md)。
+
+草稿自测在执行前定位参数错误所在组、步骤或用例。单组回执保留分页，并在首屏补充后页首个失败的受限摘要。进度中的首个未解决测试组通过归档关联原始报告，新增一组通过记录仍需处理原失败。`WorkspaceOperations` 将文件拒绝与当前候选的自测、安装进度分开报告。`DraftPageActivity` 根据系统栏、挖孔和输入法调整预览可用区域。详见[阶段 30 真实模型复测](extension-development/phase30.md)。
+
+`ChatMiniApps` 订阅安装快照，按启用状态和前端筛选。点击进入 `MiniAppPage` 并复核当前版本与使用权。自动测试保持输入隔离。手动试用结束后，`DevelopmentReviewDialog` 通过 `WorkspaceService.canGiveFeedback` 查验原任务和候选，向当前聊天的空输入框提供可编辑文字。失败诊断按原测试组给出位置，仍须用同组、同范围复测。
+
+缺包卸载由 `ExtensionInstaller` 在安装锁、使用锁和 Room 事务内核对登记。原 ZIP 身份可验证时，`ExtensionDataPlan` 绑定数据修订和原包，重新导入仍走用户审阅。无法验证时保留数据但拒绝复用。已卸载且无待恢复事务的数据通过 `MiniAppDataDAO` 独立列出并支持二次确认清理。详见[阶段 31 至 35](extension-development/phase35.md)。
+
+开发请求用 `DevelopmentHistory` 按调用组估算并保留任务、用户锚点和近期失败。裁剪仅影响请求副本，开发授权停止后不再新注入。待审回执使 `GenerationHandler` 跳过同响应余下调用并逐项回执，以不同于轮次耗尽的无工具提示收尾。宿主依据真实审批状态继续，不使用模型文本作为确认。
+
+页面和脚本在草稿与正式环境均经 `ExtensionStorageCall` 校验写入对象，`listEntries` 返回独立于业务字段的宿主 ID。自测对比用例输入、目标、预期及增删，用本机摘要避免在历史中存放原始参数。覆盖差量和审阅提议只用于指导下一步，单独审批每项变更。详见[自主开发改进与复测](extension-development/autonomy-results.md)。
+
+Agent 新建默认 Mini App 时，`ExtensionTemplates.splitMiniApp` 提供独立页面、样式和脚本。长文本可在 `write` 中逐次传 `append=true`，每次使用上一回执的修订。宿主继续拒绝清单追加、二进制追加和超额片段。中断后按本轮的 `on_resume` 查询最新工作区。
+
 `discover` 按可二开的安装版本及草稿列出身份摘要。`open` 请求接管时绑定申请会话与当前修订，同名或冲突时须明确目标。人工编辑和对话开发共享 `ExtensionCreator` 持有的工作区服务。助手与会话身份来自宿主，独立于草稿文件。写入按加载时的修订提交，发生冲突时人工编辑器保留输入。工作区摘要用于核对写入中断后的文件状态。安装和导出均排除 `workspace.json`。
 
 `ext_dev` 的设备回放使用合成数据。文本分页绑定任务和修订，资源引用由宿主签发并绑定原始文件摘要。`check` 先在锁内复制并核对文件清单，随后在锁外校验只读副本，最后重新核对任务、修订和摘要。缺少必需检查时返回 `NOT_RUN`。静态结果不等同于运行、安装或授权记录。
+
+`GenerationHandler` 将本会话消息交给获准的 `handleDevCall`。`DevTestPlans` 解析单个和批量离线测试。显式复测时仅以原工具回执寻找输入，`WorkspaceService` 根据本机摘要核对任务、授权、运行及用例，再在当前已校验候选上执行。`DevAccessStore` 将开发授权代次与开关同事务保存在 noBackup 偏好，避免重启时回退或重复使用。过程不向模型回传旧测试输入，不恢复旧通过状态，也不替用户完成审阅。见[阶段 27 的恢复和批量自测](extension-development/phase27.md)。
 
 自测报告分成两类。当前候选的运行证据由 `WorkspaceService` 持有，换版或进程结束后失效。`WorkspaceTestArchive` 持久保存脱敏历史及场景首次失败，供复测和用户核对变更。工具按正常、参数拦截、执行异常分别覆盖，页面断言应证明可观察变化，联合测试核对实际读写。模拟网络和对话框会标明，敏感试跑的授权范围及状态单独记录。
 
