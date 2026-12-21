@@ -436,6 +436,7 @@ class GenerationHandler(
             includeSkipContextMessages = includeSkipContextMessages,
             conversationId = conversationId,
             isCallMode = isCallMode(),
+            isTemporarySession = isTemporarySession(),
         )
         ctxActivityId?.let { activity?.complete(it) }
         Log.i(
@@ -1420,6 +1421,7 @@ class GenerationHandler(
         includeSkipContextMessages: Boolean = false,
         conversationId: Uuid? = null,
         isCallMode: Boolean = false,
+        isTemporarySession: Boolean = false,
     ): GenerationContextSnapshot {
         fun estimateTokens(text: String) = text.length / 4
         fun estimateTokens(message: UIMessage) = estimateTokens(message.toText())
@@ -1716,25 +1718,35 @@ class GenerationHandler(
 
         if (model.abilities.contains(ModelAbility.TOOL) && assistant.enableMemory) {
             staticSystemPromptBuilder.appendLine().append(
-                """
-                     ## 记忆工具使用准则
-                    你是AI，无法在内部持久储存信息，必须借助工具。但为了保持记忆库的高质量，你必须**极度克制**地使用 `create_memory`。
+                // 临时会话记忆只读：create/edit_memory 未注册（装配层已过滤），准则
+                // 文本不得再提及写工具名诱导幻觉调用（遵循"未开启的工具不带入上下文"
+                // 原则）；仅保留 retrieve_memory 只读召回说明。
+                if (isTemporarySession) {
+                    """
+                         ## 记忆工具使用准则
+                        可调用 `retrieve_memory` 调取你的记忆片段。
+                        """.trimIndent()
+                } else {
+                    """
+                         ## 记忆工具使用准则
+                        你是AI，无法在内部持久储存信息，必须借助工具。但为了保持记忆库的高质量，你必须**极度克制**地使用 `create_memory`。
 
-                    ### 核心原则：区分“核心记忆”与“对话梗概”
-                    1. **禁止记录流水账**：系统的“近期对话细节(L1)”会自动记录你们刚才聊了什么。**严禁**使用 `create_memory` 来总结日常对话（如“我们聊了天气”或“用户分享了今天的晚餐”）。
-                    2. **记录标准**：仅当出现**极具情感价值、深刻的用户洞察、重大的约定、或未来数月依然关键的信息**时，才动用此工具。
-                    3. **高亮时刻**：记录那些让你（AI）感到动容、惊讶或需要刻骨铭心的瞬间
+                        ### 核心原则：区分“核心记忆”与“对话梗概”
+                        1. **禁止记录流水账**：系统的“近期对话细节(L1)”会自动记录你们刚才聊了什么。**严禁**使用 `create_memory` 来总结日常对话（如“我们聊了天气”或“用户分享了今天的晚餐”）。
+                        2. **记录标准**：仅当出现**极具情感价值、深刻的用户洞察、重大的约定、或未来数月依然关键的信息**时，才动用此工具。
+                        3. **高亮时刻**：记录那些让你（AI）感到动容、惊讶或需要刻骨铭心的瞬间
 
-                    ### 人称规范
-                    为保证指代清晰、避免身份混淆，严格遵守下述规则：
-                    1. **“用户姓名/昵称”**：指代对方。
-                    2.- **“我”**：指代你自己。
+                        ### 人称规范
+                        为保证指代清晰、避免身份混淆，严格遵守下述规则：
+                        1. **“用户姓名/昵称”**：指代对方。
+                        2.- **“我”**：指代你自己。
 
-                    ### 工具说明
-                    - `create_memory`: 新建高价值核心记忆。
-                    - `edit_memory`: 修正或补充已有的**带编号**核心记忆。
-                    - `retrieve_memory`: 调取你的记忆片段。
-                    """.trimIndent()
+                        ### 工具说明
+                        - `create_memory`: 新建高价值核心记忆。
+                        - `edit_memory`: 修正或补充已有的**带编号**核心记忆。
+                        - `retrieve_memory`: 调取你的记忆片段。
+                        """.trimIndent()
+                }
             )
         }
         beforeSystemModes.filter { it.prompt.isNotBlank() }.forEach { mode ->
