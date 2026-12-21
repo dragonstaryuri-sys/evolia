@@ -13,6 +13,8 @@ import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
 import me.rerere.ai.ui.UIMessage
 import me.rerere.rikkahub.data.extensions.CheckLevel
+import me.rerere.rikkahub.data.extensions.ExtensionManifest
+import me.rerere.rikkahub.data.extensions.ManifestValidator
 import me.rerere.rikkahub.data.extensions.ReviewReceipt
 import me.rerere.rikkahub.data.extensions.TestCoverage
 import me.rerere.rikkahub.data.extensions.WorkspaceStatus
@@ -30,6 +32,20 @@ import me.rerere.rikkahub.data.extensions.WorkspaceRequest
 import me.rerere.rikkahub.data.extensions.WorkspaceService
 import me.rerere.rikkahub.data.extensions.mediaType
 import me.rerere.rikkahub.data.extensions.development.DevOperationCatalog as Ops
+
+private fun JsonObjectBuilder.permissionDiagnostics(manifest: ExtensionManifest) {
+    val limit = 5
+    val issues = ManifestValidator.permissionIssues(manifest).take(limit + 1).toList()
+    if (issues.isEmpty()) return
+    put("issues", buildJsonArray {
+        for (issue in issues.take(limit)) add(buildJsonObject {
+            put("field", issue.field)
+            put("expected", issue.expected)
+        })
+    })
+    if (issues.size > limit) put("truncated", true)
+    put("hint", "Manifest saved. Fix unsupported permissions using the returned rev, then check.")
+}
 
 private fun WorkspaceFile.info(path: String) = buildJsonObject {
     put("path", path)
@@ -488,6 +504,9 @@ internal suspend fun executeWorkspaceOp(
             put("path", path)
             if (args["append"] == JsonPrimitive(true)) put("appended", true)
             snapshot.tree[path]?.let { put("file", it.info(path)) }
+            if (path == "manifest.json" && (op == Ops.WRITE || op == Ops.PATCH)) {
+                snapshot.manifest?.let { permissionDiagnostics(it) }
+            }
         }
     }
 }

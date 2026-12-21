@@ -65,6 +65,27 @@ class DevTestPlansTest {
         return ref
     }
 
+    @Test fun briefAndFullHelpDescribeLineRangesEscapingStorageBridgeAndPermissions() = runBlocking {
+        val dev = session()
+        for (brief in listOf(true, false)) {
+            val reply = dev.call("help",
+                """"topics":["read","write","mini_app.sdk","mixed","manifest"],"brief":$brief""").body
+            val topics = reply.getValue("topics").jsonArray.map { it.jsonObject }
+                .associateBy { it.getValue("topic").jsonPrimitive.content }
+            fun text(name: String, key: String) = topics.getValue(name).getValue(key).jsonPrimitive.content
+            assertTrue("1-based INCLUSIVE LINE range" in text("read", "limits"))
+            assertTrue("as \\n" in text("write", "limits"))
+            for (name in listOf("mini_app.sdk", "mixed")) {
+                assertTrue("cannot call tools directly" in text(name, "usage"))
+                assertTrue("storage as the bridge" in text(name, "usage"))
+            }
+            for (permission in ExtensionPermissions.KNOWN_PERMISSIONS) {
+                assertTrue(permission in text("manifest", "usage"))
+                assertFalse(permission in dev.definition.description)
+            }
+        }
+    }
+
     @Test fun firstUnmatchedAfterPageOneIsVisibleWithoutChangingReportPagination() {
         val ok = CaseResult(true, true, null, null, false, "frontend:1:wait", "key")
         val mismatch = ok.copy(passed = false, error = "ASSERTION_FAILED", action = "assert",

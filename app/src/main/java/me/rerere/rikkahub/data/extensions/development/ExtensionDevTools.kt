@@ -293,6 +293,10 @@ internal suspend fun handleDevCall(
             })
             failure.requestId?.let { put("request_id", it) }
             put("code", code.name)
+            failure.manifestIssue?.let { issue ->
+                put("field", issue.field)
+                put("expected", issue.expected)
+            }
             failure.suiteNumber?.let {
                 put("suite_number", it)
                 put("started", false)

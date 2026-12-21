@@ -33,6 +33,7 @@ internal class WorkspaceException(
     // Host-defined field name only. Never attach the supplied identifier or input.
     val testField: String? = null,
     val ambiguousMatch: Boolean? = null,
+    val manifestIssue: ManifestFieldIssue? = null,
 ) : IllegalStateException(code.name)
 
 internal fun workspaceCheck(value: Boolean, error: WorkspaceError, rev: Long? = null) {

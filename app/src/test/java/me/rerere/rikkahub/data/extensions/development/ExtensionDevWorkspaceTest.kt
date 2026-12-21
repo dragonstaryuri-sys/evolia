@@ -4,6 +4,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 import me.rerere.ai.activity.ActivityTracker
 import me.rerere.ai.ui.UIMessagePart
+import me.rerere.rikkahub.data.extensions.ExtensionPermissions
 import me.rerere.rikkahub.data.extensions.WorkspaceService
 import org.junit.Assert.*
 import org.junit.Rule
@@ -61,6 +62,92 @@ class ExtensionDevWorkspaceTest {
         assertEquals(JsonPrimitive("DENIED"), call(dev, "late", "write", fields)["code"])
         val read = call(session(), "current", "read", """$ref,"path":"README.md"""")
         assertEquals(JsonPrimitive("safe"), read["content"])
+    }
+
+    @Test fun invalidManifestReportsSubmittedFieldWithoutReplacingTheDraft() = runBlocking {
+        val dev = session()
+        val open = call(dev, "create", "open", """"type":"mini_app","name":"Book"""")
+        val file = """"draft":${open.getValue("draft")},"path":"manifest.json""""
+        val initial = call(dev, "read", "read", file)
+        val original = open.getValue("manifest").jsonObject
+        val privateValue = JsonPrimitive("private-marker")
+        suspend fun rejected(id: String, content: String, field: String, expected: String) {
+            val result = call(dev, id, "write", """$file,"rev":1,"content":${JsonPrimitive(content)}""")
+            assertEquals(id, JsonPrimitive("INVALID_MANIFEST"), result["code"])
+            assertEquals(id, JsonPrimitive(field), result["field"])
+            assertTrue(id, expected in result.getValue("expected").jsonPrimitive.content)
+            assertFalse("private-marker" in result.toString())
+            assertFalse(open.getValue("app_id").jsonPrimitive.content in result.toString())
+        }
+        fun replace(key: String, json: String) = JsonObject(original + (key to Json.parseToJsonElement(json))).toString()
+        rejected("syntax", """{"private-marker":""", "manifest.json", "JSON object")
+        rejected("root", """["private-marker"]""", "manifest.json", "JSON object")
+        rejected("identity", replace("app_id", privateValue.toString()), "app_id", "unchanged")
+        rejected("type", replace("extension_type", privateValue.toString()), "extension_type", "unchanged")
+        rejected("storage", replace("storage", """{"collections":[{},{"name":{"private-marker":0}}]}"""),
+            "storage.collections[1].name", "string")
+        rejected("permissions", replace("permissions", privateValue.toString()), "permissions", "array")
+        rejected("tool", replace("tools", """[{"tool_id":"private-marker","permissions":[false]}]"""),
+            "tools[0].permissions[0]", "string")
+        rejected("version", replace("manifest_version", privateValue.toString()), "manifest_version", "integer")
+        rejected("development", replace("development", """{"allow_modification":"private-marker"}"""),
+            "development.allow_modification", "boolean")
+        val patch = call(dev, "badpatch", "patch",
+            """$file,"rev":1,"old":"\"web/index.html\"","new":"{\"private-marker\":0}"""")
+        assertEquals(JsonPrimitive("frontend.entry"), patch["field"])
+        assertEquals(JsonPrimitive("INVALID_MANIFEST"), patch["code"])
+        assertFalse("private-marker" in patch.toString())
+        assertEquals(initial, call(dev, "after", "read", file))
+        val corrected = replace("name", """"Corrected"""")
+        val saved = call(dev, "fix", "write", """$file,"rev":1,"content":${JsonPrimitive(corrected)}""")
+        assertEquals(JsonPrimitive(2), saved["rev"])
+        assertFalse("issues" in saved)
+    }
+
+    @Test fun savedPermissionsAreDiagnosedByScopeWithoutBlockingUnfinishedDrafts() = runBlocking {
+        val dev = session()
+        val open = call(dev, "create", "open", """"type":"mini_app","name":"Book"""")
+        val file = """"draft":${open.getValue("draft")},"path":"manifest.json""""
+        val content = JsonObject(open.getValue("manifest").jsonObject + mapOf(
+            "permissions" to Json.parseToJsonElement("""["storage.read","private-marker"]"""),
+            "tools" to Json.parseToJsonElement(
+                """[{"tool_id":"private-marker","entry":"tools/later.js","permissions":["private-marker"]}]"""),
+        ))
+        val result = call(dev, "write", "write", """$file,"rev":1,"content":${JsonPrimitive(content.toString())}""")
+        assertEquals(JsonPrimitive("ok"), result["status"])
+        assertEquals(JsonPrimitive(2), result["rev"])
+        assertFalse("private-marker" in result.toString())
+        val issues = result.getValue("issues").jsonArray.map { it.jsonObject }
+        assertEquals(listOf("permissions[1]", "tools[0].permissions[0]"),
+            issues.map { it.getValue("field").jsonPrimitive.content })
+        for (issue in issues) {
+            assertEquals(setOf("field", "expected"), issue.keys)
+            assertTrue(ExtensionPermissions.KNOWN_PERMISSIONS.all {
+                it in issue.getValue("expected").jsonPrimitive.content
+            })
+        }
+        assertEquals(JsonPrimitive(content.toString()), call(dev, "after", "read", file)["content"])
+        assertFalse("truncated" in result)
+        val old = JsonPrimitive(content.getValue("permissions").toString())
+        val replacement = JsonPrimitive(JsonArray(List(6) { JsonPrimitive("private-marker") }).toString())
+        val patched = call(dev, "many", "patch", """$file,"rev":2,"old":$old,"new":$replacement""")
+        assertEquals(JsonPrimitive(3), patched["rev"])
+        assertEquals(5, patched.getValue("issues").jsonArray.size)
+        assertEquals(JsonPrimitive(true), patched["truncated"])
+        assertFalse("private-marker" in patched.toString())
+    }
+
+    @Test fun escapedNewlinesAreWrittenVerbatimAndRangesCountInclusiveLines() = runBlocking {
+        val dev = session()
+        val open = call(dev, "create", "open", """"type":"mini_app","name":"Book"""")
+        val file = """"draft":${open.getValue("draft")},"path":"web/app.js""""
+        val source = "first\nsecond\nthird\nfourth"
+        val bad = call(dev, "literal", "write", """$file,"rev":1,"content":"$source"""")
+        assertEquals(JsonPrimitive("INVALID_JSON_OBJECT"), bad["reason"])
+        val ok = call(dev, "escaped", "write", """$file,"rev":1,"content":${JsonPrimitive(source)}""")
+        assertEquals(JsonPrimitive(2), ok["rev"])
+        val read = call(dev, "range", "read", """$file,"range":{"start":2,"end":3}""")
+        assertEquals(JsonPrimitive("second\nthird\n"), read["content"])
     }
 
     @Test fun protocolOnlyDescribesImplementedOperationsAndRejectsAmbiguousFields() = runBlocking {

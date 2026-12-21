@@ -53,8 +53,8 @@ eligible = currentMainId == requestingAssistantId
 | `open` | `type,name,template?`、`app_id,version?`、`draft` 三组互斥 | 新建、从可修改的安装版创建副本、恢复。返回身份、修订、文件名摘要及本阶段用法。旧稿显示 `stale=true` 时可保留旧稿并显式指定安装版本创建新副本。已有检查和测试结果由 `status` 查询。模板必须匹配类型。 |
 | `help` | `topic` 或 `topics[]`，可带 `api_version` | 提供指定操作或 SDK 章节的参数、一个最小示例及限制。仅返回当前可用项。 |
 | `status` | `draft,cursor?`、`app_id,version` 或 `request_id` | 依次读取草稿及安装回执、会话导出进度或本会话接管决定。测试各项每页最多 8 条，沿用顶层游标。不得用它等待轮询。 |
-| `list`、`read`、`search` | `draft,path?,cursor?`，读取另有 `range?`，搜索需 `query` | 分页列表、按行读文本、返回匹配行及少量上下文。二进制默认只返回媒体类型、大小和引用。 |
-| `write`、`patch` | `draft,rev,path` 加 `content` 或 `old,new` | 新增或覆盖 UTF-8 文件。patch 仅允许唯一匹配。返回修订和变化摘要，不回显源码。 |
+| `list`、`read`、`search` | `draft,path?,cursor?`，读取另有 `range?`，搜索需 `query` | 分页列表、按行读文本、返回匹配行及少量上下文。`read` 行号从 1 开始，`range={start:1,end:20}` 包含第 1 行和第 20 行。二进制默认只返回媒体类型、大小和引用。 |
+| `write`、`patch` | `draft,rev,path` 加 `content` 或 `old,new` | 新增或覆盖 UTF-8 文件。JSON 字符串 `content` 内用 `\n` 表示换行，直接插入换行符会触发 `INVALID_JSON_OBJECT`。patch 仅允许唯一匹配。返回修订和变化摘要，不回显源码。 |
 | `asset` | `draft,rev,path,source_ref` | 从用户在编辑器授权的文件流导入或替换，返回大小和摘要。不发送任意 URI 或大段 Base64。 |
 | `copy`、`move`、`delete` | `draft,rev,path`，复制和移动加 `to` | 限草稿内文件，禁止隐式覆盖和递归删目录。失去已有重要内容时进入用户确认。 |
 | `check` | `draft,rev,cursor?` | 返回 `candidate_id,level,issues,issue_count,required_tests`。诊断每页最多 12 条，使用游标读取已有结果。过多诊断按失败处理，禁止截断后放行。 |
@@ -101,6 +101,8 @@ if (!Array.isArray(globalThis.arguments.readback)) run(arguments);
 **响应约定**　所有操作带 `status`。`ok` 表示本次请求成功，具体校验和运行结果读 `level` 或 `result`。`pending` 带 `request_id` 和待处理动作，`conflict` 或 `error` 带稳定的 `code`、字段和允许的下一步。协议中的具体状态码独立于 UI 翻译。`test` 可以返回 `result=FAIL`，不得只读取外层调用成功标记。`request_install` 的终态必须以宿主回执为准。
 
 ### 联合自测最小示例
+
+页面不能直接用 `tool_id` 调用工具。页面和工具通过同一扩展的共享存储交换数据。清单的 `permissions` 和 `tools[].permissions` 都是字符串数组，可声明 `storage.read`、`storage.write`、`network.request`、`ui.toast`、`ui.dialog`。声明本身不授予权限。
 
 先用 `open(type="mini_app",name="Shared",template="mixed_miniapp")` 建立草稿。沿用模板的 `app_id`、版本、`my_tool` 和读写权限。用 `patch` 将 `manifest.json` 的 `storage.collections` 从空数组改成 `[{"name":"records"}]`，按读取到的唯一上下文定位。每次修改成功后用最新修订号。
 
@@ -201,6 +203,8 @@ stateDiagram-v2
 
 ## 4. 错误与 UI
 
+- `write` 或 `patch` 修改 `manifest.json` 时，解码或身份检查失败会返回 `code=INVALID_MANIFEST`、`field` 和 `expected`。例如 `field=tools[0].permissions[0]`、`expected=a string` 表示第一个工具的第一项权限应是字符串。无法可靠定位字段时返回 `field=manifest.json`。本次没有写入，修正后可用原 `rev` 重试。
+- 权限是字符串但超出白名单时，草稿仍会保存。`status=ok` 的回执用 `issues[]` 返回最多 5 个字段及其期望值，超出时标记 `truncated=true`。用回执的 `rev` 修正后再执行 `check`。
 - `patch` 返回 `NO_UNIQUE_MATCH` 时，`reason=NO_MATCH` 表示未匹配，`MULTIPLE_MATCHES` 表示重复匹配。前者重新读取并保留空白，后者增加唯一上下文。两者均未写入。单次文本字段超过限制时对照 `utf8_bytes` 和 `max_utf8_bytes`，不能只数字符。
 - 非法工具用例给出 `pointer`，如 `/args/suites/1/cases/0/expect/code`，对应第 2 组第 1 条。返回的 `allowed_codes` 来自实际校验器。Schema 拒绝发生在执行前，匹配 `INVALID_ARGUMENTS`。代码自己返回错误对象要断言对象内容。只有实际脚本异常才用 `EXECUTION_FAILED`。
 - 新增通过组不能替代原失败。先查 `progress.first_failed_suite` 或翻页查 `status(draft).tests.failed_suites`，再用 `report(draft,run_id)` 查看原始失败。修复后以当前修订、原 `suite_id`、原工具和相同的页面模式重测。混合组的 `case_number` 从工具用例开始计数，`step_number` 从页面步骤开始计数。换断言仍须用户审阅，场景豁免不能代替修复失败。

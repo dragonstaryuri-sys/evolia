@@ -164,7 +164,7 @@ class ExtensionDevGenerationTest {
                 throw UnknownHostException("fixture")
             }
             val invoke = scenario != Scenario.RETRY &&
-                (n == 1 || scenario == Scenario.SECOND_REVOKED && n == 2 || scenario == Scenario.DRAFT && n <= 4 ||
+                (n == 1 || scenario == Scenario.SECOND_REVOKED && n == 2 || scenario == Scenario.DRAFT && n <= 6 ||
                     scenario == Scenario.CANDIDATE && n <= 8)
             if (scenario == Scenario.SECOND_REVOKED && n == 2) {
                 grant.value = grant.value.copy(enabled = false, epoch = 2)
@@ -173,8 +173,8 @@ class ExtensionDevGenerationTest {
             val raw = when (scenario) {
                 Scenario.MALFORMED -> help.dropLast(1)
                 Scenario.DRAFT, Scenario.CANDIDATE -> {
+                    val payload = requests.last().toString().replace("\\\"", "\"")
                     val id = if (n == 1) "" else {
-                        val payload = requests.last().toString().replace("\\\"", "\"")
                         checkNotNull(Regex(""""draft"\s*:\s*"([a-zA-Z0-9_-]+)"""").find(payload)).groupValues[1]
                     }
                     if (scenario == Scenario.CANDIDATE) when (n) {
@@ -185,7 +185,6 @@ class ExtensionDevGenerationTest {
                         5 -> """{"op":"check","args":{"draft":"$id","rev":3}}"""
                         6 -> """{"op":"test","args":{"draft":"$id","rev":3,"tool_id":"my_tool","cases":[{"input":{},"expect":{"path":"total","equals":0}}]}}"""
                         7 -> {
-                            val payload = requests.last().toString().replace("\\\"", "\"")
                             val run = checkNotNull(Regex(""""run_id"\s*:\s*"([a-z0-9-]+)"""").find(payload)).groupValues[1]
                             """{"op":"report","args":{"draft":"$id","run_id":"$run"}}"""
                         }
@@ -193,7 +192,13 @@ class ExtensionDevGenerationTest {
                     } else when (n) {
                         1 -> """{"op":"open","args":{"type":"mini_app","name":"记账"}}"""
                         2 -> """{"op":"read","args":{"draft":"$id","path":"manifest.json"}}"""
-                        3 -> """{"op":"write","args":{"draft":"$id","path":"README.md","rev":1,"content":"记账 test"}}"""
+                        3, 4 -> {
+                            val appId = checkNotNull(Regex(""""app_id"\s*:\s*"([a-zA-Z0-9_.-]+)"""").find(payload)).groupValues[1]
+                            val permission = if (n == 3) """{"private-marker":1}""" else """"storage.read""""
+                            val manifest = """{"manifest_version":1,"app_id":"$appId","extension_type":"mini_app","version":"1.0.0","name":"记账","frontend":{"entry":"web/index.html"},"permissions":[$permission]}"""
+                            """{"op":"write","args":{"draft":"$id","path":"manifest.json","rev":1,"content":${JsonPrimitive(manifest)}}}"""
+                        }
+                        5 -> """{"op":"write","args":{"draft":"$id","path":"README.md","rev":2,"content":"记账 test"}}"""
                         else -> """{"op":"status","args":{"draft":"$id"}}"""
                     }
                 }
@@ -219,13 +224,18 @@ class ExtensionDevGenerationTest {
                 settings = Settings(providers = listOf(provider), assistants = listOf(assistant), chatModelId = model.id),
                 model = model, assistant = assistant, conversationId = turn.conversationId,
                 messages = listOf(UIMessage.user("fixture")), tools = baseTools, devTools = dev,
-                isTemporarySession = { temporary }, maxSteps = if (scenario == Scenario.CANDIDATE) 11 else 6, activity = tracker,
+                isTemporarySession = { temporary },
+                maxSteps = when (scenario) {
+                    Scenario.CANDIDATE -> 11
+                    Scenario.DRAFT -> 8
+                    else -> 6
+                }, activity = tracker,
             ).last() as GenerationChunk.Messages
         }
 
         val visible = when (scenario) {
             Scenario.CANDIDATE -> List(9) { true }
-            Scenario.DRAFT -> List(5) { true }
+            Scenario.DRAFT -> List(7) { true }
             Scenario.SECOND_REVOKED -> listOf(true, true, false)
             Scenario.RETRY -> listOf(true, false)
             Scenario.TEMPORARY, Scenario.OTHER, Scenario.SHADOW -> listOf(false, false)
@@ -287,14 +297,22 @@ class ExtensionDevGenerationTest {
                 tracker.events.value.filter { it.toolName == "ext_dev" }.map { it.param })
         } else if (workspace != null) {
             val id = answers.first().content.jsonObject.getValue("draft").jsonPrimitive.content
-            assertEquals(listOf(1, 1, 2, 2), answers.map { it.content.jsonObject.getValue("rev").jsonPrimitive.int })
+            val failure = answers[2].content.jsonObject
+            assertEquals(JsonPrimitive("permissions[0]"), failure["field"])
+            assertEquals(JsonPrimitive("a string"), failure["expected"])
+            assertFalse("private-marker" in failure.toString())
+            val retry = requests[3].toString()
+            assertTrue("$api missing manifest diagnostic", "INVALID_MANIFEST" in retry &&
+                "permissions[0]" in retry && "a string" in retry)
+            assertEquals(listOf(1, 1, 2, 3, 3), answers.mapNotNull { it.content.jsonObject["rev"]?.jsonPrimitive?.int })
+            assertTrue("storage.read" in workspace.read(id, "manifest.json").text)
             assertEquals("记账 test", workspace.read(id, "README.md").text)
-            assertEquals(listOf("open", "read", "write", "status"),
+            assertEquals(listOf("open", "read", "write", "write", "write", "status"),
                 tracker.events.value.filter { it.toolName == "ext_dev" }.map { it.param })
         }
         val expected = when (scenario) {
             Scenario.CANDIDATE -> List(8) { "ok" }
-            Scenario.DRAFT -> List(4) { "ok" }
+            Scenario.DRAFT -> listOf("ok", "ok", "INVALID_MANIFEST", "ok", "ok", "ok")
             Scenario.ALLOWED, Scenario.CUSTOM -> listOf("ok")
             Scenario.SECOND_REVOKED -> listOf("ok", "DENIED")
             Scenario.RETRY -> emptyList()
@@ -302,7 +320,8 @@ class ExtensionDevGenerationTest {
             Scenario.MALFORMED -> listOf("INVALID_ARGUMENTS")
         }
         assertEquals("$api $scenario results", expected, codes)
-        assertEquals(expected.count { it == "ok" }, tracker.events.value.count { it.toolName == "ext_dev" })
+        val executed = expected.count { it == "ok" || it == "INVALID_MANIFEST" }
+        assertEquals(executed, tracker.events.value.count { it.toolName == "ext_dev" })
         val last = requests.last().toString()
         if ("ok" in expected) assertTrue("lost prior help result in $api", "api_version" in last)
         if ("DENIED" in expected) assertTrue("DENIED" in last)

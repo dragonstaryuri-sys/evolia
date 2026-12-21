@@ -182,8 +182,14 @@ internal class WorkspaceService(
     }
 
     private fun checkIdentity(meta: WorkspaceMeta, manifest: ExtensionManifest) {
-        workspaceCheck(meta.appId == manifest.appId && meta.extensionType == manifest.extensionType &&
-            meta.version == manifest.version, WorkspaceError.INVALID_MANIFEST)
+        val field = when {
+            meta.appId != manifest.appId -> "app_id"
+            meta.extensionType != manifest.extensionType -> "extension_type"
+            meta.version != manifest.version -> "version"
+            else -> return
+        }
+        throw WorkspaceException(WorkspaceError.INVALID_MANIFEST,
+            manifestIssue = ManifestFieldIssue(field, "the unchanged host-managed string from manifest.json"))
     }
 
     private fun checkId(appId: String, type: String?) {
@@ -528,8 +534,12 @@ internal class WorkspaceService(
         val result = if (path == "manifest.json") {
             workspaceCheck(!createOnly && text != null, WorkspaceError.INVALID_PATH)
             val normalized = ExtensionCreator.normalizeManifestVersion(checkNotNull(text), current.meta.version) ?: text
-            manifest = try { JsonInstant.decodeFromString<ExtensionManifest>(normalized) }
-                catch (_: IllegalArgumentException) { throw WorkspaceException(WorkspaceError.INVALID_MANIFEST) }
+            manifest = try {
+                JsonInstant.decodeFromString<ExtensionManifest>(normalized)
+            } catch (_: IllegalArgumentException) {
+                throw WorkspaceException(WorkspaceError.INVALID_MANIFEST,
+                    manifestIssue = ManifestValidator.decodeIssue(normalized))
+            }
             checkIdentity(current.meta, manifest)
             normalized
         } else text

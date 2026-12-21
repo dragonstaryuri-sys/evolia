@@ -1,19 +1,25 @@
 package me.rerere.rikkahub.data.extensions.development
 
+import me.rerere.rikkahub.data.extensions.ExtensionPermissions
+
 /** Model-facing protocol reference. Only expose capabilities implemented by the respective SDK. */
 internal object DevSdkHelp {
     const val invalidInput = "invalid: violate the declared schema (wrong type or missing required input), expect {code:INVALID_ARGUMENTS}. " +
         "The script does not run. Returning {ok:false} is normal execution. "
     const val sharedRead = "shared: write a page row and assert a DOM change, then ONE normal tool case reads the nonempty collection before writing it (shared_read). "
 
+    private const val pageBridge = "A page cannot call tools directly by tool_id. Use shared storage as the bridge. "
+
     data class Topic(val usage: String, val example: String)
     val topics = mapOf(
         "manifest" to Topic(
             "manifest_version=1. Host owns app_id, extension_type and version. mini_app needs frontend.entry. " +
-                "Add tools[] to either type. Every new tool needs an object schema (inline or local JSON).",
+                "Add tools[] to either type. Every new tool needs an object schema (inline or local JSON). " +
+                "permissions and tools[].permissions are arrays of strings. Only these permissions are supported: " +
+                ExtensionPermissions.KNOWN_PERMISSIONS.joinToString(", ") + ". Declaring a permission does not grant it.",
             """{"tool_id":"total","name":"Total","entry":"tools/total.js","schema":{"type":"object","properties":{}}}"""),
         "mini_app.sdk" to Topic(
-            "window.Evolia is asynchronous. storage.*, ui.toast(message) requires ui.toast permission, ui.dialog(options), navigation.close(), " +
+            "window.Evolia is asynchronous. ${pageBridge}storage.*, ui.toast(message) requires ui.toast permission, ui.dialog(options), navigation.close(), " +
                 "lifecycle.onReady/onPause/onResume/onDestroy(fn), network.request(options) for public HTTPS GET/HEAD. " +
                 "Use paths relative to the page. Script ui.dialog decisions. Add a final close step only when the app calls navigation.close(). " +
                 "For a DOM modal click its button, then assert the page change.",
@@ -30,7 +36,7 @@ internal object DevSdkHelp {
                 "update and delete(collection,id) return boolean; false means missing row. Never double-write to store host ID.",
             "evolia.storage.listEntries('records',1,20).items.map(function(row){return row.id})"),
         "mixed" to Topic(
-            "Page + tool in one mini_app. Declare collection records, storage.write and storage.read. " +
+            "Page + tool in one mini_app. ${pageBridge}Declare collection records, storage.write and storage.read. " +
                 "Page: <button id=save>Save</button><output id=state></output><script>" +
                 "document.querySelector('#save').onclick=async()=>{await window.Evolia.storage.insert('records',{n:7});" +
                 "document.querySelector('#state').textContent='saved'}</script>. " +
@@ -76,9 +82,10 @@ internal object DevSdkHelp {
         "report" to "Read redacted evidence by run_id. Repeat with cursor to page. Only the current candidate counts for release.",
         "open" to "Choose mini_app or tool. For a page with tools use type=mini_app, template=mixed_miniapp. Reuse existing entry files where possible. Open a current draft by draft ID. For a stale draft confirm the installed target, then use app_id and its installed version to keep the old copy and continue on that base.",
         "list" to "16 entries per page. Optional path is a file or folder.",
-        "read" to "range={start:1,end:20} inclusive. Reuse filters with cursor. Binary returns metadata only.",
+        "read" to "range={start:1,end:20} is a 1-based INCLUSIVE LINE range. Reuse filters with cursor. Binary returns metadata only.",
         "search" to "Literal, case-sensitive query up to 160 characters. Reuse query and path with cursor.",
-        "write" to "Max 8192 UTF-8 bytes per write. For long files write the first part, then use append:true with only the next fragment (no implicit newline, no manifest append). Split HTML, CSS and JS. Serialize edits using the returned rev, then check again. Never change app_id or type.",
+        "write" to "Max 8192 UTF-8 bytes per write. Escape newlines inside content as \\n in JSON. A literal newline inside the string is rejected. " +
+            "For long files write the first part, then use append:true with only the next fragment (no implicit newline, no manifest append). Split HTML, CSS and JS. Serialize edits using the returned rev, then check again. Never change app_id or extension_type.",
         "patch" to "old must match exactly once, including overlapping matches. Empty new removes the match.",
         "asset" to "Use status.assets. Replacing nonempty files requires a user decision.",
         "copy" to "Single file only. Destination must not exist.",

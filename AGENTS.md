@@ -639,6 +639,8 @@ Progress Update 不能替代 Harness 真实事件；Thought Summary 与 Reasonin
 
 - 仅 Agent 新建且未指定模板的 Mini App 默认拆分为 web/index.html、web/style.css、web/app.js。write 的 append=true 只追加到已有可读文本，单片最多 8192 UTF-8 字节，不补换行，不允许追加清单。与 patch 一样核对基线修订、调用身份和整包配额。整体覆盖仍受原有大小限制。
 
+- `write` / `patch` 写入 `manifest.json` 时，针对本次提交的内容诊断。解码或身份检查失败时不写盘、不推进修订。诊断只用宿主定义的字段路径、数组下标和期望格式，禁止透传异常原文、未知键名和输入值。可保存的未知权限在成功回执中提示，完整校验仍由 `check` 执行。帮助和诊断共用 `ExtensionPermissions.KNOWN_PERMISSIONS`。
+
 ### 8.4 授权资源和候选校验
 
 - 操作签名、参数组合、帮助示例和按需参数 Schema 由 `DevOperationCatalog` 维护。实际分发在 `WorkspaceOperations.kt`。列表、搜索和分段读取的游标绑定任务、修订与查询条件。分页不绕过逐次授权。
