@@ -121,14 +121,13 @@ class ChatVM(
     /** 用户主动拨号等待期间取消呼叫 */
     fun cancelUserCall() = voiceCallManager.cancelUserCall()
 
-    // --- 正在后台 ASR 转写的 USER 节点 ID 集合（允许多条并行；集合非空 = 转写中） ---
-    private val pendingASRNodeIds: MutableSet<Uuid> = ConcurrentHashMap.newKeySet<Uuid>()
+    private val voiceReplies = PendingVoiceReplies()
 
     // --- ASR 串行锁：保证多条语音按发送顺序依次转写，不并发 ---
     private val asrMutex = Mutex()
 
     // --- 语音消息转写状态：仅"右上滑转文字到输入框"时为 true，用于 UI 显示"转写中"并占用输入框 ---
-    // 注意：普通语音消息发送后，后台仍会异步 ASR 转写（pendingASRNodeIds），
+    // 注意：普通语音消息发送后，后台仍会异步 ASR 转写，
     // 但**不**占用/阻塞输入框，用户可以在上一条语音还没转写完成前继续按住说话发送下一条。
     private val _voiceTranscribing: MutableStateFlow<Boolean> = MutableStateFlow(false)
     val voiceTranscribing: StateFlow<Boolean> = _voiceTranscribing.asStateFlow()
@@ -231,45 +230,6 @@ class ChatVM(
         return text
     }
 
-    // 是否有待触发 AI 的 USER 消息（当存在 pending ASR 时发送新消息会置 true，
-    // pending ASR 全部完成后会统一 trigger 一次 AI，避免中间每来一条就触发一次）
-    private val _hasPendingUserMessagesForAI = AtomicBoolean(false)
-
-    /**
-     * 调度器：决定是否现在就触发 AI 回复。
-     *
-     * 规则：
-     * 1. 如果有 pending ASR（语音正在转写）→ 先不触发，记录"有待发送 USER 消息"。
-     * 2. 否则立即 triggerAI。
-     */
-    private suspend fun maybeTriggerAIAfterAsr(targetId: Uuid, markPending: Boolean = true) {
-        if (pendingASRNodeIds.isEmpty()) {
-            // 没有待完成的 ASR → 立即触发
-            chatService.triggerAIResponse(conversationId = targetId, devOrigin = DevOrigin.USER_CHAT)
-            _hasPendingUserMessagesForAI.set(false)
-        } else {
-            if (markPending) {
-                _hasPendingUserMessagesForAI.set(true)
-            }
-            // 等 pendingASRNodeIds 被 ASR 完成流程清空后统一 trigger
-        }
-    }
-
-    /**
-     * 当一条 pending ASR 完成时调用。若集合已清空且有待触发的 USER 消息，
-     * 就触发一次 AI（同一 turn 的多条 USER 消息 + 文字一次性发给 AI）。
-     *
-     * 注意：这是一个 suspend 函数，必须在协程体内**同步**调用，确保 mutateConversationAndSave
-     * 完成后再执行 triggerAI（避免异步 launch 导致 ChatService 的对话快照还没刷新）。
-     */
-    private suspend fun onASRNodeCompleted(targetId: Uuid, nodeId: Uuid) {
-        pendingASRNodeIds.remove(nodeId)
-        refreshVoiceTranscribingState()
-        if (pendingASRNodeIds.isEmpty() && _hasPendingUserMessagesForAI.compareAndSet(true, false)) {
-            chatService.triggerAIResponse(conversationId = targetId, devOrigin = DevOrigin.USER_CHAT)
-        }
-    }
-
     /**
      * 手动为指定 Audio part 发起一次 ASR 请求（长按菜单"转文字"使用）。
      *
@@ -291,9 +251,7 @@ class ChatVM(
                 return@launch
             }
 
-            // 不阻塞发送，仅转写 metadata
-            pendingASRNodeIds.add(nodeId)
-            refreshVoiceTranscribingState()
+            // 历史语音重试只更新 metadata，不参与新消息的回复调度。
             val transcription: String? = try {
                 asrManager.transcribeFile(asrProvider, context, audioUri)
                     .takeIf { it.isNotBlank() }
@@ -301,9 +259,6 @@ class ChatVM(
                 Log.e(TAG, "manualTranscribeAudio: failed", e)
                 _voiceEvents.emit(context.getString(R.string.chat_voice_asr_failed))
                 null
-            } finally {
-                pendingASRNodeIds.remove(nodeId)
-                refreshVoiceTranscribingState()
             }
 
             if (transcription == null) return@launch
@@ -1109,19 +1064,15 @@ class ChatVM(
                 }
             } else content
 
-            dispatchSend(ready.targetId, processedContent, answer)?.let {
+            // ChatService already starts generation when answer=true. Do not trigger it again.
+            val answerNow = voiceReplies.answerNow(ready.targetId, answer)
+            dispatchSend(ready.targetId, processedContent, answerNow)?.let {
                 return@withSendGuard rejectSend(MessageSendRejectReason.SEND_FAILED)
             }
 
             // —— 消息已进入 ChatService 内存快照：此后均为展示层的尽力而为，不再回头报失败 ——
             showSentMessage(ready.targetId, ready.switchedFromHistory)
 
-            // 优化2：文字发送后也走调度器
-            // 如果此时有语音 pending ASR，就等所有 ASR 完成后统一触发一次 AI（同一 turn 合并发送）
-            // 如果没有 pending，就立即触发（原行为）
-            if (answer) {
-                maybeTriggerAIAfterAsr(ready.targetId, markPending = true)
-            }
             MessageSendResult.Accepted(ready.switchedFromHistory)
         }
     }
@@ -1357,103 +1308,96 @@ class ChatVM(
                 return@launch
             }
 
-            // 2. 加入 pending 集合，允许并发多条
-            pendingASRNodeIds.add(nodeId)
-            refreshVoiceTranscribingState()
-            // 标记：本节点入列了，等 ASR 完成后考虑触发 AI
-            // （即使 ASR 失败，这条消息也还是需要被 AI 看到，所以始终 set true）
-            _hasPendingUserMessagesForAI.set(true)
-
-            // 3. ASR 转文字（用 asrMutex 保证多条语音按发送顺序串行转写，不并发）
-            // 优先级：
-            //   1) 若录音期间已通过并行流式 SystemASR 拿到文本（preTranscribedText）→ 直接用，跳过网络
-            //   2) 否则走"整段文件转录"：SystemASR 不支持，自动 fallback 到 EvoliaASR/OnlineASR
-            val transcription: String? = if (!preTranscribedText.isNullOrBlank()) {
-                Log.i(
-                    TAG,
-                    "sendVoiceMessage: using parallel streaming SystemASR result " +
-                        "(skip transcribeFile), text='${preTranscribedText.take(50)}'"
-                )
-                preTranscribedText
-            } else {
-                val selectedAsrProvider = currentSettings.getSelectedASRProvider()
-                val effectiveAsrProvider = if (selectedAsrProvider is ASRProviderSetting.SystemASR) {
-                    val evoliaFallback = currentSettings.asrProviders
-                        .asSequence()
-                        .filterIsInstance<ASRProviderSetting.EvoliaASR>()
-                        .firstOrNull()
-                    val onlineFallback = currentSettings.asrProviders
-                        .asSequence()
-                        .filterIsInstance<ASRProviderSetting.OnlineASR>()
-                        .firstOrNull { it.apiKey.isNotBlank() }
-                    val fallback = evoliaFallback ?: onlineFallback
-                    if (fallback != null) {
-                        Log.i(
-                            TAG,
-                            "sendVoiceMessage: SystemASR selected, " +
-                                "fallback to ${fallback.name} for file transcription"
-                        )
-                    } else {
-                        Log.w(
-                            TAG,
-                            "sendVoiceMessage: SystemASR selected but no fallback " +
-                                "(EvoliaASR/OnlineASR with API key) available for file transcription"
-                        )
-                    }
-                    fallback
-                } else {
-                    selectedAsrProvider
-                }
-                if (effectiveAsrProvider != null) {
-                    asrMutex.withLock {
-                        try {
-                            asrManager.transcribeFile(effectiveAsrProvider, context, audioUri)
-                                .takeIf { it.isNotBlank() }
-                        } catch (e: Exception) {
-                            Log.e(TAG, "sendVoiceMessage: ASR failed", e)
-                            _voiceEvents.emit(context.getString(R.string.chat_voice_asr_failed))
-                            null
-                        }
-                    }
-                } else {
-                    _voiceEvents.emit(context.getString(R.string.chat_voice_no_asr_configured))
-                    null
-                }
-            }
-
-            // 4. 成功则写入该 Audio Part 的 metadata（按 audioUrl 精确匹配，避免并发覆盖）
-            if (transcription != null) {
-                chatService.mutateConversationAndSave(targetId) { current ->
-                    current.copy(
-                        messageNodes = current.messageNodes.map { node ->
-                            val hasMatch = node.currentMessage.parts.any { p ->
-                                p is UIMessagePart.Audio && p.url == audioUrl
-                            }
-                            if (!hasMatch) return@map node
-                            val updatedMessages = node.messages.map { msg ->
-                                msg.copy(
-                                    parts = msg.parts.map { part ->
-                                        if (part !is UIMessagePart.Audio || part.url != audioUrl) return@map part
-                                        val newMetadata = buildJsonObject {
-                                            put(AudioToTextTransformer.METADATA_DURATION_MS, durationMs)
-                                            put(AudioToTextTransformer.METADATA_TRANSCRIPTION, transcription)
-                                        }
-                                        part.copy(metadata = newMetadata)
-                                    }
-                                )
-                            }
-                            node.copy(messages = updatedMessages)
-                        }
+            val last = voiceReplies.transcribe(targetId, nodeId) {
+                // 3. ASR 转文字（用 asrMutex 保证多条语音按发送顺序串行转写，不并发）
+                // 优先级：
+                //   1) 若录音期间已通过并行流式 SystemASR 拿到文本（preTranscribedText）→ 直接用，跳过网络
+                //   2) 否则走"整段文件转录"：SystemASR 不支持，自动 fallback 到 EvoliaASR/OnlineASR
+                val transcription: String? = if (!preTranscribedText.isNullOrBlank()) {
+                    Log.i(
+                        TAG,
+                        "sendVoiceMessage: using parallel streaming SystemASR result " +
+                            "(skip transcribeFile), text='${preTranscribedText.take(50)}'"
                     )
+                    preTranscribedText
+                } else {
+                    val selectedAsrProvider = currentSettings.getSelectedASRProvider()
+                    val effectiveAsrProvider = if (selectedAsrProvider is ASRProviderSetting.SystemASR) {
+                        val evoliaFallback = currentSettings.asrProviders
+                            .asSequence()
+                            .filterIsInstance<ASRProviderSetting.EvoliaASR>()
+                            .firstOrNull()
+                        val onlineFallback = currentSettings.asrProviders
+                            .asSequence()
+                            .filterIsInstance<ASRProviderSetting.OnlineASR>()
+                            .firstOrNull { it.apiKey.isNotBlank() }
+                        val fallback = evoliaFallback ?: onlineFallback
+                        if (fallback != null) {
+                            Log.i(
+                                TAG,
+                                "sendVoiceMessage: SystemASR selected, " +
+                                    "fallback to ${fallback.name} for file transcription"
+                            )
+                        } else {
+                            Log.w(
+                                TAG,
+                                "sendVoiceMessage: SystemASR selected but no fallback " +
+                                    "(EvoliaASR/OnlineASR with API key) available for file transcription"
+                            )
+                        }
+                        fallback
+                    } else {
+                        selectedAsrProvider
+                    }
+                    if (effectiveAsrProvider != null) {
+                        asrMutex.withLock {
+                            try {
+                                asrManager.transcribeFile(effectiveAsrProvider, context, audioUri)
+                                    .takeIf { it.isNotBlank() }
+                            } catch (e: Exception) {
+                                Log.e(TAG, "sendVoiceMessage: ASR failed", e)
+                                _voiceEvents.emit(context.getString(R.string.chat_voice_asr_failed))
+                                null
+                            }
+                        }
+                    } else {
+                        _voiceEvents.emit(context.getString(R.string.chat_voice_no_asr_configured))
+                        null
+                    }
                 }
-                // 不调用 paginationManager.loadInitial()：
-                // 理由同 manualTranscribeAudio——mutation 会走 conversation StateFlow，
-                // 由 syncConversationNodes 按 nodeId 局部替换并 publish，避免整页
-                // Loading→空→回显 导致的闪屏（用户松手发送语音后肉眼明显能看到）。
-            }
 
-            // 5. 移除 pending；若已清空且有待触发消息，则**同步**触发一次 AI
-            onASRNodeCompleted(targetId, nodeId)
+                // 4. 成功则写入该 Audio Part 的 metadata（按 audioUrl 精确匹配，避免并发覆盖）
+                if (transcription != null) {
+                    chatService.mutateConversationAndSave(targetId) { current ->
+                        current.copy(
+                            messageNodes = current.messageNodes.map { node ->
+                                val hasMatch = node.currentMessage.parts.any { p ->
+                                    p is UIMessagePart.Audio && p.url == audioUrl
+                                }
+                                if (!hasMatch) return@map node
+                                val updatedMessages = node.messages.map { msg ->
+                                    msg.copy(
+                                        parts = msg.parts.map { part ->
+                                            if (part !is UIMessagePart.Audio || part.url != audioUrl) return@map part
+                                            val newMetadata = buildJsonObject {
+                                                put(AudioToTextTransformer.METADATA_DURATION_MS, durationMs)
+                                                put(AudioToTextTransformer.METADATA_TRANSCRIPTION, transcription)
+                                            }
+                                            part.copy(metadata = newMetadata)
+                                        }
+                                    )
+                                }
+                                node.copy(messages = updatedMessages)
+                            }
+                        )
+                    }
+                    // 不调用 paginationManager.loadInitial()：
+                    // 理由同 manualTranscribeAudio——mutation 会走 conversation StateFlow，
+                    // 由 syncConversationNodes 按 nodeId 局部替换并 publish，避免整页
+                    // Loading→空→回显 导致的闪屏（用户松手发送语音后肉眼明显能看到）。
+                }
+            }
+            if (last) chatService.triggerAIResponse(conversationId = targetId, devOrigin = DevOrigin.USER_CHAT)
         }
     }
 
