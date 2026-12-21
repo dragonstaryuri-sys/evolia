@@ -29,6 +29,13 @@ pluginManagement {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
+        // Keep the bundled AAR as a transitive module without allowing remote substitution.
+        exclusiveContent {
+            forRepository {
+                flatDir { dirs("common/libs") }
+            }
+            filter { includeModule("evolia.local", "libwebrtc") }
+        }
         if (System.getenv("GITHUB_ACTIONS") != "true") {
             mavenLocal()
             maven("https://maven.aliyun.com/repository/google")

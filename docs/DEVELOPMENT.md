@@ -12,6 +12,7 @@
 | JDK | **17**（Temurin） | CI 与本地构建统一使用 17 |
 | Gradle | **8.14**（wrapper 自带） | 无需单独安装，用 `./gradlew` 即可 |
 | Android SDK | compileSdk = 36 | 需安装 API 36 平台 |
+| Python | **3.11** | Chaquopy 构建工具与 APK 内解释器的主、次版本须一致 |
 | NDK | 按需 | 仅修改 `ai/src/main/cpp/` 下 MNN C++ 代码时需要 |
 
 **环境变量**：
@@ -68,7 +69,9 @@ sh gradlew :app:testDebugUnitTest :ai:testDebugUnitTest :app:assembleDebugAndroi
 sh gradlew test
 ```
 
-`:app:assembleDebug` 生成主应用 Debug APK。根任务 `assembleDebug` 还会打包各库的 AAR。在基线 `2742ee89` 和本分支上，`:common:bundleDebugAar` 均因直接依赖本地 `common/libs/libwebrtc.aar` 失败。排查 CI 时请区分这两种构建范围。全仓示例测试的已知问题见[扩展开发验收记录](extension-development/phase12-15.md)。
+`:app:assembleDebug` 生成主应用 Debug APK。运行 `sh gradlew assembleDebug` 可覆盖 CI 的完整构建范围，包括各库的 AAR。`:common` 通过本地仓库传递 `common/libs/libwebrtc.aar`，由应用打包 WebRTC。请保留仓库中的该文件，避免将其作为直接文件依赖嵌入 `common.aar`。全仓示例测试的已知问题见[扩展开发验收记录](extension-development/phase12-15.md)。
+
+GitHub Actions 直接从官方仓库解析 KSP 等插件和依赖，跳过本机 Maven 缓存仓库和阿里云镜像。本地构建仍可使用镜像。排查仓库差异时可设置 `GITHUB_ACTIONS=true` 并使用独立的 `GRADLE_USER_HOME`。
 
 ---
 
@@ -118,6 +121,8 @@ sh gradlew test
 可能是 Room schema 校验失败。确认新增 Migration 后已运行 `./gradlew :app:testDebugUnitTest` 生成最新 schema JSON，并提交到 `app/schemas/`。
 
 ### Q3：Chaquopy / Python 沙盒相关报错
+
+构建提示找不到 Python 3.11 时，可用 `CHAQUOPY_BUILD_PYTHON` 指定解释器绝对路径。GitHub Actions 的 Linux 构建在未指定解释器时会查找 `RUNNER_TOOL_CACHE` 中与运行器架构匹配的 Python 3.11。运行 `sh gradlew :app:findDebugPythonCommand` 后可在 `app/build/python/findCommand/debug/command.txt` 核对实际命令。
 
 Chaquopy 的 Pillow **未编译 libwebp**，无法直接打开 webp 文件。需要 PNG 时由 agent 调用 `sandbox_command convert <file>`（详见 `AGENTS.md` §5.3）。
 

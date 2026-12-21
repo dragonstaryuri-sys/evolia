@@ -232,9 +232,22 @@ kotlin {
     }
 }
 
+// GitHub Linux runners cache several Python versions but only expose the default one on PATH.
+fun githubBuildPython(version: String): String? {
+    if (System.getenv("GITHUB_ACTIONS") != "true") return null
+    val cache = System.getenv("RUNNER_TOOL_CACHE") ?: return null
+    val arch = System.getenv("RUNNER_ARCH")?.lowercase() ?: return null
+    return File(cache, "Python").listFiles().orEmpty()
+        .filter { it.name.substringBeforeLast('.') == version }
+        .sortedByDescending { it.name.substringAfterLast('.').toIntOrNull() }
+        .map { it.resolve("$arch/bin/python$version") }
+        .firstOrNull { it.isFile && it.canExecute() }?.absolutePath
+}
+
 chaquopy {
     defaultConfig {
-        version = "3.11"
+        val pythonVersion = "3.11"
+        version = pythonVersion
 
         val localProperties = Properties().apply {
             val localPropsFile = rootProject.file("local.properties")
@@ -248,6 +261,7 @@ chaquopy {
             ?: System.getenv("PYTHON")
             ?: System.getenv("PYTHON3")
             ?: localProperties.getProperty("chaquopy.buildPython")
+            ?: githubBuildPython(pythonVersion)
         if (!configuredBuildPython.isNullOrBlank()) {
             val normalizedPath = configuredBuildPython.replace('/', File.separatorChar)
             val f = rootProject.file(normalizedPath)

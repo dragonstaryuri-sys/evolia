@@ -71,15 +71,8 @@ bugly-native = "3.9.2"
 # 应用图标角标（跨 OEM 写入未读总数）
 shortcutbadger = "1.1.22"
 
-# === WebRTC APM 库（原来走 JitPack：无法解析，改用本地 aar，见下） ===
-# 注意：com.github.webrtc-sdk:android 不是通过 Maven 发布的，而是在 GitHub Release 上传 libwebrtc.aar
-#      所以我们直接把 aar 放到 common/libs/libwebrtc.aar，用 file 依赖（100% 可靠）
-#
-# 下载地址（选最新稳定版即可，比如 v137.7151.01 的 libwebrtc.aar 约 45MB）：
-#   https://github.com/webrtc-sdk/android/releases/tag/v137.7151.01
-#   → 下载 Assets 里的 libwebrtc.aar（不是 _prefixed 那个）
-#   → 放到 D:\proj_code\as\DreamLand_lc\common\libs\libwebrtc.aar
-# WebRTC 版本号仅做文档记录，Gradle 实际走的是本地文件依赖
+# WebRTC APM 在 settings.gradle.kts 中限定为本地依赖，升级时同步替换 common/libs/libwebrtc.aar。
+# https://github.com/webrtc-sdk/android/releases/tag/v137.7151.01
 webrtcAndroid = "137.7151.01"
 
 [libraries]
@@ -187,9 +180,6 @@ bugly-nativecrashreport = { module = "com.tencent.bugly:nativecrashreport", vers
 
 # 应用图标角标
 shortcutbadger = { module = "me.leolin:ShortcutBadger", version.ref = "shortcutbadger" }
-
-# === 原 JitPack 方案（弃用：无法解析）：已改为 common/libs/libwebrtc.aar 本地依赖 ===
-# webrtc-android = { module = "com.github.webrtc-sdk:android", version.ref = "webrtcAndroid" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
