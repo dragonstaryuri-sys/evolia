@@ -10,9 +10,13 @@ import android.os.Process
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import android.webkit.*
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -37,6 +41,7 @@ class DraftPageActivity : Activity() {
     private var started = false
     private var preview = false
     private var reloadEntry: (() -> Unit)? = null
+    private var reloadPending = false
     private var previewDialog: AlertDialog? = null
     private val inbox = Messenger(Handler(Looper.getMainLooper()) { msg ->
         if (msg.sendingUid != applicationInfo.uid || ended.get()) return@Handler true
@@ -59,9 +64,15 @@ class DraftPageActivity : Activity() {
                         else send(PageWire.VALUE, raw, id)
                     }
                 }
-                PageWire.REPLY -> replies.remove(msg.arg1)?.postMessage(text)
+                PageWire.REPLY -> {
+                    replies.remove(msg.arg1)?.postMessage(text)
+                    if (reloadPending && replies.isEmpty()) checkNotNull(reloadEntry).invoke()
+                }
                 PageWire.SHOW_DIALOG -> showPreviewDialog(msg.arg1, Json.parseToJsonElement(text).jsonObject)
-                PageWire.RELOAD -> checkNotNull(reloadEntry).invoke()
+                PageWire.RELOAD -> {
+                    check(!reloadPending)
+                    checkNotNull(reloadEntry).invoke()
+                }
             }
         } catch (_: Exception) { end("WORKER_PROTOCOL") }
         true
@@ -152,19 +163,41 @@ class DraftPageActivity : Activity() {
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         }
         CookieManager.getInstance().setAcceptCookie(false)
+        val stop = Button(this).apply {
+            setText(if (preview) R.string.extension_dev_end_preview else R.string.extension_dev_stop_page_test)
+            // The host accepts VIEWED only after LOADED. Back can still cancel while loading.
+            isEnabled = !preview
+            setOnClickListener {
+                if (!preview) end("CANCELLED")
+                else {
+                    isEnabled = false
+                    send(PageWire.VIEWED)
+                }
+            }
+        }
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(Button(this@DraftPageActivity).apply {
-                setText(if (preview) R.string.extension_dev_end_preview else R.string.extension_dev_stop_page_test)
-                setOnClickListener {
-                    if (!preview) end("CANCELLED")
-                    else {
-                        isEnabled = false
-                        send(PageWire.VIEWED)
-                    }
-                }
-            })
+            if (!preview) {
+                val pad = (12 * resources.displayMetrics.density).toInt()
+                addView(TextView(this@DraftPageActivity).apply {
+                    setText(R.string.extension_dev_test_running)
+                    setPadding(pad, pad / 2, pad, pad / 2)
+                    gravity = android.view.Gravity.CENTER
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            }
+            addView(stop)
             addView(page, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        }
+        // Android 15+ draws this plain Activity edge to edge. Keep the host controls and
+        // WebView outside system gestures and display cutouts, including after rotation.
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        ViewCompat.setOnApplyWindowInsetsListener(layout) { view, insets ->
+            val safe = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or
+                    WindowInsetsCompat.Type.ime(),
+            )
+            view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+            WindowInsetsCompat.CONSUMED
         }
         setContentView(layout)
         page.webViewClient = object : WebViewClient() {
@@ -173,11 +206,16 @@ class DraftPageActivity : Activity() {
 
             init {
                 if (!preview) reloadEntry = {
-                    // Allow exactly one navigation to the frozen entry. No caller-supplied URL.
-                    check(loaded && replies.isEmpty())
-                    loaded = false
-                    navigated = false
-                    page.reload()
+                    check(loaded)
+                    // A host count can pass while the page is reading back the mutation.
+                    // The host continues servicing SDK calls while waiting for LOADED.
+                    reloadPending = replies.isNotEmpty()
+                    if (!reloadPending) {
+                        // Allow exactly one navigation to the frozen entry. No caller-supplied URL.
+                        loaded = false
+                        navigated = false
+                        page.reload()
+                    }
                 }
             }
 
@@ -218,7 +256,11 @@ class DraftPageActivity : Activity() {
             }
 
             override fun onPageFinished(view: WebView, target: String?) {
-                if (navigated && !loaded && url == target) { loaded = true; send(PageWire.LOADED) }
+                if (navigated && !loaded && url == target) {
+                    loaded = true
+                    send(PageWire.LOADED)
+                    if (preview && !ended.get()) stop.isEnabled = true
+                }
             }
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
@@ -258,6 +300,7 @@ class DraftPageActivity : Activity() {
         if (error != null && ::host.isInitialized) runCatching { PageWire.send(host, PageWire.ERROR, error) }
         replies.clear()
         reloadEntry = null
+        reloadPending = false
         main.post {
             previewDialog?.dismiss()
             previewDialog = null

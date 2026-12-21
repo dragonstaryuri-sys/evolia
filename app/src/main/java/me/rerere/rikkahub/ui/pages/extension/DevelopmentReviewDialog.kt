@@ -27,7 +27,11 @@ import org.koin.compose.koinInject
 import kotlin.uuid.Uuid
 
 @Composable
-internal fun DevelopmentReviewDialog(conversation: Uuid, permitted: (WorkspaceOwner, Long) -> Boolean) {
+internal fun DevelopmentReviewDialog(
+    conversation: Uuid,
+    onFeedback: ((String) -> Boolean)? = null,
+    permitted: (WorkspaceOwner, Long) -> Boolean,
+) {
     val store = koinInject<SettingsStore>()
     val grant by store.extensionDevAccess.grant.collectAsStateWithLifecycle()
     if (!grant.enabled) return
@@ -35,6 +39,12 @@ internal fun DevelopmentReviewDialog(conversation: Uuid, permitted: (WorkspaceOw
     val exports by workspace.exports.collectAsStateWithLifecycle()
     val pending = exports[WorkspaceOwner(grant.mainId.toString(), conversation.toString())]
     val scope = rememberCoroutineScope()
+    var viewed by remember(conversation, grant.epoch) { mutableStateOf<WorkspaceReview?>(null) }
+    val feedback by rememberUpdatedState(onFeedback)
+    val currentConversation by rememberUpdatedState(conversation)
+    val currentEpoch by rememberUpdatedState(grant.epoch)
+    val context = LocalContext.current
+    val toaster = LocalToaster.current
     if (pending != null && grant.epoch == pending.epoch && permitted(pending.owner, pending.epoch)) {
         val registry = koinInject<ExtensionRegistry>()
         val targets by registry.installedExtensions.collectAsStateWithLifecycle()
@@ -54,17 +64,55 @@ internal fun DevelopmentReviewDialog(conversation: Uuid, permitted: (WorkspaceOw
     val requests by workspace.reviews.collectAsStateWithLifecycle()
     val review = requests.values.firstOrNull {
         it.task.owner.conversation == conversation.toString() && it.epoch == grant.epoch && permitted(it.task.owner, it.epoch)
-    } ?: return
+    }
+    if (review == null) {
+        val previous = viewed ?: return
+        if (onFeedback == null || !permitted(previous.task.owner, previous.epoch)) return
+        var checking by remember(previous.id) { mutableStateOf(false) }
+        Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.extension_feedback_revision, previous.index.rev),
+                    modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                TextButton(enabled = !checking, onClick = {
+                    checking = true
+                    scope.launch {
+                        fun allowed() = permitted(previous.task.owner, previous.epoch)
+                        val current = try {
+                            workspace.canGiveFeedback(previous, ::allowed)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) { false }
+                        if (currentConversation != conversation || currentEpoch != previous.epoch ||
+                            viewed !== previous) return@launch
+                        checking = false
+                        if (!current || !allowed()) {
+                            viewed = null
+                            toaster.show(context.getString(R.string.extension_dev_review_expired))
+                        } else if (feedback?.invoke(context.getString(R.string.extension_feedback_prefix,
+                                previous.index.rev, previous.index.id.take(12))) == true) {
+                            viewed = null
+                        }
+                    }
+                }) { Text(stringResource(R.string.extension_feedback_action)) }
+                TextButton(onClick = { viewed = null }) { Text(stringResource(R.string.cancel)) }
+            }
+        }
+        return
+    }
+    LaunchedEffect(review.id) { viewed = null }
     val owner = store.settingsFlow.value.assistants.singleOrNull { it.id == grant.mainId } ?: return
     key(review.id) {
-        ReviewContent(review, workspace, store, owner) { permitted(it.task.owner, it.epoch) }
+        ReviewContent(review, workspace, store, owner, scope, onViewed = {
+            if (permitted(it.task.owner, it.epoch)) viewed = it
+        }) { permitted(it.task.owner, it.epoch) }
     }
 }
 
 @Composable
 private fun ReviewContent(
     review: WorkspaceReview, workspace: WorkspaceService, store: SettingsStore,
-    owner: me.rerere.rikkahub.core.data.model.Assistant, permitted: (WorkspaceReview) -> Boolean,
+    owner: me.rerere.rikkahub.core.data.model.Assistant, previewScope: kotlinx.coroutines.CoroutineScope,
+    onViewed: (WorkspaceReview) -> Unit, permitted: (WorkspaceReview) -> Boolean,
 ) {
     val installer = koinInject<ExtensionInstaller>()
     val creator = koinInject<ExtensionCreator>()
@@ -96,7 +144,9 @@ private fun ReviewContent(
     fun submit(approval: DataUpgradeApproval? = null) {
         if (busy || !confirmed) return
         busy = true
-        scope.launch {
+        // A successful preview removes its own pending dialog before returning.
+        val actionScope = if (trial == null && !review.install) previewScope else scope
+        actionScope.launch {
             try {
                 if (trial != null) {
                     val consent = TestConsent(review.id, copyRows, provider)
@@ -109,6 +159,7 @@ private fun ReviewContent(
                         else R.string.extension_trial_incomplete))
                 } else if (!review.install) {
                     workspace.preview(review) { permitted(review) }
+                    onViewed(review)
                 } else {
                     val state = workspace.deliver(review, installer, registry, store, accepted, grantNew,
                         initial, enable, approval, approved) { permitted(review) }
@@ -193,6 +244,17 @@ private fun ReviewContent(
                                 "exception" -> stringResource(R.string.extension_review_exception, id.split(':')[1])
                                 else -> stringResource(R.string.extension_review_shared, id.split(':')[1])
                             }
+                        }
+                        review.differences[id]?.forEach { kind ->
+                            Text(stringResource(when (kind) {
+                                CaseChange.INPUT -> R.string.extension_review_case_input
+                                CaseChange.TARGET -> R.string.extension_review_case_target
+                                CaseChange.EXPECTATION -> R.string.extension_review_case_expectation
+                                CaseChange.ADDED -> R.string.extension_review_case_added
+                                CaseChange.REMOVED -> R.string.extension_review_case_removed
+                                CaseChange.ORDER -> R.string.extension_review_case_order
+                                CaseChange.INCOMPARABLE -> R.string.extension_review_case_incomparable
+                            }), style = MaterialTheme.typography.labelMedium)
                         }
                         review.evidence[id]?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                         ReviewChoice(label, change in approved, !busy) {

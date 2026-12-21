@@ -1,7 +1,11 @@
 package me.rerere.rikkahub.data.extensions
 
 import android.content.Intent
+import android.graphics.Rect
 import android.os.Build
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
@@ -28,48 +32,76 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.koin.core.context.GlobalContext
 
+internal fun AccessibilityNodeInfo.reviewNodes(): List<AccessibilityNodeInfo> {
+    val nodes = mutableListOf(this)
+    var index = 0
+    while (index < nodes.size && nodes.size < 200) {
+        val parent = nodes[index++]
+        for (i in 0 until parent.childCount) parent.getChild(i)?.let { nodes.add(it) }
+    }
+    return nodes
+}
+
+internal suspend fun clickReviewAction(text: String, requiredLabel: String? = null) {
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    val host = instrumentation.targetContext
+    val automation = instrumentation.uiAutomation
+    var screen = ""
+    withTimeoutOrNull(12_000) {
+        while (isActive) {
+            val root = automation.rootInActiveWindow
+            if (root != null && root.packageName == host.packageName) {
+                val nodes = root.reviewNodes()
+                screen = "${root.className} (${nodes.size})"
+                if (requiredLabel != null && nodes.none { it.text?.toString()?.trim() == requiredLabel }) {
+                    delay(100)
+                    continue
+                }
+                for (node in nodes) {
+                    if (!node.text?.toString()?.trim().equals(text, true)) continue
+                    var current: AccessibilityNodeInfo? = node
+                    while (current != null) {
+                        if (current.isClickable && current.isEnabled) {
+                            if (text == host.getString(R.string.extension_dev_end_preview)) {
+                                // A semantic click also works underneath the status bar. Reproduce
+                                // a finger tap so an obscured button cannot pass this regression.
+                                val rect = Rect().also(current::getBoundsInScreen)
+                                if (rect.isEmpty) break
+                                val start = SystemClock.uptimeMillis()
+                                for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                                    val tap = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action,
+                                        rect.exactCenterX(), rect.exactCenterY(), 0).apply {
+                                        source = InputDevice.SOURCE_TOUCHSCREEN
+                                    }
+                                    try { check(automation.injectInputEvent(tap, true)) }
+                                    finally { tap.recycle() }
+                                }
+                                return@withTimeoutOrNull true
+                            }
+                            if (current.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return@withTimeoutOrNull true
+                        }
+                        current = current.parent
+                    }
+                }
+            } else screen = root?.packageName.toString()
+            delay(200)
+        }
+        false
+    } ?: error("Missing action $text on $screen")
+}
+
+internal fun findAppWebView(view: View): WebView? {
+    if (view is WebView) return view
+    if (view is ViewGroup) for (i in 0 until view.childCount) {
+        findAppWebView(view.getChildAt(i))?.let { return it }
+    }
+    return null
+}
+
 /** This opt-in test drives the real composables on a disposable host, with a synthetic conversation. */
 class DevelopmentReviewUiTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val host = instrumentation.targetContext
-
-    private suspend fun click(text: String) {
-        val automation = instrumentation.uiAutomation
-        var screen = ""
-        withTimeoutOrNull(12_000) {
-            while (isActive) {
-                val root = automation.rootInActiveWindow
-                if (root != null && root.packageName == host.packageName) {
-                    val nodes = mutableListOf(root)
-                    var index = 0
-                    while (index < nodes.size && nodes.size < 200) {
-                        val parent = nodes[index++]
-                        for (i in 0 until parent.childCount) parent.getChild(i)?.let { nodes.add(it) }
-                    }
-                    screen = "${root.className} (${nodes.size})"
-                    for (node in nodes) {
-                        if (!node.text?.toString()?.trim().equals(text, true)) continue
-                        var current: AccessibilityNodeInfo? = node
-                        while (current != null) {
-                            if (current.isClickable && current.isEnabled &&
-                                current.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return@withTimeoutOrNull true
-                            current = current.parent
-                        }
-                    }
-                } else screen = root?.packageName.toString()
-                delay(200)
-            }
-            false
-        } ?: error("Missing action $text on $screen")
-    }
-
-    private fun web(view: View): WebView? {
-        if (view is WebView) return view
-        if (view is ViewGroup) for (i in 0 until view.childCount) {
-            web(view.getChildAt(i))?.let { return it }
-        }
-        return null
-    }
 
     @Test fun offlinePreviewInstallLaunchAndDeclineExport() = runBlocking(Dispatchers.IO) {
         assumeTrue(InstrumentationRegistry.getArguments().getString("reviewUi") == "true")
@@ -95,10 +127,11 @@ class DevelopmentReviewUiTest {
             fun actor() = WorkspaceRequest(owner, "review", UUID.randomUUID().toString(), active.epoch) {
                 access.grant.value == active
             }
+            val feedback = CompletableDeferred<String>()
             suspend fun showChat() = withContext(Dispatchers.Main) {
                 activity.setContent {
                     CompositionLocalProvider(LocalToaster provides rememberAppToasterState()) {
-                        DevelopmentReviewDialog(conversation) { recipient, epoch ->
+                        DevelopmentReviewDialog(conversation, onFeedback = { feedback.complete(it) }) { recipient, epoch ->
                             recipient == owner && epoch == active.epoch && access.grant.value == active
                         }
                     }
@@ -133,7 +166,7 @@ class DevelopmentReviewUiTest {
             assertTrue(trial.issues.toString(), trial.level in setOf(CheckLevel.PASS, CheckLevel.WARN))
             delay(1200)
             workspace.requestReview(id, dialog.rev, null, actor())
-            click(host.getString(R.string.extension_cd_preview))
+            clickReviewAction(host.getString(R.string.extension_cd_preview))
             suspend fun choose(marker: String, button: Int) {
                 withTimeout(12_000) {
                     while (isActive) {
@@ -147,7 +180,7 @@ class DevelopmentReviewUiTest {
                         delay(150)
                     }
                 }
-                click(host.getString(button))
+                clickReviewAction(host.getString(button))
             }
             choose("CancelDemo", android.R.string.cancel)
             choose("AcceptDemo", android.R.string.ok)
@@ -196,25 +229,48 @@ class DevelopmentReviewUiTest {
                 val result = workspace.checkCandidate(id, rev, actor())
                 assertEquals(CheckLevel.PASS, result.level)
                 val steps = if (filtered) JsonArray(entries + filters) else entries
-                val run = workspace.testTool(id, rev, null, null, actor(), steps)
+                val run = coroutineScope {
+                    val testing = async { workspace.testTool(id, rev, null, null, actor(), steps) }
+                    val automation = instrumentation.uiAutomation
+                    val notice = host.getString(R.string.extension_dev_test_running)
+                    val stop = host.getString(R.string.extension_dev_stop_page_test)
+                    var seen = false
+                    while (testing.isActive) {
+                        val root = automation.rootInActiveWindow
+                        if (root != null && root.findAccessibilityNodeInfosByText(notice).any { it.isVisibleToUser } &&
+                            root.findAccessibilityNodeInfosByText(stop).any { it.isVisibleToUser }) {
+                            seen = true
+                            break
+                        }
+                        delay(50)
+                    }
+                    testing.await().also { assertTrue("Missing test warning or stop action", seen) }
+                }
                 assertEquals(run.toString(), "PASS", run.result)
                 val totals = run.cases.filter { it.action == "assert" }.map { it.actual }
                 assertEquals(if (filtered) listOf("20.00", "12.50", "20.00") else listOf("20.00"), totals)
                 val preview = workspace.requestReview(id, rev, null, actor())
-                click(host.getString(R.string.extension_cd_preview))
-                delay(1200)
-                click(host.getString(R.string.extension_dev_end_preview))
+                clickReviewAction(host.getString(R.string.extension_cd_preview))
+                clickReviewAction(host.getString(R.string.extension_dev_end_preview))
                 waitFor("viewed")
                 return preview
             }
             delay(1200)
             val initial = revision(start, false)
+            assertTrue(workspace.canGiveFeedback(initial) { true })
+            assertFalse(workspace.canGiveFeedback(initial) { false })
+            assertFalse(feedback.isCompleted)
+            clickReviewAction(host.getString(R.string.extension_feedback_action))
+            assertEquals(host.getString(R.string.extension_feedback_prefix, initial.index.rev,
+                initial.index.id.take(12)), withTimeout(5000) { feedback.await() })
             val revised = revision(initial.index.rev, true)
+            assertFalse(workspace.canGiveFeedback(initial) { true })
+            assertTrue(workspace.canGiveFeedback(revised) { true })
             assertNotEquals(initial.index.id, revised.index.id)
             assertEquals(WorkspaceError.DENIED,
                 (runCatching { workspace.preview(initial) { true } }.exceptionOrNull() as? WorkspaceException)?.code)
             workspace.requestReview(id, revised.index.rev, revised.index.id, actor())
-            click(host.getString(R.string.extension_action_install))
+            clickReviewAction(host.getString(R.string.extension_action_install))
             waitFor("installed")
             assertEquals("NOT_SELECTED", workspace.lastReview(id, actor())?.availability)
             withContext(Dispatchers.Main) {
@@ -227,7 +283,7 @@ class DevelopmentReviewUiTest {
                 while (true) {
                     val value = CompletableDeferred<String>()
                     withContext(Dispatchers.Main) {
-                        web(activity.window.decorView)?.evaluateJavascript("document.querySelector('h1')?.textContent") {
+                        findAppWebView(activity.window.decorView)?.evaluateJavascript("document.querySelector('h1')?.textContent") {
                             value.complete(it)
                         } ?: value.complete("")
                     }
@@ -237,7 +293,7 @@ class DevelopmentReviewUiTest {
             }
             showChat()
             val export = workspace.exportRequest(appId, item.meta.version, actor(), true).first
-            click(host.getString(R.string.cancel))
+            clickReviewAction(host.getString(R.string.cancel))
             withTimeout(5000) { workspace.exports.first { owner !in it } }
             val answer = workspace.exportRequest(appId, item.meta.version, actor(), false)
             assertEquals(export.id, answer.first.id)

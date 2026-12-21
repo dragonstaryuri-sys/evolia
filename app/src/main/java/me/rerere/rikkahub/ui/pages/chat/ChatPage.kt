@@ -163,9 +163,6 @@ fun ChatPage(
     val isConversationLoaded by vm.isConversationLoaded.collectAsStateWithLifecycle()
     val loadingJob by vm.conversationJob.collectAsStateWithLifecycle()
     val currentChatModel by vm.currentChatModel.collectAsStateWithLifecycle()
-    if (isConversationLoaded && currentChatModel != null) {
-        me.rerere.rikkahub.ui.pages.extension.DevelopmentReviewDialog(conversation.id, vm::canReviewDevelopment)
-    }
     val enableWebSearch by vm.enableWebSearch.collectAsStateWithLifecycle()
     val currentSearchMode by vm.currentSearchMode.collectAsStateWithLifecycle()
 
@@ -764,30 +761,48 @@ private fun ChatPageContent(
             AssistantBackground(assistant = currentAssistant)
             Scaffold(
                 topBar = {
-                    TopBar(
-                        settings = setting,
-                        assistant = currentAssistant,
-                        conversationId = conversation.id,
-                        hasUserMessages = remember(conversation.messageNodes) {
-                            conversation.messageNodes.any { it.role == MessageRole.USER }
-                        },
-                        bigScreen = bigScreen,
-                        onBack = handleBack,
-                        onNewChat = {
-                            vm.startNewTopic()
-                        },
-                        onUpdateSettings = { newSettings ->
-                            vm.updateSettings(newSettings)
-                        },
-                        onEnterTemporaryChat = {
-                            // 临时会话独立页面：固定当前助手，创建独立临时 Session
-                            navController.navigate(
-                                Screen.TemporaryChat(assistantId = currentAssistant.id.toString())
+                    Column {
+                        TopBar(
+                            settings = setting,
+                            assistant = currentAssistant,
+                            conversationId = conversation.id,
+                            hasUserMessages = remember(conversation.messageNodes) {
+                                conversation.messageNodes.any { it.role == MessageRole.USER }
+                            },
+                            bigScreen = bigScreen,
+                            onBack = handleBack,
+                            onNewChat = {
+                                vm.startNewTopic()
+                            },
+                            onUpdateSettings = { newSettings ->
+                                vm.updateSettings(newSettings)
+                            },
+                            onEnterTemporaryChat = {
+                                // 临时会话独立页面：固定当前助手，创建独立临时 Session
+                                navController.navigate(
+                                    Screen.TemporaryChat(assistantId = currentAssistant.id.toString())
+                                )
+                            },
+                            isLoading = effectiveTypingIndicator,
+                            isSearchResultWindow = isSearchResultWindow,
+                            showMiniApps = isConversationLoaded && !isBrowsingHistory && !isCurrentAssistantInCall,
+                        )
+                        if (isConversationLoaded && currentChatModel != null) {
+                            fun canInsert() = !inputState.isEditing() && inputState.textContent.text.isEmpty() &&
+                                inputState.messageContent.isEmpty() && inputState.quotedMessages.isEmpty() &&
+                                !isCurrentAssistantInCall && loadingJob == null && !isBrowsingHistory
+                            me.rerere.rikkahub.ui.pages.extension.DevelopmentReviewDialog(
+                                conversation.id,
+                                onFeedback = if (canInsert()) { text ->
+                                    if (!canInsert()) false else {
+                                        inputState.setMessageTextAndFocus(text, scope)
+                                        true
+                                    }
+                                } else null,
+                                permitted = vm::canReviewDevelopment,
                             )
-                        },
-                        isLoading = effectiveTypingIndicator,
-                        isSearchResultWindow = isSearchResultWindow
-                    )
+                        }
+                    }
                 },
                 containerColor = Color.Transparent,
                 contentWindowInsets = WindowInsets(0.dp)
@@ -1309,7 +1324,8 @@ private fun TopBar(
     onEnterTemporaryChat: () -> Unit,
     isLoading: Boolean,
     /** 是否处于搜索命中的历史浏览窗口：标题显示「搜索结果」。只影响标题，输入框与聊天能力不变 */
-    isSearchResultWindow: Boolean = false
+    isSearchResultWindow: Boolean = false,
+    showMiniApps: Boolean,
 ) {
     val navController = LocalNavController.current
     val topContainerColor = MaterialTheme.colorScheme.surfaceContainer
@@ -1321,6 +1337,10 @@ private fun TopBar(
     var animateTopPillIn by remember { mutableStateOf(false) }
     // 右上「更多」展开态：搜索 + 临时会话按钮的展开/收起（收起时保持左右各 2 的对称布局）
     var showTopBarMore by remember { mutableStateOf(false) }
+    var appsExpanded by remember(conversationId, showMiniApps) { mutableStateOf(false) }
+    fun collapseOrBack() {
+        if (appsExpanded) appsExpanded = false else onBack()
+    }
     val toaster = LocalToaster.current
 
     LaunchedEffect(conversationId) {
@@ -1381,7 +1401,7 @@ private fun TopBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
-                onClick = onBack,
+                onClick = ::collapseOrBack,
                 shape = buttonShape,
                 color = topContainerColor,
                 border = topContainerBorder
@@ -1560,7 +1580,10 @@ private fun TopBar(
                                                 }
                                             }
                                             IconButton(
-                                                onClick = { showTopBarMore = !showTopBarMore },
+                                                onClick = {
+                                                    appsExpanded = false
+                                                    showTopBarMore = !showTopBarMore
+                                                },
                                                 modifier = Modifier.size(topPillSize)
                                             ) {
                                                 Icon(
@@ -1578,6 +1601,14 @@ private fun TopBar(
                         }
                 }
             }
+        }
+
+        if (showMiniApps && !showTopBarMore) {
+            ChatMiniApps(
+                expanded = appsExpanded,
+                onExpand = { appsExpanded = it },
+                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 60.dp),
+            )
         }
     }
 }
