@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -13,9 +14,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.yield
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.channels.Channel
@@ -46,10 +51,13 @@ import me.rerere.rikkahub.core.data.repository.AgentMonitorTaskRepository
 import me.rerere.rikkahub.core.data.repository.ProfileHistoryRepository
 import me.rerere.rikkahub.core.data.db.entity.AgentTaskEntity
 import me.rerere.rikkahub.core.data.db.entity.AgentMonitorTaskEntity
+import me.rerere.rikkahub.core.data.db.entity.AssistantExtendedField
+import me.rerere.rikkahub.core.data.db.entity.AssistantExtendedFieldUpdate
 import me.rerere.rikkahub.core.data.db.entity.AssistantExtendedStateEntity
 import me.rerere.rikkahub.core.data.db.entity.ProfileHistoryEntity
 import me.rerere.rikkahub.core.data.db.entity.MemoryType
 import me.rerere.rikkahub.core.data.db.entity.ChatSegmentEntity
+import me.rerere.rikkahub.core.data.db.entity.fieldValue
 import me.rerere.rikkahub.data.ai.mcp.McpServerConfig
 import me.rerere.rikkahub.core.data.ai.prompts.DEFAULT_MEMORY_OPTIMIZATION_PROMPT
 import me.rerere.rikkahub.core.data.ai.prompts.DEFAULT_FULL_SUMMARY_PROMPT
@@ -72,6 +80,11 @@ import me.rerere.rikkahub.core.data.model.Conversation
 import java.time.Instant
 
 private const val TAG = "AssistantDetailVM"
+
+// 扩展资料自动保存：停止输入达到该时长后提交一个修改批次
+private const val EXTENDED_SAVE_DEBOUNCE_MS = 500L
+// "已保存"状态短暂展示的时长，之后回到 Idle
+private const val EXTENDED_SAVED_DISPLAY_MS = 2000L
 
 // 安全解码：损坏消息返回 null + 记日志，绝不闪退
 private fun decodeUIMessageSafe(entity: ChatMessageEntity, tagExtra: Any? = null): UIMessage? =
@@ -119,7 +132,8 @@ class AssistantDetailVM(
     private val agentMonitorTaskRepository: AgentMonitorTaskRepository,
     private val embeddingService: EmbeddingService,
     private val profileHistoryRepository: ProfileHistoryRepository,
-    private val chatService: me.rerere.rikkahub.service.ChatService
+    private val chatService: me.rerere.rikkahub.service.ChatService,
+    private val appScope: me.rerere.rikkahub.AppScope,
 ) : ViewModel() {
     private val assistantId = try {
         Uuid.parse(id)
@@ -138,14 +152,10 @@ class AssistantDetailVM(
             scope = viewModelScope, started = SharingStarted.Lazily, initialValue = Assistant()
         )
 
-    val extendedState: StateFlow<AssistantExtendedStateEntity> = extendedStateRepository
-        .getStateByIdFlow(assistantId.toString())
-        .map { it ?: AssistantExtendedStateEntity(assistantId.toString()) }
-        .stateIn(viewModelScope, SharingStarted.Lazily, AssistantExtendedStateEntity(assistantId.toString()))
-
     /**
-     * 当前助手档案的历史版本流（按时间倒序）。一次 update_profile 调用算一个版本，
-     * 仅保留最近 3 个版本（清理逻辑在仓库层 saveSnapshotBeforeUpdate 时触发）。
+     * 当前助手档案的历史版本流（按时间倒序）。一次修改批次（自动保存防抖批次
+     * 或一次 update_profile 工具调用）算一个版本，仅保留最近 3 个版本
+     * （清理逻辑在仓库层 saveSnapshotBeforeUpdate 时触发）。
      */
     val assistantProfileHistory: StateFlow<List<ProfileHistoryEntity>> =
         profileHistoryRepository
@@ -155,28 +165,222 @@ class AssistantDetailVM(
             )
             .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
-    fun updateExtendedState(state: AssistantExtendedStateEntity) {
-        viewModelScope.launch(Dispatchers.IO) {
-            // 手动编辑助手档案：以数据库当前值为基准做 diff，无论旧值是 AI 写的
-            // 还是用户手写的，覆盖前都先写入历史版本（fieldKey 与 AI 工具一致）
-            val oldState = extendedStateRepository.getStateById(assistantId.toString())
-                ?: AssistantExtendedStateEntity(assistantId = assistantId.toString())
-            val changes = ProfileHistoryRepository.diffFields(
-                oldValues = oldState.toHistoryFieldMap(),
-                newValues = state.toHistoryFieldMap()
+    /**
+     * 数据库扩展状态流（哨兵包装：区分"未加载"与"空记录"）。
+     * 编辑页不再直接消费它，而是消费 [extendedEditState] 的字段级合并结果。
+     */
+    private val extendedDbState: StateFlow<ExtendedDbSource> =
+        extendedStateRepository.getStateByIdFlow(assistantId.toString())
+            .map { ExtendedDbSource.Loaded(it ?: AssistantExtendedStateEntity(assistantId.toString())) }
+            .stateIn(viewModelScope, SharingStarted.Lazily, ExtendedDbSource.NotLoaded)
+
+    // ════════ 扩展资料自动保存协调 ════════
+    // UI 只负责展示与转发输入；草稿、防抖、批次保存、冲突检测都在 VM 协调。
+
+    // 未保存的字段草稿（field -> 值）。保存成功且值未被再次编辑后移除。
+    private val editDirty = MutableStateFlow<Map<AssistantExtendedField, String>>(emptyMap())
+
+    // 每个字段最近一次"以数据库为准"的基线值：初始为首次加载值，保存成功后更新为落库值。
+    // 冲突检测用它区分"AI 改了同字段"与"用户自己上一批保存的结果"。
+    private val savedBaseline = MutableStateFlow<Map<AssistantExtendedField, String>>(emptyMap())
+
+    // 已提交、等待 Room 回显确认的字段（field -> 已提交值）。保存成功后不能立即清除
+    // dirty：Room Flow 回显前，合并结果会短暂回退为旧库值并回写 TextField，导致光标
+    // 重置（中文选词间隔常超防抖时长，必现"光标跳回词前"）。回显一致后才由
+    // [reconcilePendingConfirm] 清除草稿，整个空窗期合并结果稳定为用户文本。
+    private val pendingConfirm = MutableStateFlow<Map<AssistantExtendedField, String>>(emptyMap())
+
+    private val _extendedSaveState = MutableStateFlow<ExtendedSaveState>(ExtendedSaveState.Idle)
+    private val saveMutex = Mutex()
+    private var debounceJob: Job? = null
+    private var saveJob: Job? = null
+    private var savedResetJob: Job? = null
+
+    val extendedSaveState: StateFlow<ExtendedSaveState> = _extendedSaveState.asStateFlow()
+
+    /**
+     * 编辑页 UI 状态：数据库最新值与本地草稿按字段合并（dirty 字段取草稿值，
+     * 其余字段跟随数据库实时同步外部更新），并推导同字段外部冲突集合。
+     */
+    val extendedEditState: StateFlow<ExtendedEditUiState> = combine(
+        extendedDbState, editDirty, savedBaseline
+    ) { source, dirty, baseline ->
+        when (source) {
+            ExtendedDbSource.NotLoaded -> ExtendedEditUiState(draft = null)
+            is ExtendedDbSource.Loaded -> ExtendedEditUiState(
+                draft = mergeExtendedDraft(source.entity, dirty),
+                conflictFields = detectFieldConflicts(source.entity, dirty, baseline)
             )
-            if (changes.isNotEmpty()) {
-                runCatching {
-                    profileHistoryRepository.saveSnapshotBeforeUpdate(
-                        targetType = ProfileHistoryEntity.TARGET_ASSISTANT,
-                        targetId = assistantId.toString(),
-                        changes = changes,
-                        batchId = System.currentTimeMillis()
-                    )
-                }.onFailure { Log.w(TAG, "saveAssistantProfileHistory failed", it) }
-            }
-            extendedStateRepository.updateState(state)
         }
+    }.stateIn(viewModelScope, SharingStarted.Lazily, ExtendedEditUiState(draft = null))
+
+    init {
+        // 首次从数据库加载成功后，用库值初始化保存基线（compareAndSet 保证只填一次）；
+        // 每次 Room 发射都做回显对账（见 reconcilePendingConfirm）
+        viewModelScope.launch {
+            extendedDbState.collect { source ->
+                if (source is ExtendedDbSource.Loaded) {
+                    savedBaseline.compareAndSet(
+                        emptyMap(), source.entity.toExtendedFieldMap()
+                    )
+                    reconcilePendingConfirm(source.entity)
+                }
+            }
+        }
+    }
+
+    /** 用户编辑某字段：更新草稿并重启防抖计时；改回基线值视为未修改。 */
+    fun onFieldEdited(field: AssistantExtendedField, value: String) {
+        if (!extendedEditState.value.loaded) return // 数据库未加载，忽略输入
+        ensureBaseline()
+        editDirty.update { current ->
+            if (value == savedBaseline.value[field]) current - field else current + (field to value)
+        }
+        scheduleDebouncedSave()
+    }
+
+    /** 用户选择采用外部（AI）更新的字段版本：放弃该字段草稿，以数据库最新值为准，不产生写库。 */
+    fun adoptExternalValue(field: AssistantExtendedField) {
+        val entity = (extendedDbState.value as? ExtendedDbSource.Loaded)?.entity ?: return
+        editDirty.update { it - field }
+        savedBaseline.update { it + (field to entity.fieldValue(field)) }
+    }
+
+    /** 保存失败后的手动重试入口。 */
+    fun retrySave() {
+        if (_extendedSaveState.value != ExtendedSaveState.Failed) return
+        launchSave()
+    }
+
+    /**
+     * 页面退出兜底：取消防抖计时，把尚未提交的修改交给 [AppScope] 完成保存。
+     * 保存任务的生命周期独立于 viewModelScope（详情页退出时 VM 可能被清理并取消
+     * 协程），因此不用 NonCancellable 掩盖问题，而是让兜底保存运行在应用级作用域；
+     * 仅当整个 App 退出时才会被统一取消。已运行中的 VM 保存循环自然结束后，
+     * 剩余未提交字段由这里接管继续保存。
+     */
+    fun flushPendingEdits() {
+        debounceJob?.cancel()
+        debounceJob = null
+        if (editDirty.value.isEmpty()) return
+        val running = saveJob
+        appScope.launch {
+            running?.join()
+            if (editDirty.value.isEmpty()) return@launch
+            runSaveLoop()
+        }
+    }
+
+    private fun scheduleDebouncedSave() {
+        debounceJob?.cancel()
+        debounceJob = viewModelScope.launch {
+            delay(EXTENDED_SAVE_DEBOUNCE_MS)
+            launchSave()
+        }
+    }
+
+    private fun launchSave() {
+        if (editDirty.value.isEmpty()) return
+        if (saveJob?.isActive == true) return // 保存循环会自动拾取防抖期间产生的新修改
+        saveJob = viewModelScope.launch { runSaveLoop() }
+    }
+
+    /**
+     * 保存循环：每轮取 dirty 快照调用统一字段级更新入口（事务内合并 + 历史），
+     * 只清除"值仍与快照一致"的字段（保存期间的新编辑留给下一批），
+     * 连续批次全程保持 Saving，dirty 清空后才展示 Saved，避免状态闪烁。
+     */
+    private suspend fun runSaveLoop() {
+        while (editDirty.value.isNotEmpty()) {
+            val snapshot = editDirty.value.toMap()
+            if (snapshot.isEmpty()) break
+            saveMutex.withLock {
+                val batch = editDirty.value.filterKeys { snapshot.containsKey(it) }
+                if (batch.isNotEmpty()) {
+                    _extendedSaveState.value = ExtendedSaveState.Saving
+                    try {
+                        val updates = batch.map { AssistantExtendedFieldUpdate(it.key, it.value) }
+                        val result = withContext(Dispatchers.IO) {
+                            extendedStateRepository.updateFieldsWithHistory(
+                                assistantId = assistantId.toString(),
+                                updates = updates,
+                                batchId = System.currentTimeMillis()
+                            )
+                        }
+                        if (result.hasChanges) {
+                            // 等待 Room 回显后由 reconcilePendingConfirm 清除草稿：
+                            // 立即清除会让合并结果短暂回退为旧库值并回写 TextField，
+                            // 导致光标重置（中文输入法选词间隔常超防抖时长，必现）
+                            pendingConfirm.update { it + batch }
+                        } else {
+                            // 无实际差异（库值已等于提交值，Room 不会再发射）：
+                            // 清除后合并结果不变，不存在光标回退风险
+                            editDirty.update { current ->
+                                val remaining = current.toMutableMap()
+                                batch.forEach { (field, value) ->
+                                    if (remaining[field] == value) remaining.remove(field)
+                                }
+                                remaining
+                            }
+                            savedBaseline.update { it + batch }
+                        }
+                    } catch (e: Exception) {
+                        if (e is CancellationException) throw e
+                        Log.w(TAG, "saveExtendedState failed, draft kept", e)
+                        _extendedSaveState.value = ExtendedSaveState.Failed
+                        return // 草稿保留在 dirty 中，等待重试 / 下次编辑重新触发
+                    }
+                }
+            }
+        }
+        if (editDirty.value.isEmpty()) {
+            _extendedSaveState.value = ExtendedSaveState.Saved
+            scheduleSavedReset()
+        }
+    }
+
+    private fun scheduleSavedReset() {
+        savedResetJob?.cancel()
+        savedResetJob = viewModelScope.launch {
+            delay(EXTENDED_SAVED_DISPLAY_MS)
+            if (_extendedSaveState.value == ExtendedSaveState.Saved) {
+                _extendedSaveState.value = ExtendedSaveState.Idle
+            }
+        }
+    }
+
+    /** 极端竞态兜底：编辑早于基线初始化时，用当前数据库值补齐基线（只填一次）。 */
+    private fun ensureBaseline() {
+        if (savedBaseline.value.isNotEmpty()) return
+        val entity = (extendedDbState.value as? ExtendedDbSource.Loaded)?.entity ?: return
+        savedBaseline.compareAndSet(emptyMap(), entity.toExtendedFieldMap())
+    }
+
+    /**
+     * Room 回显对账：库值与已提交值一致的字段，清除草稿并把基线推进到库值；
+     * 不一致的字段保留草稿（保存期间又编辑 / 外部抢先写入同字段），由冲突检测兜底。
+     * 对账清除后合并结果仍等于用户文本（库值 == 提交值），TextField 不会被回写
+     * 不同值，光标保持稳定。
+     */
+    private fun reconcilePendingConfirm(entity: AssistantExtendedStateEntity) {
+        val pending = pendingConfirm.value
+        if (pending.isEmpty()) return
+        var confirmed: MutableMap<AssistantExtendedField, String>? = null
+        pending.forEach { (field, value) ->
+            if (entity.fieldValue(field) == value) {
+                (confirmed ?: mutableMapOf<AssistantExtendedField, String>().also { confirmed = it })[field] = value
+            }
+        }
+        val matched = confirmed ?: return
+        editDirty.update { current ->
+            val remaining = current.toMutableMap()
+            matched.forEach { (field, value) ->
+                if (remaining[field] == value) remaining.remove(field)
+            }
+            remaining
+        }
+        savedBaseline.update { it + matched }
+        pendingConfirm.update { it - matched.keys }
     }
 
     val tokenUsageHistory: StateFlow<List<TokenUsageEntity>> = conversationRepository
@@ -1358,16 +1562,9 @@ data class OptimizeProgress(val current: Int, val total: Int)
 data class EpisodeStats(val totalEpisodes: Int, val averageSignificance: Double, val coreMemoryCount: Int)
 
 /**
- * 助手扩展档案 -> 历史版本 fieldKey 映射。
+ * 助手扩展档案 -> 历史版本 fieldKey 映射（委托 [AssistantExtendedField] 枚举，单一来源）。
  * fieldKey 必须与 LocalTools.update_profile 工具使用的键保持一致，
  * 否则手动保存产生的历史无法渲染到 UI 对应字段下方。
  */
-fun AssistantExtendedStateEntity.toHistoryFieldMap(): Map<String, String> = mapOf(
-    "personality" to personality,
-    "appearance" to appearance,
-    "preferences" to preferences,
-    "diet" to diet,
-    "taboos" to taboos,
-    "interaction_habits" to interactionHabits,
-    "relationships" to relationships
-)
+fun AssistantExtendedStateEntity.toHistoryFieldMap(): Map<String, String> =
+    AssistantExtendedField.entries.associate { it.key to fieldValue(it) }

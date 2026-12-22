@@ -779,3 +779,56 @@ Progress Update 不能替代 Harness 真实事件；Thought Summary 与 Reasonin
 - `applyEpisodeQuery`（Repository 内部纯函数）执行顺序固定：创作者 → 状态 → 标题 → 创建时间 →
   排序 → 分页；日期过滤必须发生在排序与分页之前。
 - 可见性过滤仍由 `RadioService.queryEpisodes` 在仓库层之后统一执行，日期筛选不改变权限边界。
+
+---
+
+## 10. Agent 扩展资料编辑与持久化（2026-12-21，硬约束）
+
+> 核心文件：
+> - `core-data/.../db/entity/AssistantExtendedField.kt`：字段枚举（`key` 与 AI 工具 fieldKey 一致）、
+>   `AssistantExtendedFieldUpdate` 类型化更新结构、`applyFieldUpdates` / `withFieldValues` 纯函数。
+> - `core-data/.../repository/AssistantExtendedStateRepository.kt`：统一字段级更新入口 `updateFieldsWithHistory`。
+> - `app/.../ui/pages/assistant/detail/AssistantDetailVM.kt`：自动保存协调（防抖 / 批次 / 冲突 / 兜底）。
+> - `app/.../ui/pages/assistant/detail/ExtendedEditRules.kt`：草稿合并与冲突检测纯函数（有单测）。
+> - `app/.../ui/pages/assistant/detail/AssistantExtendedEditPage.kt`：编辑页（保存状态行 + 冲突提示）。
+> - `app/.../data/ai/tools/LocalTools.kt`：`update_profile` 工具（assistant 分支走统一入口）。
+
+### 10.1 统一字段级更新入口（硬约束）
+
+- 用户手动编辑与 AI 工具更新 `assistant_extended_state` **必须**走
+  `AssistantExtendedStateRepository.updateFieldsWithHistory(assistantId, updates, batchId)`，
+  updates 用 `AssistantExtendedFieldUpdate`（枚举字段 + 值），**禁止**用无类型
+  `Map<String, String>`，**禁止**拿调用方持有的旧实体做整行覆盖写入。
+- 旧整行覆盖入口 `updateState` 已删除；新写入路径一律增量。事务内以**数据库最新实体**
+  为基线合并指定字段（`DbTransactionRunner`，见 core-data 同名接口），因此用户与 AI
+  并发改不同字段互不覆盖；无实际差异时不写库、不写历史（防抖重复触发幂等）。
+- 历史快照（`profile_history`，复用 `ProfileHistoryRepository.saveSnapshotBeforeUpdate`，
+  按字段保留最近 3 条）与主数据在**同一事务**内原子提交：不会出现主数据保存失败但
+  历史已记录的情况。同批次同字段多次更新只记录「最初旧值 → 最终生效值」。
+
+### 10.2 自动保存协调（AssistantDetailVM）
+
+- 编辑页不再用 `remember(extendedState)` 初始化本地状态（旧实现会被 Room Flow 发射
+  覆盖草稿）。VM 持有 `editDirty`（未保存草稿）+ `savedBaseline`（每字段最近一次以库
+  为准的值），`extendedEditState` = 数据库最新值与草稿**按字段合并**：dirty 字段固定
+  草稿值，其余字段实时跟随数据库（AI 更新自动同步进来）。
+- 防抖 500ms：`onFieldEdited` 重启计时，到期取 dirty 快照提交一个批次；保存循环全程
+  保持 Saving、dirty 清空后才显示 Saved（避免连续输入状态闪烁），保存期间的新编辑由
+  下一批拾取。一次防抖批次 = 一个历史版本（batchId 共享）。
+- 同字段外部冲突：库值 ≠ 草稿值 且 ≠ 保存基线 时判定冲突（纯函数
+  `detectFieldConflicts`），不覆盖草稿，字段下方提示「继续编辑以你的为准 / 采用
+  Agent 版本」（`adoptExternalValue` 放弃草稿同步库值，不产生写库）。
+- 保存失败：状态 Failed + 重试按钮，草稿保留在 `editDirty`，不得丢弃也不得误报已保存。
+- **退出兜底不走 viewModelScope、也不用 NonCancellable**：`flushPendingEdits()`（页面
+  `onDispose` 调用）把剩余 dirty 交给 `AppScope`（应用级 SupervisorJob 作用域），
+  join 等待 VM 内保存循环自然结束后接管，详情页退出 / VM 清理不影响兜底保存。
+
+### 10.3 后续扩展约束
+
+- 新增扩展资料字段时：`AssistantExtendedStateEntity` 加列（需 Migration）→
+  `AssistantExtendedField` 枚举加 key（与 update_profile 工具 Schema、
+  `toHistoryFieldMap` 渲染键同步）→ `fieldValue` / `withFieldValues` 加分支 →
+  编辑页加输入框。字段 key 改动必须跑 `ExtendedEditRulesTest` 与
+  `ProfileHistoryDiffTest`（工具键一致性有回归测试）。
+- 其他需要写扩展资料的入口（未来新增）一律通过 `updateFieldsWithHistory`，
+  不得直接持有 DAO 写入。

@@ -44,7 +44,8 @@ import javax.mail.internet.InternetAddress
 import javax.mail.internet.MimeMessage
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
-import me.rerere.rikkahub.core.data.db.entity.AssistantExtendedStateEntity
+import me.rerere.rikkahub.core.data.db.entity.AssistantExtendedField
+import me.rerere.rikkahub.core.data.db.entity.AssistantExtendedFieldUpdate
 import me.rerere.rikkahub.core.data.db.entity.AgentTaskEntity
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -2320,59 +2321,29 @@ class LocalTools(
                             }
 
                             "assistant" -> {
-                                val state = extendedStateRepo.getStateById(assistantId.toString())
-                                    ?: AssistantExtendedStateEntity(assistantId = assistantId.toString())
-                                var updatedState = state
-
-                                // 收集"覆盖前"的字段级旧值，用于历史版本回溯
-                                val changes = mutableMapOf<String, Pair<String, String>>()
-
-                                updates.forEach { (field, value) ->
+                                // 统一字段级更新入口（与手动编辑共用）：事务内以数据库
+                                // 最新实体为基线合并指定字段，历史快照与主数据原子提交，
+                                // 不会用旧实体覆盖用户或并发工具修改的其他字段
+                                val fieldUpdates = updates.mapNotNull { (field, value) ->
+                                    val extendedField = AssistantExtendedField.fromKey(field) ?: run {
+                                        android.util.Log.d(
+                                            "LocalTools",
+                                            "update_profile: [assistant] unknown field '$field', ignored"
+                                        )
+                                        return@mapNotNull null
+                                    }
                                     val newValue = value.jsonPrimitive.contentOrNull ?: value.toString()
                                     android.util.Log.d(
                                         "LocalTools",
                                         "update_profile: [assistant] updating '$field' to '$newValue'"
                                     )
-                                    val oldValue = when (field) {
-                                        "personality" -> updatedState.personality
-                                        "appearance" -> updatedState.appearance
-                                        "preferences" -> updatedState.preferences
-                                        "diet" -> updatedState.diet
-                                        "taboos" -> updatedState.taboos
-                                        "interaction_habits" -> updatedState.interactionHabits
-                                        "relationships" -> updatedState.relationships
-                                        else -> null
-                                    }
-                                    if (oldValue != null && oldValue != newValue) {
-                                        changes[field] = oldValue to newValue
-                                    }
-                                    updatedState = when (field) {
-                                        "personality" -> updatedState.copy(personality = newValue)
-                                        "appearance" -> updatedState.copy(appearance = newValue)
-                                        "preferences" -> updatedState.copy(preferences = newValue)
-                                        "diet" -> updatedState.copy(diet = newValue)
-                                        "taboos" -> updatedState.copy(taboos = newValue)
-                                        "interaction_habits" -> updatedState.copy(interactionHabits = newValue)
-                                        "relationships" -> updatedState.copy(relationships = newValue)
-                                        else -> updatedState
-                                    }
+                                    AssistantExtendedFieldUpdate(extendedField, newValue)
                                 }
-
-                                if (changes.isNotEmpty()) {
-                                    val batchId = System.currentTimeMillis()
-                                    try {
-                                        profileHistoryRepo.saveSnapshotBeforeUpdate(
-                                            targetType = ProfileHistoryEntity.TARGET_ASSISTANT,
-                                            targetId = assistantId.toString(),
-                                            changes = changes,
-                                            batchId = batchId
-                                        )
-                                    } catch (e: Exception) {
-                                        android.util.Log.w("LocalTools", "update_profile: 保存历史版本失败", e)
-                                    }
-                                }
-
-                                extendedStateRepo.updateState(updatedState)
+                                extendedStateRepo.updateFieldsWithHistory(
+                                    assistantId = assistantId.toString(),
+                                    updates = fieldUpdates,
+                                    batchId = System.currentTimeMillis()
+                                )
                                 buildJsonObject { put("success", true); put("message", "小机档案已完成增量更新。") }
                             }
 

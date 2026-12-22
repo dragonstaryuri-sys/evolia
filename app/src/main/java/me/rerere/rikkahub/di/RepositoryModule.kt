@@ -75,7 +75,11 @@ val repositoryModule = module {
     }
 
     single {
-        AssistantExtendedStateRepository(assistantExtendedStateDAO = get())
+        AssistantExtendedStateRepository(
+            assistantExtendedStateDAO = get(),
+            transactionRunner = get(),
+            profileHistoryRepository = get()
+        )
     }
 
     single {

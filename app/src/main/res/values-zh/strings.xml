@@ -1767,6 +1767,12 @@
   <string name="assistant_advanced_extended_edit_entry_desc">设置性格、细节外貌、喜好习惯等信息</string>
   <string name="assistant_extended_core_personality">核心人格</string>
   <string name="assistant_extended_life_habits">生活习性</string>
+  <string name="assistant_extended_save_saving">保存中…</string>
+  <string name="assistant_extended_save_saved">已保存</string>
+  <string name="assistant_extended_save_failed">保存失败</string>
+  <string name="assistant_extended_save_retry">重试</string>
+  <string name="assistant_extended_field_conflict">Agent 在你编辑期间也更新了此字段。继续编辑将在保存时以你的修改为准，或采用 Agent 的最新内容。</string>
+  <string name="assistant_extended_field_conflict_adopt">采用 Agent 版本</string>
   <!-- 用户资料相关 -->
   <string name="setting_user_profile">用户档案</string>
   <string name="user_profile_desc">完善您的个人资料，开启开关后，智能体在对话时将更了解您。</string>

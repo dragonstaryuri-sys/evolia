@@ -1776,6 +1776,12 @@
   <string name="assistant_advanced_extended_edit_entry_desc">Set personality, detailed appearance, habits, etc.</string>
   <string name="assistant_extended_core_personality">Core Personality</string>
   <string name="assistant_extended_life_habits">Life Habits</string>
+  <string name="assistant_extended_save_saving">Saving…</string>
+  <string name="assistant_extended_save_saved">Saved</string>
+  <string name="assistant_extended_save_failed">Save failed</string>
+  <string name="assistant_extended_save_retry">Retry</string>
+  <string name="assistant_extended_field_conflict">The agent also updated this field while you were editing. Keep editing to save your version, or use the agent\'s latest.</string>
+  <string name="assistant_extended_field_conflict_adopt">Use agent\'s version</string>
   <!-- User Profile Related -->
   <string name="setting_user_profile">User Profile</string>
   <string name="user_profile_desc">Complete your personal profile. Once enabled, the agent will know you better during conversations.</string>

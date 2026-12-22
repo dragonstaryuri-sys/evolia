@@ -133,7 +133,8 @@ val viewModelModule = module {
             agentMonitorTaskRepository = get(),
             embeddingService = get(),
             profileHistoryRepository = get(),
-            chatService = get()
+            chatService = get(),
+            appScope = get()
         )
     }
     viewModel<ChatHistorySearchVM> { params ->
