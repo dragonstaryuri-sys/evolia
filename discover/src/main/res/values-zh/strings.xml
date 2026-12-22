@@ -106,6 +106,9 @@
   <string name="schedule_swipe_complete">完成</string>
   <string name="schedule_swipe_delete">删除</string>
   <string name="schedule_swipe_hint">小提示：左滑删除待办，右滑标记完成</string>
+  <string name="schedule_swipe_hint_done">小提示：左滑删除已办，右滑将已办变回待办</string>
+  <string name="schedule_swipe_restore">恢复待办</string>
+  <string name="schedule_done_title">已办</string>
   <string name="schedule_undo">撤销</string>
   <string name="schedule_todo_deleted_toast">已删除待办「%1$s」</string>
   <string name="schedule_todo_completed_toast">已完成「%1$s」</string>

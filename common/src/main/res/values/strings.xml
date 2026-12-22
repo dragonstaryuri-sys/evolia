@@ -19,4 +19,5 @@
     <string name="doubao_import_session_title">%1$s History Import (%2$d)</string>
     <!-- Shared UI components -->
     <string name="common_back">Back</string>
+    <string name="common_load_more">Load more (%1$d remaining)</string>
 </resources>

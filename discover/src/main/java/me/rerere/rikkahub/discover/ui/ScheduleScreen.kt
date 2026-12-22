@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -15,6 +14,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.MoreTime
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.getValue
@@ -36,6 +36,9 @@ import me.rerere.rikkahub.common.ui.components.EmptyPlaceholder
 import me.rerere.rikkahub.common.ui.components.EvoliaDatePickerDialog
 import me.rerere.rikkahub.common.ui.components.EvoliaTimePickerDialog
 import me.rerere.rikkahub.common.ui.components.ExpandableCard
+import me.rerere.rikkahub.common.ui.components.LoadMoreItem
+import me.rerere.rikkahub.common.ui.components.PagedListState
+import me.rerere.rikkahub.common.ui.components.pagedSlice
 import me.rerere.rikkahub.common.ui.theme.LocalDarkTheme
 import me.rerere.rikkahub.common.PowerUtils
 import me.rerere.rikkahub.ui.components.ui.CapsuleSegmentedRow
@@ -52,12 +55,15 @@ private val CompleteSwipeContentLight = Color(0, 128, 38)
 private val CompleteSwipeContentDark = Color(126, 225, 139)
 
 /**
- * 待办视图（嵌入日程规划页）。
+ * 待办视图（嵌入日程规划页，列表切换由顶栏标题旁的胶囊按钮控制）。
  *
- * 保留原有难度分组（简单 / 一般 / 不简单）与待处理 / 已完成 Tab，
- * 在此基础上为 user 视角增加排程状态筛选（已排程 / 未排程 / 全部，默认已排程）；
- * assistant 视角不显示筛选项，直接展示其全部待办。
- * 分组内部按 截止日期队列 → 重要度 → 难度 → 创建时间 排序。
+ * 待办 / 已办两个列表均保留难度分组（简单 / 一般 / 不简单）展示；
+ * user 视角的待办列表增加排程状态筛选（已排程 / 未排程 / 全部，默认已排程），
+ * 已办列表不显示筛选；assistant 视角均不显示筛选项，直接展示其全部事项。
+ * 待办分组内部按 截止日期队列 → 重要度 → 难度 → 创建时间 排序，已办按完成时间倒序。
+ * 已办卡片不显示"安排时间"入口，右滑将已办变回待办。
+ * 两个列表的分组内均按分页展示（每组首屏 20 条，"加载更多"每次追加 10 条），
+ * 避免分组内容在非懒加载容器中一次性组合造成切换卡顿。
  *
  * @param onArrangeTime 待办卡片"安排时间"入口，由宿主页面打开日程表单
  */
@@ -73,6 +79,7 @@ fun ScheduleTodoContent(
     val completedSchedules by viewModel.allCompletedSchedules.collectAsState()
     val scheduleFilter by viewModel.scheduleFilter.collectAsState()
     val selectedCategory by viewModel.selectedCategory.collectAsState()
+    val listTab by viewModel.listTab.collectAsState()
     // 保持 scheduledTaskIds 处于活跃收集状态，供删除前的联动确认判断使用
     val scheduledTaskIds by viewModel.scheduledTaskIds.collectAsState()
     val context = LocalContext.current
@@ -102,6 +109,14 @@ fun ScheduleTodoContent(
     val toggleGroupExpanded: (Int) -> Unit = { diff ->
         val current = expandedGroups[diff] ?: true
         expandedGroups = expandedGroups + (diff to !current)
+    }
+
+    // 待办 / 已办列表分页：每个难度分组独立限制展示条数（首屏 20 条，每次追加 10 条）。
+    // 分组内容渲染在非懒加载容器（ExpandableCard 展开区）中，事项积累后整组一次性组合
+    // 会造成切换卡顿，因此限制单次组合数量。以列表维度、身份与排程筛选为 key 重置，
+    // 这些内容维度变化时恢复初始分页（与记忆管理页 displayLimit 的重置时机一致）。
+    val pageStates = remember(listTab, selectedCategory, scheduleFilter) {
+        listOf(0, 1, 2).associateWith { PagedListState(initialLimit = 20, loadStep = 10) }
     }
 
     // 删除待办前的联动确认：待办存在关联日程时提示日程将一并删除
@@ -151,12 +166,6 @@ fun ScheduleTodoContent(
         }
     }
 
-    var selectedTabIndex by remember { mutableIntStateOf(0) }
-    val tabs = listOf(
-        stringResource(R.string.discover_schedule_status_pending),
-        stringResource(R.string.discover_schedule_status_completed)
-    )
-
     // 检查电池优化状态
     var isIgnoringBatteryOptimizations by remember {
         mutableStateOf(PowerUtils.isIgnoringBatteryOptimizations(context))
@@ -176,7 +185,7 @@ fun ScheduleTodoContent(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // 优化建议卡片
-            if (selectedTabIndex == 0 && !isIgnoringBatteryOptimizations) {
+            if (listTab == ScheduleListTab.PENDING && !isIgnoringBatteryOptimizations) {
                 item {
                     OptimizationCard(
                         onAction = {
@@ -186,38 +195,39 @@ fun ScheduleTodoContent(
                 }
             }
 
-            // 排程状态筛选条（仅 user 视角的待处理 Tab；assistant 视角直接展示全部待办，不显示筛选项）
-            if (selectedTabIndex == 0) {
-                item(key = "schedule_filter") {
-                    Column {
-                        if (selectedCategory == "user") {
-                            CapsuleSegmentedRow(
-                                options = listOf(
-                                    ScheduleStatusFilter.SCHEDULED to stringResource(R.string.schedule_filter_scheduled),
-                                    ScheduleStatusFilter.UNSCHEDULED to stringResource(R.string.schedule_filter_unscheduled),
-                                    ScheduleStatusFilter.ALL to stringResource(R.string.schedule_filter_all)
-                                ),
-                                selected = scheduleFilter,
-                                onSelect = { viewModel.setScheduleFilter(it) }
-                            )
-                        }
-                        // 滑动操作提示：让用户知道卡片支持左滑/右滑
-                        Text(
-                            text = stringResource(R.string.schedule_swipe_hint),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 4.dp, top = 6.dp)
+            // 筛选条（仅 user 视角的待办列表）与滑动操作提示（两个列表都显示，文案按列表区分）
+            item(key = "schedule_filter") {
+                Column {
+                    if (listTab == ScheduleListTab.PENDING && selectedCategory == "user") {
+                        CapsuleSegmentedRow(
+                            options = listOf(
+                                ScheduleStatusFilter.SCHEDULED to stringResource(R.string.schedule_filter_scheduled),
+                                ScheduleStatusFilter.UNSCHEDULED to stringResource(R.string.schedule_filter_unscheduled),
+                                ScheduleStatusFilter.ALL to stringResource(R.string.schedule_filter_all)
+                            ),
+                            selected = scheduleFilter,
+                            onSelect = { viewModel.setScheduleFilter(it) }
                         )
                     }
+                    // 滑动操作提示：让用户知道卡片支持左滑/右滑
+                    Text(
+                        text = stringResource(
+                            if (listTab == ScheduleListTab.PENDING) R.string.schedule_swipe_hint
+                            else R.string.schedule_swipe_hint_done
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 4.dp, top = 6.dp)
+                    )
                 }
             }
 
-            val displaySchedules = if (selectedTabIndex == 0) pendingSchedules else completedSchedules
+            val displaySchedules = if (listTab == ScheduleListTab.PENDING) pendingSchedules else completedSchedules
 
             if (displaySchedules.isEmpty()) {
                 item {
                     EmptyPlaceholder(
-                        text = if (selectedTabIndex == 0)
+                        text = if (listTab == ScheduleListTab.PENDING)
                             stringResource(R.string.discover_schedule_no_tasks)
                         else
                             stringResource(R.string.discover_schedule_no_completed_tasks),
@@ -226,8 +236,8 @@ fun ScheduleTodoContent(
                             .height(320.dp)
                     )
                 }
-            } else if (selectedTabIndex == 0) {
-                // 难度分组保留；列表已按新排序规则排列，组内保持该顺序
+            } else {
+                // 待办 / 已办共用难度分组展示（显示规则一致）；已办卡片不显示排程入口
                 listOf(0, 1, 2).forEach { diff ->
                     val items = displaySchedules.filter { it.difficulty == diff }
                     if (items.isNotEmpty()) {
@@ -237,6 +247,8 @@ fun ScheduleTodoContent(
                                 expanded = expandedGroups[diff] ?: true,
                                 onExpandedChange = { toggleGroupExpanded(diff) },
                                 schedules = items,
+                                showScheduleButton = listTab == ScheduleListTab.PENDING,
+                                pageState = pageStates[diff],
                                 onToggle = {
                                     showToggleUndoToast(it)
                                     viewModel.toggleComplete(it)
@@ -254,26 +266,6 @@ fun ScheduleTodoContent(
                             )
                         }
                     }
-                }
-            } else {
-                items(displaySchedules, key = { it.id }) { schedule ->
-                    SwipeableScheduleItem(
-                        schedule = schedule,
-                        onToggle = {
-                            showToggleUndoToast(schedule)
-                            viewModel.toggleComplete(schedule)
-                        },
-                        onClick = {
-                            editingSchedule = schedule
-                            showEditDialog = true
-                        },
-                        onSchedule = {
-                            onArrangeTime(schedule)
-                        },
-                        onDelete = {
-                            requestDelete(schedule)
-                        }
-                    )
                 }
             }
         }
@@ -359,6 +351,8 @@ private fun DifficultyGroup(
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
     schedules: List<ScheduleEntity>,
+    showScheduleButton: Boolean = true,
+    pageState: PagedListState? = null,
     onToggle: (ScheduleEntity) -> Unit,
     onClick: (ScheduleEntity) -> Unit,
     onSchedule: (ScheduleEntity) -> Unit,
@@ -376,10 +370,13 @@ private fun DifficultyGroup(
         expanded = expanded,
         onExpandedChange = onExpandedChange
     ) {
-        schedules.forEach { schedule ->
+        // 展开内容是非懒加载容器：按分页状态截取，避免大量事项一次性组合造成卡顿
+        val slice = schedules.pagedSlice(pageState)
+        slice.visible.forEach { schedule ->
             key(schedule.id) {
                 SwipeableScheduleItem(
                     schedule = schedule,
+                    showScheduleButton = showScheduleButton,
                     onToggle = { onToggle(schedule) },
                     onClick = { onClick(schedule) },
                     onSchedule = { onSchedule(schedule) },
@@ -387,11 +384,18 @@ private fun DifficultyGroup(
                 )
             }
         }
+        if (slice.hasMore) {
+            LoadMoreItem(
+                remaining = slice.remaining,
+                onClick = { pageState?.loadMore() }
+            )
+        }
     }
 }
 
 /**
- * 可滑动待办卡片：右滑切换完成状态，左滑删除（删除有关联日程时由宿主弹出确认），
+ * 可滑动事项卡片：右滑切换完成状态（已办卡片右滑恢复为待办），左滑删除
+ * （删除有关联日程时由宿主弹出确认），
  * 释放复选框与删除按钮占用的空间，把更多宽度留给标题。
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -401,7 +405,8 @@ private fun SwipeableScheduleItem(
     onToggle: () -> Unit,
     onClick: () -> Unit,
     onSchedule: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    showScheduleButton: Boolean = true
 ) {
 
     // confirmValueChange 回调被 rememberSaveable 首帧捕获后不再更新，直接引用参数会持有
@@ -451,6 +456,8 @@ private fun SwipeableScheduleItem(
                 Box(Modifier.fillMaxSize())
             } else {
                 val isCompleteAction = target == SwipeToDismissBoxValue.StartToEnd
+                // 已办卡片的右滑动作是"变回待办"（与提示文案一致），未完成卡片是"标记完成"
+                val isRestoreAction = isCompleteAction && schedule.isCompleted
                 // 右滑完成使用品牌绿（取自主题 extendColors.green2/green8 的深浅色成对值，
                 // discover 模块无法直接访问 extendColors，经 LocalDarkTheme 选择）
                 val darkTheme = LocalDarkTheme.current
@@ -478,14 +485,21 @@ private fun SwipeableScheduleItem(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
-                            imageVector = if (isCompleteAction) Icons.Rounded.Check else Icons.Rounded.Delete,
+                            imageVector = when {
+                                isRestoreAction -> Icons.Rounded.Undo
+                                isCompleteAction -> Icons.Rounded.Check
+                                else -> Icons.Rounded.Delete
+                            },
                             contentDescription = null,
                             tint = contentColor
                         )
                         Text(
                             text = stringResource(
-                                if (isCompleteAction) R.string.schedule_swipe_complete
-                                else R.string.schedule_swipe_delete
+                                when {
+                                    isRestoreAction -> R.string.schedule_swipe_restore
+                                    isCompleteAction -> R.string.schedule_swipe_complete
+                                    else -> R.string.schedule_swipe_delete
+                                }
                             ),
                             style = MaterialTheme.typography.labelMedium,
                             color = contentColor
@@ -498,20 +512,22 @@ private fun SwipeableScheduleItem(
         ScheduleItemCard(
             schedule = schedule,
             onClick = onClick,
-            onSchedule = onSchedule
+            onSchedule = onSchedule,
+            showScheduleButton = showScheduleButton
         )
     }
 }
 
 /**
- * 待办卡片本体：无复选框与删除按钮，完成状态以勾选图标 + 删除线表达；
- * "安排时间"入口仅对 user 类待办显示（assistant 待办不排程）。
+ * 事项卡片本体：无复选框与删除按钮，完成状态以勾选图标 + 删除线表达；
+ * "安排时间"入口仅对待办视图的 user 类待办显示（assistant 待办与已办卡片不排程）。
  */
 @Composable
 private fun ScheduleItemCard(
     schedule: ScheduleEntity,
     onClick: () -> Unit,
-    onSchedule: () -> Unit
+    onSchedule: () -> Unit,
+    showScheduleButton: Boolean = true
 ) {
     val itemBaseColor = when (schedule.priority) {
         2 -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f)
@@ -587,8 +603,8 @@ private fun ScheduleItemCard(
                     )
                 }
             }
-            // 安排时间入口：仅 user 类待办显示，已有日程的待办仍可继续添加日程
-            if (schedule.category == "user") {
+            // 安排时间入口：仅待办视图的 user 类待办显示，已办卡片（user/agent 均不显示）与 agent 待办不显示
+            if (showScheduleButton && schedule.category == "user") {
                 IconButton(onClick = onSchedule) {
                     Icon(
                         Icons.Rounded.MoreTime,

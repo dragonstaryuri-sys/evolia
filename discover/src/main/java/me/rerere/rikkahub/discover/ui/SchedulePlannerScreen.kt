@@ -83,6 +83,8 @@ fun SchedulePlannerScreen(
     val dayEvents by viewModel.eventsForDate.collectAsState()
     val selectedCategory by todoViewModel.selectedCategory.collectAsState()
     val mainAssistantName by todoViewModel.mainAssistantName.collectAsState()
+    // 待办视图当前展示的列表（待办 / 已办）：标题文案与切换胶囊跟随该状态
+    val todoListTab by todoViewModel.listTab.collectAsState()
     // 主智能体真实名称；尚未加载或名称缺失时回退到通用文案
     val assistantPersonaLabel = mainAssistantName
         ?: stringResource(R.string.schedule_persona_assistant)
@@ -114,7 +116,24 @@ fun SchedulePlannerScreen(
                 title = {
                     // 待办是全局列表，与日期无关；日期只在时间轴视图展示并作为选日入口
                     if (viewMode == PlannerView.TODO) {
-                        Text(stringResource(R.string.schedule_todo_title))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    if (todoListTab == ScheduleListTab.PENDING) {
+                                        R.string.schedule_todo_title
+                                    } else {
+                                        R.string.schedule_done_title
+                                    }
+                                )
+                            )
+                            ScheduleListToggleCapsule(
+                                currentTab = todoListTab,
+                                onToggle = { todoViewModel.setListTab(it) }
+                            )
+                        }
                     } else {
                         val dateLabel = remember(selectedDate) { formatDateLabel(selectedDate) }
                         Text(
@@ -287,6 +306,44 @@ private fun TodoPersonaSwitch(
                 modifier = Modifier.widthIn(max = 96.dp)
             )
         }
+    }
+}
+
+/**
+ * 待办视图的列表切换胶囊：「待办」标题旁的小按钮，始终显示另一侧列表名，点击互切。
+ * （当前为待办列表 → 显示「已办」；当前为已办列表 → 显示「待办」）
+ * 用弱化的中性底色与右侧身份切换胶囊（primaryContainer）区分层级。
+ */
+@Composable
+private fun ScheduleListToggleCapsule(
+    currentTab: ScheduleListTab,
+    onToggle: (ScheduleListTab) -> Unit
+) {
+    Surface(
+        onClick = {
+            onToggle(
+                if (currentTab == ScheduleListTab.PENDING) {
+                    ScheduleListTab.COMPLETED
+                } else {
+                    ScheduleListTab.PENDING
+                }
+            )
+        },
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+    ) {
+        Text(
+            text = stringResource(
+                if (currentTab == ScheduleListTab.PENDING) {
+                    R.string.schedule_done_title
+                } else {
+                    R.string.schedule_todo_title
+                }
+            ),
+            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+        )
     }
 }
 

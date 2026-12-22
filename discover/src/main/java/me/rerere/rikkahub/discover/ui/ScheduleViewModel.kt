@@ -13,6 +13,9 @@ import me.rerere.rikkahub.discover.repo.ScheduleRepository
 /** 待办视图的排程状态筛选（与难度分类是两个独立维度） */
 enum class ScheduleStatusFilter { UNSCHEDULED, SCHEDULED, ALL }
 
+/** 待办视图展示的列表（顶栏「待办」标题旁的胶囊按钮切换）：待办 / 已办 */
+enum class ScheduleListTab { PENDING, COMPLETED }
+
 /**
  * 待办删除的撤销数据：删除前的待办快照 + 删除时一并被 CASCADE 删除的关联日程快照。
  * 由 UI 层经 toast action 持有，撤销时原样恢复（保留原 id）。
@@ -40,6 +43,10 @@ class ScheduleViewModel(
     // 待办视图的排程状态筛选（仅 user 视角有效），默认只看已排程
     private val _scheduleFilter = MutableStateFlow(ScheduleStatusFilter.SCHEDULED)
     val scheduleFilter: StateFlow<ScheduleStatusFilter> = _scheduleFilter.asStateFlow()
+
+    // 待办视图当前展示的列表（待办 / 已办），由顶栏标题旁的胶囊按钮切换
+    private val _listTab = MutableStateFlow(ScheduleListTab.PENDING)
+    val listTab: StateFlow<ScheduleListTab> = _listTab.asStateFlow()
 
     // 今日所有日程 (用于发现页进度计算)
     val todaySchedules: StateFlow<List<ScheduleEntity>> = repository.getTodaySchedules()
@@ -117,6 +124,10 @@ class ScheduleViewModel(
 
     fun setScheduleFilter(filter: ScheduleStatusFilter) {
         _scheduleFilter.value = filter
+    }
+
+    fun setListTab(tab: ScheduleListTab) {
+        _listTab.value = tab
     }
 
     fun toggleComplete(schedule: ScheduleEntity) {

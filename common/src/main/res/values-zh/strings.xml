@@ -19,4 +19,5 @@
     <string name="doubao_import_session_title">%1$s历史导入 (%2$d)</string>
     <!-- 共享 UI 组件 -->
     <string name="common_back">返回</string>
+    <string name="common_load_more">加载更多（剩余 %1$d 条）</string>
 </resources>
