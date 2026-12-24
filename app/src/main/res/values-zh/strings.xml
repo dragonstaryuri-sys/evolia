@@ -2641,7 +2641,7 @@ Agent 保存的未发布节目会出现在这里</string>
   <string name="extension_permission_dialog_text">「%1$s」%2$s 需要以下权限：\n%3$s\n\n拒绝授权将取消本次%2$s。</string>
   <string name="assistant_tools_extension_title">拓展工具</string>
   <string name="assistant_extension_dev">扩展开发</string>
-  <string name="assistant_extension_dev_desc">允许主助手在本机的普通对话中使用已开放的开发工具。更换主助手后需重新开启。</string>
+  <string name="assistant_extension_dev_desc">允许机使用开发工具</string>
   <string name="assistant_extension_dev_storage_error">设置未能保存，本次会话已停用开发权限。</string>
   <string name="chat_activity_tool_extension_dev">正在使用扩展开发工具…</string>
   <string name="chat_activity_tool_extension_dev_help">正在查阅扩展开发帮助…</string>

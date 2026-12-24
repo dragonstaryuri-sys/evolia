@@ -2657,7 +2657,7 @@ It will show here once you play an episode</string>
   <string name="extension_permission_dialog_text">\"%1$s\" needs the following permissions to %2$s:\n%3$s\n\nDenying will cancel this %2$s.</string>
   <string name="assistant_tools_extension_title">Extension tools</string>
   <string name="assistant_extension_dev">Extension development</string>
-  <string name="assistant_extension_dev_desc">Allow the main assistant to use available development tools in regular chats on this device. Switching the main assistant turns this off.</string>
+  <string name="assistant_extension_dev_desc">Allow the agent to use development tools</string>
   <string name="assistant_extension_dev_storage_error">Could not save this setting. Development access is disabled for this session.</string>
   <string name="chat_activity_tool_extension_dev">Using extension development tools…</string>
   <string name="chat_activity_tool_extension_dev_help">Checking extension development help…</string>
