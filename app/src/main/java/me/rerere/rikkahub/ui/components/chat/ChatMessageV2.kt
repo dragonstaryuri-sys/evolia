@@ -38,7 +38,6 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -1335,13 +1334,6 @@ private sealed class AssistantRenderItem {
         override val totalInTurn: Int,
     ) : AssistantRenderItem()
 
-    /** 中断提示：流式生成被用户中断的最后一条 ASSISTANT 消息（interrupted 标记）显示「已停止」 */
-    data class InterruptedHintItem(
-        override val node: MessageNode,
-        override val isFirstInTurn: Boolean,
-        override val isLastInTurn: Boolean,
-        override val totalInTurn: Int,
-    ) : AssistantRenderItem()
 }
 
 /**
@@ -1513,15 +1505,6 @@ private fun AssistantMessageTurn(
                     else -> Unit
                 }
             }
-            // 中断提示：该节点的当前消息被用户中断（interrupted 标记随消息持久化，重进会话仍显示）
-            if (node.currentMessage.role == me.rerere.ai.core.MessageRole.ASSISTANT &&
-                node.currentMessage.interrupted
-            ) {
-                flat += AssistantRenderItem.InterruptedHintItem(
-                    node = node,
-                    isFirstInTurn = false, isLastInTurn = false, totalInTurn = 0
-                )
-            }
         }
         // B 方案：把「开头思考」（非补充思考）统一提到队首，修正 <think> 落在正文之后被挤到下方的情况；
         // 补充思考（isPostToolReasoning）保持在原位，保留工具循环的真实执行时间线。
@@ -1543,7 +1526,6 @@ private fun AssistantMessageTurn(
                 is AssistantRenderItem.PrintTaskItem -> item.copy(isFirstInTurn = first, isLastInTurn = last, totalInTurn = total)
                 is AssistantRenderItem.RadioShareItem -> item.copy(isFirstInTurn = first, isLastInTurn = last, totalInTurn = total)
                 is AssistantRenderItem.BackgroundTaskItem -> item.copy(isFirstInTurn = first, isLastInTurn = last, totalInTurn = total)
-                is AssistantRenderItem.InterruptedHintItem -> item.copy(isFirstInTurn = first, isLastInTurn = last, totalInTurn = total)
             }
         }
     }
@@ -1750,27 +1732,6 @@ private fun AssistantMessageTurn(
                             BackgroundTaskCard(
                                 taskId = item.taskId,
                                 modifier = Modifier.widthIn(max = maxWidth)
-                            )
-                        }
-                    }
-
-                    is AssistantRenderItem.InterruptedHintItem -> {
-                        // 中断提示：已生成内容保留，仅停止继续生成
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(top = 2.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Stop,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = "已停止生成，以上内容已保留",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(start = 4.dp)
                             )
                         }
                     }
