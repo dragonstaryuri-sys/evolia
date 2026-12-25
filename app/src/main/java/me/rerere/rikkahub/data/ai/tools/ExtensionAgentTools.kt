@@ -8,6 +8,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import me.rerere.ai.core.InputSchema
 import me.rerere.ai.core.Tool
+import me.rerere.rikkahub.R
 import me.rerere.rikkahub.common.JsonInstant
 import me.rerere.rikkahub.core.data.model.Assistant
 import me.rerere.rikkahub.data.extensions.ExtensionCatalogEntry
@@ -15,6 +16,7 @@ import me.rerere.rikkahub.data.extensions.ExtensionRegistry
 import me.rerere.rikkahub.data.extensions.ExtensionToolError
 import me.rerere.rikkahub.data.extensions.ExtensionToolRuntime
 import me.rerere.rikkahub.data.extensions.ExtensionUse
+import me.rerere.rikkahub.data.extensions.InstalledExtension
 import me.rerere.rikkahub.data.extensions.JsonSchemaValidator
 import me.rerere.rikkahub.data.extensions.ResolvedTool
 import me.rerere.rikkahub.data.extensions.ToolCallCheck
@@ -109,13 +111,19 @@ object ExtensionAgentTools {
             )
         },
         systemPrompt = { _, _ -> buildExtensionCatalogPrompt(catalog(registry, assistant)) },
-        execute = { rawArgs -> executeGetExtensionToolSchema(registry, assistant, rawArgs) },
+        execute = { rawArgs ->
+            withCheckedTool(registry, assistant, rawArgs) { _, installed, resolved ->
+                schemaResult(installed.appId, resolved.toolId, resolved)
+            }
+        },
     )
 
-    private suspend fun executeGetExtensionToolSchema(
+    // Schema lookup and invocation must diagnose the same state and independently recheck access.
+    private suspend fun withCheckedTool(
         registry: ExtensionRegistry,
         assistant: Assistant,
         rawArgs: JsonElement,
+        action: suspend (JsonObject, InstalledExtension, ResolvedTool) -> JsonObject,
     ): JsonObject {
         val args = rawArgs as? JsonObject ?: JsonObject(emptyMap())
         val appId = args.readString("app_id")
@@ -126,25 +134,20 @@ object ExtensionAgentTools {
                 "缺少必填参数 app_id 或 tool_id"
             )
         }
-        val resolvedPair = registry.getResolvedTool(appId, toolId)
-            ?: return errorResult(
-                ExtensionToolError.TOOL_NOT_FOUND,
-                "扩展「$appId」不存在或其中没有工具「$toolId」"
-            )
-        val (installed, resolved) = resolvedPair
-
-        // A schema request can arrive after uninstall, revocation or a change to this assistant.
         val lease = ExtensionUse.read(appId)
-            ?: return errorResult(ExtensionToolError.EXTENSION_NOT_FOUND, ExtensionToolError.EXTENSION_NOT_FOUND)
+            ?: return registry.checkError(ToolCallCheck.EXTENSION_CHANGED, appId, toolId)
         return lease.use {
-            if (!registry.isCurrent(installed, resolved)) {
-                return@use errorResult(ExtensionToolError.EXTENSION_NOT_FOUND, ExtensionToolError.EXTENSION_NOT_FOUND)
-            }
+            val installed = registry.getInstalled(appId)
+                ?: return@use registry.checkError(ToolCallCheck.EXTENSION_NOT_FOUND, appId, toolId)
+            val resolved = installed.tools.firstOrNull { it.toolId == toolId }
+                ?: return@use registry.checkError(ToolCallCheck.TOOL_NOT_FOUND, installed.name, toolId)
             val check = registry.assistantCheck(assistant, installed, resolved)
-            if (check != ToolCallCheck.OK) {
-                return@use errorResult(mapCheckError(check), checkMessage(check, installed.name, resolved.name))
-            }
-            schemaResult(appId, toolId, resolved)
+            if (check != ToolCallCheck.OK) return@use registry.checkError(check, installed.name, resolved.name)
+            val current = registry.currentCheck(installed, resolved)
+            if (current != ToolCallCheck.OK) return@use registry.checkError(current, installed.name, resolved.name)
+            val latest = registry.assistantCheck(assistant, installed, resolved)
+            if (latest != ToolCallCheck.OK) return@use registry.checkError(latest, installed.name, resolved.name)
+            action(args, installed, resolved)
         }
     }
 
@@ -207,32 +210,12 @@ object ExtensionAgentTools {
         toolRuntime: ExtensionToolRuntime,
         assistant: Assistant,
         rawArgs: JsonElement,
-    ): JsonObject {
-        val args = rawArgs as? JsonObject ?: JsonObject(emptyMap())
-        val appId = args.readString("app_id")
-        val toolId = args.readString("tool_id")
-        if (appId.isNullOrBlank() || toolId.isNullOrBlank()) {
-            return errorResult(
-                ExtensionToolError.INVALID_ARGUMENTS,
-                "缺少必填参数 app_id 或 tool_id"
-            )
-        }
-        val resolvedPair = registry.getResolvedTool(appId, toolId)
-            ?: return errorResult(
-                ExtensionToolError.TOOL_NOT_FOUND,
-                "扩展「$appId」不存在或其中没有工具「$toolId」"
-            )
-        val (installed, resolved) = resolvedPair
-
-        // 执行前完整复查（三层权限），不可被 Schema 阶段检查替代
-        val check = registry.assistantCheck(assistant, installed, resolved)
-        if (check != ToolCallCheck.OK) {
-            return errorResult(mapCheckError(check), checkMessage(check, installed.name, resolved.name))
-        }
-
+    ): JsonObject = withCheckedTool(registry, assistant, rawArgs) { args, installed, resolved ->
+        val appId = installed.appId
+        val toolId = resolved.toolId
         // 参数按 Manifest Schema 校验（复用统一校验器）
         val arguments = parseExtensionCallArguments(args["arguments"])
-            ?: return errorResult(
+            ?: return@withCheckedTool errorResult(
                 ExtensionToolError.INVALID_ARGUMENTS,
                 "arguments 必须是 JSON 对象（或 JSON 字符串形式）"
             )
@@ -240,7 +223,7 @@ object ExtensionAgentTools {
         if (schema != null) {
             val errors = JsonSchemaValidator.validate(arguments, schema)
             if (errors.isNotEmpty()) {
-                return errorResult(
+                return@withCheckedTool errorResult(
                     ExtensionToolError.INVALID_ARGUMENTS,
                     "参数校验失败：\n" + errors.joinToString("\n") { "· $it" } +
                         "\n请先调用 get_extension_tool_schema 查看参数定义。"
@@ -248,35 +231,28 @@ object ExtensionAgentTools {
             }
         }
 
-        val lease = ExtensionUse.read(appId)
-            ?: return errorResult(ExtensionToolError.EXTENSION_NOT_FOUND, ExtensionToolError.EXTENSION_NOT_FOUND)
-        return lease.use {
-            if (!registry.isCurrent(installed, resolved)) {
-                return@use errorResult(ExtensionToolError.EXTENSION_NOT_FOUND, ExtensionToolError.EXTENSION_NOT_FOUND)
-            }
-            val entryFile = registry.resolveToolEntryFile(appId, resolved.entry)
-                ?: return errorResult(
-                    ExtensionToolError.EXECUTION_FAILED,
-                    "工具执行入口文件缺失（扩展可能已损坏，请重新安装）"
-                )
-
-            val source = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { entryFile.readText() }
-            val latest = registry.assistantCheck(assistant, installed, resolved)
-            if (latest != ToolCallCheck.OK) {
-                return@use errorResult(mapCheckError(latest), checkMessage(latest, installed.name, resolved.name))
-            }
-            val granted = installed.grantsFor(resolved.toolId)
-            val result = toolRuntime.execute(
-                ExtensionToolRuntime.ToolExecutionRequest(
-                    appId = appId,
-                    toolId = toolId,
-                    entrySource = source,
-                    arguments = arguments,
-                    grantedPermissions = granted,
-                )
+        val entryFile = registry.resolveToolEntryFile(appId, resolved.entry)
+            ?: return@withCheckedTool errorResult(
+                ExtensionToolError.EXECUTION_FAILED,
+                "工具执行入口文件缺失（扩展可能已损坏，请重新安装）"
             )
-            result.toJson()
+
+        val source = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { entryFile.readText() }
+        val latest = registry.assistantCheck(assistant, installed, resolved)
+        if (latest != ToolCallCheck.OK) {
+            return@withCheckedTool registry.checkError(latest, installed.name, resolved.name)
         }
+        val granted = installed.grantsFor(resolved.toolId)
+        val result = toolRuntime.execute(
+            ExtensionToolRuntime.ToolExecutionRequest(
+                appId = appId,
+                toolId = toolId,
+                entrySource = source,
+                arguments = arguments,
+                grantedPermissions = granted,
+            )
+        )
+        result.toJson()
     }
 
     // ---------- helpers ----------
@@ -285,25 +261,29 @@ object ExtensionAgentTools {
     internal fun mapCheckError(check: ToolCallCheck): String = when (check) {
         ToolCallCheck.OK -> ""
         ToolCallCheck.EXTENSION_NOT_FOUND -> ExtensionToolError.EXTENSION_NOT_FOUND
+        ToolCallCheck.EXTENSION_CHANGED -> ExtensionToolError.EXTENSION_CHANGED
         ToolCallCheck.TOOL_NOT_FOUND -> ExtensionToolError.TOOL_NOT_FOUND
         ToolCallCheck.EXTENSION_DISABLED -> ExtensionToolError.EXTENSION_DISABLED
         ToolCallCheck.TOOL_DISABLED -> ExtensionToolError.TOOL_DISABLED
+        ToolCallCheck.ASSISTANT_NOT_ENABLED -> ExtensionToolError.ASSISTANT_NOT_ENABLED
         ToolCallCheck.ASSISTANT_NOT_AUTHORIZED -> ExtensionToolError.ASSISTANT_NOT_AUTHORIZED
         ToolCallCheck.PERMISSION_DENIED -> ExtensionToolError.PERMISSION_DENIED
     }
 
-    internal fun checkMessage(check: ToolCallCheck, extensionName: String, toolName: String): String =
-        when (check) {
-            ToolCallCheck.EXTENSION_NOT_FOUND -> "扩展「$extensionName」不存在或已卸载"
-            ToolCallCheck.TOOL_NOT_FOUND -> "扩展「$extensionName」中没有工具「$toolName」"
-            ToolCallCheck.EXTENSION_DISABLED -> "扩展「$extensionName」已被停用"
-            ToolCallCheck.TOOL_DISABLED -> "工具「$toolName」已被全局关闭"
-            ToolCallCheck.ASSISTANT_NOT_AUTHORIZED ->
-                "当前助手尚未启用「$extensionName」，请在助手详情 → 工具与搜索 的 Mini Apps / Tools 卡片中开启"
-            ToolCallCheck.PERMISSION_DENIED ->
-                "扩展「$extensionName」缺少执行「$toolName」所需权限，请在设置中授权"
-            ToolCallCheck.OK -> ""
+    private fun ExtensionRegistry.checkError(check: ToolCallCheck, extensionName: String, toolName: String): JsonObject {
+        val message = when (check) {
+            ToolCallCheck.EXTENSION_NOT_FOUND -> R.string.extension_call_not_found
+            ToolCallCheck.EXTENSION_CHANGED -> R.string.extension_call_changed
+            ToolCallCheck.TOOL_NOT_FOUND -> R.string.extension_call_tool_not_found
+            ToolCallCheck.EXTENSION_DISABLED -> R.string.extension_call_disabled
+            ToolCallCheck.TOOL_DISABLED -> R.string.extension_call_tool_disabled
+            ToolCallCheck.ASSISTANT_NOT_ENABLED -> R.string.extension_call_not_enabled
+            ToolCallCheck.ASSISTANT_NOT_AUTHORIZED -> R.string.extension_call_not_authorized
+            ToolCallCheck.PERMISSION_DENIED -> R.string.extension_call_permission_denied
+            ToolCallCheck.OK -> error("Expected a failed extension check")
         }
+        return errorResult(mapCheckError(check), resources.getString(message, extensionName, toolName))
+    }
 
     internal fun errorResult(code: String, message: String): JsonObject = buildJsonObject {
         put("success", false)

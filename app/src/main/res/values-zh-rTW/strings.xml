@@ -1374,7 +1374,16 @@ Agent 保存的未發佈節目會出現在這裡</string>
   <string name="extension_review_simulated">以下測試使用過模擬網路回應或模擬對話框操作：%1$s</string>
   <string name="extension_review_unverified">%1$s 的授權測試尚未驗證通過，確認接受此缺口後安裝</string>
   <string name="extension_review_warnings">警告（共 %1$d 條）</string>
-  <string name="extension_review_not_selected">已安裝，請為目前助理選用此擴充。</string>
+  <string name="extension_review_not_selected">已安裝。請前往「助理詳情 → 工具與搜尋」為目前的助理啟用此擴充功能。</string>
+  <string name="extension_call_not_found">擴充功能「%1$s」不存在或已解除安裝。</string>
+  <string name="extension_call_changed">擴充功能「%1$s」正在更新或設定已變更，請重新整理工具清單後再試。</string>
+  <string name="extension_call_tool_not_found">擴充功能「%1$s」中沒有「%2$s」工具。</string>
+  <string name="extension_call_disabled">擴充功能「%1$s」已停用，請在「我的擴充功能」中啟用。</string>
+  <string name="extension_call_tool_disabled">所有助理的「%1$s」擴充功能中皆已停用「%2$s」工具。</string>
+  <string name="extension_call_not_enabled">「%1$s」已安裝。請前往「助理詳情 → 工具與搜尋」為目前的助理啟用此擴充功能。</string>
+  <string name="extension_call_not_authorized">無法驗證目前的助理身分，請檢查此對話使用的助理後再試。</string>
+  <string name="extension_call_permission_denied">「%1$s」缺少執行「%2$s」所需的權限，請在擴充功能設定中檢查工具授權。</string>
+  <string name="extension_ignored_collection_fields">%1$s 不參與資料驗證。請使用 schema.properties 定義需要驗證的記錄欄位。</string>
   <string name="extension_review_need_grant">已安裝，請授予所需權限後使用。</string>
   <string name="extension_review_need_enable">已安裝，請啟用擴充與所需工具。</string>
   <string name="extension_review_pending">已安裝，使用狀態尚待確認，請重新整理擴充清單。</string>

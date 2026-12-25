@@ -86,6 +86,74 @@ class DevTestPlansTest {
         }
     }
 
+    @Test fun helpDistinguishesStorageShapesAndShowsHowToTestAndProposeExemptions() = runBlocking {
+        val dev = session()
+        for (brief in listOf(true, false)) {
+            val reply = dev.call("help",
+                """"topics":["mini_app.sdk","storage","test","request_install","open","status"],"brief":$brief""").body
+            val topics = reply.getValue("topics").jsonArray.map { it.jsonObject }
+                .associateBy { it.getValue("topic").jsonPrimitive.content }
+            fun limits(topic: String) = topics.getValue(topic).getValue("limits").jsonPrimitive.content
+            for (name in listOf("storage", "mini_app.sdk")) {
+                val usage = topics.getValue(name).getValue("usage").jsonPrimitive.content
+                for (signature in listOf("get(collection,id)", "list(collection,page,pageSize)",
+                    "listEntries(collection,page,pageSize)", "insert(collection,data)", "update(collection,id,data)",
+                    "delete(collection,id)", "items:[data]", "items:[{id,data}]", "entry.id", "UUID", "boolean")) {
+                    assertTrue(signature, signature in usage)
+                }
+            }
+            val page = topics.getValue("mini_app.sdk")
+            assertTrue("Promises" in page.toString())
+            assertTrue("await Evolia.storage.listEntries" in page.getValue("example").jsonPrimitive.content)
+            assertTrue("add case cannot seed a summary case" in limits("test"))
+            assertTrue("proposal_if_inapplicable.args.exemptions" in limits("request_install"))
+            assertTrue("""["tool:ledger:exception"]""" in limits("request_install"))
+            assertTrue("without template" in limits("open"))
+            assertTrue("NOT_SELECTED" in limits("status"))
+        }
+    }
+
+    @Test fun collectionFieldsAreNotAnEnforcedSchemaAndTheDocumentedSchemaPasses() = runBlocking {
+        val dev = session()
+        val created = dev.call("open", """"type":"mini_app","name":"Ledger"""").body
+        val ref = """"draft":${created.getValue("draft")}"""
+        val manifest = created.getValue("manifest").jsonObject
+        val raw = Json.parseToJsonElement("""{"collections":[{"name":"records","fields":{"private_marker":{"type":"number"}}}]}""")
+        suspend fun check(storage: JsonElement, rev: Int): JsonObject {
+            val body = JsonPrimitive(JsonObject(manifest + ("storage" to storage)).toString())
+            val saved = dev.call("write", """$ref,"rev":$rev,"path":"manifest.json","content":$body""").body
+            return dev.call("check", """$ref,"rev":${saved.getValue("rev")}""").body
+        }
+        val warn = check(raw, 1)
+        assertEquals(warn.toString(), JsonPrimitive("WARN"), warn["level"])
+        val issue = warn.getValue("issues").jsonArray.single().jsonObject
+        assertEquals(JsonPrimitive("IGNORED_COLLECTION_FIELDS"), issue["code"])
+        assertEquals(JsonPrimitive("storage.collections[0].fields"), issue["detail"])
+        assertTrue("schema" in issue.getValue("expected").jsonPrimitive.content)
+        assertFalse("private_marker" in warn.toString())
+        val help = dev.call("help", """"topic":"manifest"""").body.getValue("topics").jsonArray.single().jsonObject
+        val storage = Json.parseToJsonElement(help.getValue("example").jsonPrimitive.content).jsonObject.getValue("storage")
+        assertEquals(JsonPrimitive("PASS"), check(storage, 2)["level"])
+    }
+
+    @Test fun customMiniAppToolsNeedNoPlaceholderOrDeleteConfirmation() = runBlocking {
+        val dev = session()
+        val created = dev.call("open", """"type":"mini_app","name":"Ledger"""").body
+        val ref = """"draft":${created.getValue("draft")}"""
+        val manifest = created.getValue("manifest").jsonObject
+        val sample = dev.call("help", """"topic":"manifest"""").body.getValue("topics").jsonArray.single().jsonObject
+        val custom = Json.parseToJsonElement(sample.getValue("example").jsonPrimitive.content).jsonObject
+        val content = JsonPrimitive(JsonObject(manifest + custom).toString())
+        val edited = dev.call("write", """$ref,"rev":1,"path":"manifest.json","content":$content""").body
+        assertEquals(JsonPrimitive(2), edited["rev"])
+        val saved = dev.call("write", """$ref,"rev":2,"path":"tools/total.js","content":"42"""").body
+        assertEquals(JsonPrimitive(3), saved["rev"])
+        val check = dev.call("check", """$ref,"rev":3""").body
+        assertEquals(check.toString(), JsonPrimitive("PASS"), check["level"])
+        assertTrue(JsonPrimitive("tool:total") in check.getValue("required_tests").jsonArray)
+        assertFalse("my_tool" in dev.call("status", ref).body.toString())
+    }
+
     @Test fun firstUnmatchedAfterPageOneIsVisibleWithoutChangingReportPagination() {
         val ok = CaseResult(true, true, null, null, false, "frontend:1:wait", "key")
         val mismatch = ok.copy(passed = false, error = "ASSERTION_FAILED", action = "assert",
@@ -386,8 +454,10 @@ class DevTestPlansTest {
     @Test fun badToolInMixedTestMustNotStartThePage() = runBlocking {
         val dev = session()
         val opened = dev.call("open", """"type":"mini_app","name":"Ledger","template":"mixed_miniapp"""").body
+        assertTrue("tools/my_tool.js" in opened.getValue("starter").jsonPrimitive.content)
         val ref = """"draft":${opened.getValue("draft")},"rev":1"""
         val checked = dev.call("check", ref).body
+        assertTrue("add case cannot seed a summary case" in checked.getValue("hint").jsonPrimitive.content)
         assertEquals(checked.toString(), JsonPrimitive("PASS"), checked["level"])
         val steps = """"steps":[{"action":"assert","selector":"#value","equals":"ok"}]"""
         val valid = """$ref,$steps,${group(42).drop(1).dropLast(1)}"""

@@ -308,6 +308,17 @@ class WorkspacePublicationTest {
         }.exceptionOrNull() is WorkspaceException)
     }
 
+    @Test fun successfulInstallWithoutAssistantSelectionExplainsTheNextStep() = runBlocking {
+        val index = prepare()
+        val review = request(index)
+        ws.publish(review, true, { true }, review.acknowledgements.toSet()) { _, _ -> "NOT_SELECTED" }
+        val result = executeWorkspaceOp(ws, actor(), "status", buildJsonObject { put("draft", index.draft) })
+        val receipt = result.getValue("review").jsonObject
+        assertEquals(JsonPrimitive("installed"), receipt["state"])
+        assertEquals(JsonPrimitive("NOT_SELECTED"), receipt["availability_at_install"])
+        assertTrue("Tools & Search" in receipt.getValue("hint").jsonPrimitive.content)
+    }
+
     @Test fun ambiguousCommitStillReturnsReceiptToOwnerAfterBaseSwitch() = runBlocking {
         val index = prepare()
         val review = request(index)

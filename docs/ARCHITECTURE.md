@@ -98,6 +98,10 @@
 
 `ChatVM` 标明用户发送来源，`ChatService` 捕获本机授权并在主助手会话中装配开发入口。`GenerationHandler` 在每次请求、重试和工具执行前复核资格。`ext_dev` 与已安装扩展的 `call_extension_tool` 分开，沿用现有 ToolCall、ToolResult 和 Activity 结构。Debug 在检查应用内隔离服务声明并得到本机用户授权后提供入口。Python 联网另行授权。Release 暂不开放。
 
+`ExtensionAgentTools.withCheckedTool` 为已安装工具的 Schema 查询和执行分别取得读锁，复查助手选用、扩展及工具开关、安装身份和分域权限。两条路径返回相同的拒绝原因。助手未选用、助手身份失效、缺少工具权限和扩展更新中分别返回 `ASSISTANT_NOT_ENABLED`、`ASSISTANT_NOT_AUTHORIZED`、`PERMISSION_DENIED` 和 `EXTENSION_CHANGED`。安装回执中的 `NOT_SELECTED` 仅说明安装时的选用状态，不替代调用时的检查。
+
+页面异步使用 `Evolia.storage`，工具同步使用 `evolia.storage`。`listEntries` 提供记录 ID，`list` 保持纯数据结构。集合约束由 `storage.collections[].schema` 定义，`CandidateValidator` 针对会被忽略的集合直属 `fields` 发出警告。离线工具测试逐例隔离，页面步骤与同组的唯一工具用例可共享本次临时存储。
+
 扩展列表与注册表共用安装日志过滤条件。注册表通过 Room 事务和 `@Relation` 同时读取已完成安装的扩展、工具开关和权限，再在 IO 线程解析安装目录。执行入口仍需复查授权与版本。预览首次加载成功后才允许结束并记录已查看。自动测试刷新入口前先发送待处理的 SDK 回执。批量测试参数错误可按组定位，已运行的组独立记录结果。详见[阶段 28 业务回放与注册表修复](extension-development/phase28.md)。
 
 普通聊天与临时聊天共用 `PendingVoiceReplies` 的调度规则。每次文字发送只走一次 `ChatService.sendMessage`，同一会话有新语音时并入转写完成后的回复。单组和批量自测先验证目标。安装缺少证据时，工具可在重新核对当前候选后返回只读进度。详见[阶段 29 聊天发送与自测纠错](extension-development/phase29.md)。

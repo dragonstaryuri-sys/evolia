@@ -644,6 +644,8 @@ Progress Update 不能替代 Harness 真实事件；Thought Summary 与 Reasonin
 
 ### 8.4 授权资源和候选校验
 
+- 页面和工具共用存储方法及返回结构，页面要 `await Evolia.storage` 的方法，工具同步调用 `evolia.storage`。集合约束写在 `storage.collections[].schema` 的 JSON Schema 中。兼容解码会忽略集合直属的 `fields`，草稿 `check` 对此返回 `IGNORED_COLLECTION_FIELDS` 警告。合法的同名业务属性不受影响。
+- 自定义工具的小应用可直接使用无模板的 `open(type=mini_app,name)`，自行添加 `tools[]` 和入口。显式 `mixed_miniapp` 保留示例，改 `tool_id` 时可以复用原入口，改路径时先 `move` 再更新清单。未引用不代表可以免确认删除。多余的操作参数仅在字段名属于宿主协议时点名，未知键和输入值不进入诊断。
 - 操作签名、参数组合、帮助示例和按需参数 Schema 由 `DevOperationCatalog` 维护。实际分发在 `WorkspaceOperations.kt`。列表、搜索和分段读取的游标绑定任务、修订与查询条件。分页不绕过逐次授权。
 - 宿主选择的资源在打开选择器之前绑定接收任务，返回后重新核实，模型只持有 `source_ref`。流式读取限制大小并复查摘要。删除非空文件或覆盖已有非空资源必须经用户确认，同一修订、同一任务和同一输入才能消费一次确认。禁止用路径、URI 或模型传入的许可代替。
 - `check` 先在锁内冻结 `noBackupFilesDir/extension-dev/candidates/` 下的只读副本，在锁外扫描后再核对当前任务、修订和文件摘要。旧副本须等读者释放才能回收。校验结果只适用于对应策略、基础版本及候选内容。混合包分别检查前端与每个工具，共享脚本只编译一次。缺少编译能力返回 `NOT_RUN`，禁止推断已测试或允许发布。详见[阶段 2B](docs/extension-development/phase2b-results.md)。
@@ -682,6 +684,8 @@ Progress Update 不能替代 Harness 真实事件；Thought Summary 与 Reasonin
 
 ### 8.7 审阅、交付与导出
 
+- `status.review.availability_at_install` 是安装时的快照。`NOT_SELECTED` 表示当时尚未为该助手选用，后续可从助手详情的「工具与搜索」开启。已安装工具的 Schema 查询和执行均经过 `ExtensionAgentTools.withCheckedTool`。当前助手未选用返回 `ASSISTANT_NOT_ENABLED`，助手身份失效返回 `ASSISTANT_NOT_AUTHORIZED`，缺少作用域权限返回 `PERMISSION_DENIED`。安装切换或快照与库态不一致时拒绝使用旧入口，不能借用历史授权。
+- 独立离线工具用例逐例使用新的空存储，同组同一工具也不共享。跨页面和工具验证需在同一组内先做页面交互、断言，再运行一个读取用例。仅不适用的场景可用 `progress.proposal_if_inapplicable.args.exemptions` 中的原始 ID 提议豁免，仍需用户逐项确认。
 - 自动测试页面明确提示退出会中断脚本。结束离线试用后，可在原会话按修订和候选填写反馈。回填前复核授权、活动任务和已完成的预览凭证，只写空白输入框，由用户决定是否发送。禁止混合人工操作与自动测试证据。
 - 普通聊天页的小应用栏只展示已启用且具备前端的安装项，走已有的 `Screen.MiniApp`。收起、展开、打开与返回不得切换会话、打开开发开关、授权或替助手启用工具。
 - `progress.first_failed_suite` 和 `status.tests.failed_suites` 指向原始失败。只显示机器码、范围和位置。用例指针以零为起点，展示编号从一开始。历史失败用于安排复测，不能算作新候选通过。

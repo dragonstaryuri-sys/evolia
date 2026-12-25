@@ -2926,7 +2926,16 @@ Agent 保存的未发布节目会出现在这里</string>
   <string name="extension_review_simulated">以下测试使用过模拟网络响应或模拟对话框操作：%1$s</string>
   <string name="extension_review_unverified">%1$s 的授权测试尚未验证通过，确认接受此缺口后安装</string>
   <string name="extension_review_warnings">警告（共 %1$d 条）</string>
-  <string name="extension_review_not_selected">已安装，请为当前助手选用此扩展。</string>
+  <string name="extension_review_not_selected">已安装。请前往「助手详情 → 工具与搜索」为当前助手开启此扩展。</string>
+  <string name="extension_call_not_found">扩展「%1$s」不存在或已卸载。</string>
+  <string name="extension_call_changed">扩展「%1$s」正在更新或配置已变更，请刷新工具列表后重试。</string>
+  <string name="extension_call_tool_not_found">扩展「%1$s」中没有工具「%2$s」。</string>
+  <string name="extension_call_disabled">扩展「%1$s」已停用，请在「我的拓展」中开启。</string>
+  <string name="extension_call_tool_disabled">扩展「%1$s」中的工具「%2$s」已被全局关闭。</string>
+  <string name="extension_call_not_enabled">「%1$s」已安装。请前往「助手详情 → 工具与搜索」为当前助手开启此扩展。</string>
+  <string name="extension_call_not_authorized">无法验证当前助手身份，请检查此会话使用的助手后重试。</string>
+  <string name="extension_call_permission_denied">扩展「%1$s」缺少执行「%2$s」所需的权限，请在扩展设置中检查该工具的授权。</string>
+  <string name="extension_ignored_collection_fields">%1$s 不参与数据校验。请用 schema.properties 定义需要校验的记录字段。</string>
   <string name="extension_review_need_grant">已安装，请授予所需权限后使用。</string>
   <string name="extension_review_need_enable">已安装，请启用扩展和所需工具。</string>
   <string name="extension_review_pending">已安装，使用状态尚待核实，请刷新扩展列表。</string>

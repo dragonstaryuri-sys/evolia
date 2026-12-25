@@ -1471,7 +1471,16 @@
   <string name="extension_review_simulated">네트워크 응답 또는 대화상자 동작을 모의한 테스트 %1$s</string>
   <string name="extension_review_unverified">%1$s 승인 테스트 미검증을 확인하고 설치</string>
   <string name="extension_review_warnings">경고 %1$d개</string>
-  <string name="extension_review_not_selected">설치됨. 이 도우미에서 확장 기능을 선택하세요.</string>
+  <string name="extension_review_not_selected">설치되었습니다. 어시스턴트 세부정보 → 도구 및 검색에서 확장 기능을 켜세요.</string>
+  <string name="extension_call_not_found">확장 기능 “%1$s”을(를) 찾을 수 없거나 이미 삭제되었습니다.</string>
+  <string name="extension_call_changed">“%1$s” 업데이트가 진행 중이거나 설정이 변경되었습니다. 도구 목록을 새로 고친 후 다시 시도하세요.</string>
+  <string name="extension_call_tool_not_found">확장 기능 “%1$s”에 “%2$s” 도구가 없습니다.</string>
+  <string name="extension_call_disabled">“%1$s”이(가) 꺼져 있습니다. 내 확장 기능에서 켜세요.</string>
+  <string name="extension_call_tool_disabled">모든 어시스턴트에 대해 “%1$s”의 “%2$s” 도구가 꺼져 있습니다.</string>
+  <string name="extension_call_not_enabled">“%1$s” 설치가 완료되었습니다. 어시스턴트 세부정보 → 도구 및 검색에서 현재 어시스턴트에 대해 켜세요.</string>
+  <string name="extension_call_not_authorized">현재 어시스턴트를 확인할 수 없습니다. 이 대화의 어시스턴트를 확인한 후 다시 시도하세요.</string>
+  <string name="extension_call_permission_denied">“%1$s”에 “%2$s” 실행 권한이 없습니다. 확장 기능 설정에서 도구 권한을 확인하세요.</string>
+  <string name="extension_ignored_collection_fields">%1$s 항목은 무시됩니다. 레코드 필드를 검증하려면 schema.properties를 사용하세요.</string>
   <string name="extension_review_need_grant">설치됨. 필요한 권한을 허용하세요.</string>
   <string name="extension_review_need_enable">설치됨. 확장 기능과 도구를 활성화하세요.</string>
   <string name="extension_review_pending">설치됨. 목록을 새로 고쳐 사용 상태를 확인하세요.</string>

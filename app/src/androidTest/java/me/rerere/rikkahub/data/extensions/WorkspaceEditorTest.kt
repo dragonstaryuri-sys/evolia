@@ -91,7 +91,7 @@ class WorkspaceEditorTest {
         }
         assertEquals("NOT_SELECTED", installed)
         assertTrue(ExtensionAgentTools.buildExtensionAgentTools(registry, runtime, owner).isEmpty())
-        assertEquals(ToolCallCheck.ASSISTANT_NOT_AUTHORIZED, registry.checkToolCallable(appId, "my_tool", emptySet()))
+        assertEquals(ToolCallCheck.ASSISTANT_NOT_ENABLED, registry.checkToolCallable(appId, "my_tool", emptySet()))
         val enabled = owner.copy(enabledToolExtensionIds = setOf(appId))
         val call = ExtensionAgentTools.buildExtensionAgentTools(registry, runtime, enabled)
             .single { it.name == ExtensionAgentTools.TOOL_CALL_EXTENSION_TOOL }
@@ -132,10 +132,14 @@ class WorkspaceEditorTest {
         assertTrue("input_schema" in secondTools.first().execute(args).jsonObject)
         for (tool in tools) {
             val error = tool.execute(args).jsonObject.getValue("error").jsonObject
-            assertEquals(JsonPrimitive(ExtensionToolError.ASSISTANT_NOT_AUTHORIZED), error["code"])
+            assertEquals(JsonPrimitive(ExtensionToolError.ASSISTANT_NOT_ENABLED), error["code"])
         }
         current = null
-        assertFalse("input_schema" in schema.execute(args).jsonObject)
+        for (tool in tools) {
+            val result = tool.execute(args).jsonObject
+            assertFalse("input_schema" in result || "data" in result)
+            assertEquals(JsonPrimitive(ExtensionToolError.ASSISTANT_NOT_AUTHORIZED), result.getValue("error").jsonObject["code"])
+        }
         current = selected
         val managed = ExtensionInstaller(context, db, repo) { removed ->
             check(removed == appId)

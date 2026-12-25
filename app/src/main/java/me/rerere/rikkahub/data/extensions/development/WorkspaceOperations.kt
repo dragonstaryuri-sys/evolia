@@ -14,6 +14,7 @@ import kotlinx.serialization.json.put
 import me.rerere.ai.ui.UIMessage
 import me.rerere.rikkahub.data.extensions.CheckLevel
 import me.rerere.rikkahub.data.extensions.ExtensionManifest
+import me.rerere.rikkahub.data.extensions.ExtensionTemplates
 import me.rerere.rikkahub.data.extensions.ManifestValidator
 import me.rerere.rikkahub.data.extensions.ReviewReceipt
 import me.rerere.rikkahub.data.extensions.TestCoverage
@@ -82,6 +83,9 @@ private fun JsonObjectBuilder.evidence(result: CandidateResult, details: Boolean
             put("code", item.code)
             put("path", item.path)
             item.detail?.let { put("detail", it) }
+            if (item.code == "IGNORED_COLLECTION_FIELDS") {
+                put("expected", "Use schema with type:object and properties instead of fields. See help(topic=manifest).")
+            }
         })
     })
     put("required_tests", JsonArray(result.requiredTests.take(32).map { JsonPrimitive(it) }))
@@ -278,7 +282,10 @@ internal suspend fun executeWorkspaceOp(
             put("rev", r.rev)
             put("candidate_id", r.candidate)
             put("state", r.state)
-            r.availability?.let { put("availability_at_install", it) }
+            r.availability?.let {
+                put("availability_at_install", it)
+                if (it == "NOT_SELECTED") put("hint", DevSdkHelp.notSelected)
+            }
         }) }
     }
     if (outcome?.state == "installed") return answer(draft, outcome.rev) {
@@ -323,7 +330,7 @@ internal suspend fun executeWorkspaceOp(
                 val tools = result.requiredTests.any { it.startsWith("tool:") }
                 put("hint", buildString {
                     if (page) append("steps: click/input then assert(selector,equals:string). count(collection,equals:number) verifies writes. ")
-                    if (tools) append("tool_id + cases[{input,expect:{path?,equals}}]. Standalone cases start empty. " +
+                    if (tools) append("tool_id + cases[{input,expect:{path?,equals}}]. " + DevSdkHelp.caseIsolation +
                         DevSdkHelp.invalidInput + "exception: expect {code:EXECUTION_FAILED} only for real thrown exceptions. Do not add throws for coverage. ")
                     if (page && tools) append("For shared reads: save on page, assert a DOM change, then ONE case reading that row in the same suite. Offline suites:[{...},...] max 6. ")
                     append("Omit suite_id only for new tests. After fixes, retry previous failures with their original suite_id from status(draft).")
@@ -410,8 +417,10 @@ internal suspend fun executeWorkspaceOp(
                 val page = snapshot.meta.extensionType == "mini_app"
                 if (starter != null) {
                     put("manifest", starter)
-                    put("starter", "Keep web/index.html. Render #app in deferred web/app.js, style in web/style.css. " +
+                    put("starter", "Keep web/index.html. Render #app in deferred web/app.js, style in web/style.css. Add optional tools[] with your own entry paths. " +
                         "Declare storage.collections:[{name:'records'}]. await Evolia.storage.listEntries('records',1,100) returns {items:[{id,data}],total}.")
+                } else if (optional("template") == ExtensionTemplates.TEMPLATE_MIXED) {
+                    put("starter", "Reuse tools/my_tool.js as entry even if you change tool_id. For a custom filename, move it to the new path before writing, then update tools[].entry. No deletion needed.")
                 } else if ("type" in args && !page) {
                     put("starter", "Read manifest.json. Reuse its existing entry path; no template cleanup needed. Synchronous QuickJS ends in run(globalThis.arguments).")
                 }

@@ -85,6 +85,8 @@ object DevOperationCatalog {
             Form(draft + listOf("rev", "candidate_id", "review_ref"))),
     )
     private val workspaceUsage = forms.mapValues { (op, options) -> options.joinToString(" or ") { it.usage(op) } }
+    // Only name host-defined argument keys in diagnostics, never arbitrary user keys.
+    private val argumentNames = forms.values.flatten().flatMap { it.required + it.optional }.toSet()
     internal fun signatures(runtime: Boolean) =
         "New: open(type,name) tool=standalone, mini_app=page + optional tools. " +
         "Edit: discover then open(app_id). Resume: status(draft). " +
@@ -133,11 +135,13 @@ object DevOperationCatalog {
                 put("example", if (batch) batchExample(field, mixed) else example(op.content, field, mixed))
                 if (op.content == TEST) put("test_forms", buildJsonObject {
                     put("page", "steps[1..24] including assert(selector,equals:string), count alone is insufficient")
-                    put("tool", "tool_id + cases[1..8], independent")
+                    put("tool", "tool_id + cases[1..8], each starts with empty storage")
                     put("mixed", "page steps with assert + tool_id + exactly 1 case, same temporary storage")
                     put("batch", "suites[1..6] of offline page, tool, mixed or {rerun_id}. No nested draft/rev/access/synthetic.")
                 })
-                if (field == "range") {
+                if (error["reason"] == JsonPrimitive("UNEXPECTED_FIELD")) {
+                    put("hint", "Remove this extra field. See usage for accepted fields.")
+                } else if (field == "range") {
                     put("expected", buildJsonObject { put("range", sampleRange) })
                     put("hint", DevSdkHelp.limits.getValue(READ))
                 } else if (field == "suite_id") {
@@ -151,7 +155,7 @@ object DevOperationCatalog {
                     put("hint", "Use an original rerunnable run_id from this chat, or provide fresh cases or steps.")
                 } else when (op.content) {
                     STATUS, LIST -> put("hint", routeHint(runtime))
-                    INSTALL -> put("hint", "Use status(draft).progress. exemptions and retire_suites are nonempty arrays of exact IDs only when inapplicable. No approval flags.")
+                    INSTALL -> put("hint", DevSdkHelp.exemptions + "Use retire_suites only for obsolete failures. No approval flags.")
                     TEST -> put("hint", "Use draft,rev and tool_id+cases or steps. Offline suites:[{tool_id,cases},{steps},{rerun_id}] max 6. No nested draft/rev, access or synthetic. New tests omit suite_id. See help(topic=test,brief=true).")
                     OPEN, PATCH -> put("hint", DevSdkHelp.limits.getValue(op.content))
                     else -> Unit
@@ -210,7 +214,13 @@ object DevOperationCatalog {
     internal val suiteKeys = setOf("steps", "tool_id", "cases", "suite_id", "rerun_id")
 
     private fun validateWorkspace(op: String, args: JsonObject): JsonObject? {
-        if (forms.getValue(op).none { it.accepts(args) }) return invalid("args")
+        val options = forms.getValue(op)
+        if (options.none { it.accepts(args) }) {
+            val extra = args.keys.firstOrNull { key ->
+                key in argumentNames && options.none { key in it.required || key in it.optional }
+            }
+            return if (extra == null) invalid("args") else invalid(extra, "UNEXPECTED_FIELD")
+        }
         fun positive(value: JsonElement?): Long? {
             val primitive = value as? JsonPrimitive ?: return null
             return primitive.longOrNull?.takeIf { !primitive.isString && it > 0 && it.toString() == primitive.content }

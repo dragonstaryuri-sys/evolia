@@ -95,6 +95,60 @@ class ExtensionPermissionScopeTest {
         }
     }
 
+    @Test fun schemaAndCallAgreeOnInstalledToolStateAndNeverExposeDeniedData() = runBlocking(Dispatchers.IO) {
+        withExtensionFixture {
+            val source = scaffold(ExtensionType.MINI_APP, ExtensionTemplates.TEMPLATE_MIXED)
+            val file = File(source, "manifest.json")
+            val raw = Json.parseToJsonElement(file.readText()).jsonObject
+            val sample = raw.getValue("tools").jsonArray.single().jsonObject
+            val ledger = JsonObject(sample + mapOf(
+                "tool_id" to JsonPrimitive("ledger"),
+                "entry" to JsonPrimitive("tools/ledger.js"),
+                "permissions" to buildJsonArray { add(read) },
+            ))
+            File(source, "tools/ledger.js").writeText("42")
+            file.writeText(JsonObject(raw + ("tools" to JsonArray(listOf(sample, ledger)))).toString())
+            installer.installFromDirectory(source, grantNewPermissions = false)
+            val initial = awaitVersion("1.0.0")
+            val owner = Assistant(isMain = true, enabledMiniAppIds = setOf(app))
+            val runtime = ExtensionToolRuntime(context, MiniAppStorageService(repo, registry), ExtensionNetworkService())
+            val gateways = ExtensionAgentTools.buildExtensionAgentTools(registry, runtime, owner)
+            assertEquals(2, gateways.size)
+            suspend fun rejected(code: String, id: String = app, toolId: String = "ledger") {
+                for (gateway in gateways) {
+                    val result = gateway.execute(buildJsonObject { put("app_id", id); put("tool_id", toolId) }).jsonObject
+                    assertFalse("input_schema" in result || "data" in result)
+                    val error = result.getValue("error").jsonObject
+                    assertEquals(gateway.name, JsonPrimitive(code), error["code"])
+                    assertNotEquals(code, error.getValue("message").jsonPrimitive.content)
+                }
+            }
+            rejected(ExtensionToolError.EXTENSION_NOT_FOUND, id = "sample.missing")
+            rejected(ExtensionToolError.TOOL_NOT_FOUND, toolId = "missing")
+            rejected(ExtensionToolError.PERMISSION_DENIED)
+            assertTrue(registry.grantPermission(initial, PermissionUse(read, "ledger"), true))
+            val granted = awaitVersion("1.0.0") { read in it.grantsFor("ledger") }
+            val args = buildJsonObject { put("app_id", app); put("tool_id", "ledger") }
+            assertTrue("input_schema" in gateways.first().execute(args).jsonObject)
+            val number = gateways.last().execute(args).jsonObject.getValue("data").jsonPrimitive
+            assertFalse(number.isString)
+            assertEquals(42.0, number.double, 0.0)
+            checkNotNull(ExtensionUse.write(app)).use { rejected(ExtensionToolError.EXTENSION_CHANGED) }
+            assertTrue(registry.grantPermission(granted, PermissionUse(read, "ledger"), false))
+            checkNotNull(ExtensionUse.read(app)).use {
+                assertEquals(ToolCallCheck.PERMISSION_DENIED, registry.currentCheck(granted, granted.tools.single { it.toolId == "ledger" }))
+            }
+            awaitVersion("1.0.0") { read !in it.grantsFor("ledger") }
+            rejected(ExtensionToolError.PERMISSION_DENIED)
+            registry.setToolEnable(app, "ledger", false)
+            awaitVersion("1.0.0") { it.toolConfigs["ledger"]?.enable == false }
+            rejected(ExtensionToolError.TOOL_DISABLED)
+            registry.setExtensionEnabled(app, false)
+            awaitVersion("1.0.0") { !it.isEnabled }
+            rejected(ExtensionToolError.EXTENSION_DISABLED)
+        }
+    }
+
     @Test fun mixedAppRejectsUndeclaredPageAndScopesEditorAndZipConsent() = runBlocking(Dispatchers.IO) {
         withExtensionFixture {
             val source = scaffold(ExtensionType.MINI_APP, ExtensionTemplates.TEMPLATE_MIXED)

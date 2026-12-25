@@ -46,9 +46,11 @@ data class ToolConfigSnapshot(
 enum class ToolCallCheck {
     OK,
     EXTENSION_NOT_FOUND,
+    EXTENSION_CHANGED,
     TOOL_NOT_FOUND,
     EXTENSION_DISABLED,
     TOOL_DISABLED,
+    ASSISTANT_NOT_ENABLED,
     ASSISTANT_NOT_AUTHORIZED,
     PERMISSION_DENIED,
 }
@@ -70,6 +72,8 @@ class ExtensionRegistry(
     companion object {
         const val TAG = "ExtensionRegistry"
     }
+
+    internal val resources get() = context.resources
 
     /**
      * 安装态扩展快照。Manifest 解析在 IO 线程；manifest 缺失（文件被异常
@@ -154,17 +158,21 @@ class ExtensionRegistry(
     }
 
     /** The caller must hold a read lease. A Room flow can still contain the previous installation. */
-    internal suspend fun isCurrent(item: InstalledExtension, tool: ResolvedTool? = null) = withContext(Dispatchers.IO) {
-        val row = repository.getExtension(item.appId) ?: return@withContext false
-        if (!row.isEnabled || row.version != item.version || row.installedAt != item.installedAt ||
+    internal suspend fun currentCheck(item: InstalledExtension, tool: ResolvedTool? = null) = withContext(Dispatchers.IO) {
+        val row = repository.getExtension(item.appId) ?: return@withContext ToolCallCheck.EXTENSION_NOT_FOUND
+        if (row.version != item.version || row.installedAt != item.installedAt ||
             row.packageHash != item.packageHash || row.installPath != item.installPath ||
-            repository.getPendingInstallOperations().any { it.appId == item.appId }) return@withContext false
-        if (tool == null) return@withContext true
+            repository.getPendingInstallOperations().any { it.appId == item.appId }) return@withContext ToolCallCheck.EXTENSION_CHANGED
+        if (!row.isEnabled) return@withContext ToolCallCheck.EXTENSION_DISABLED
+        if (tool == null) return@withContext ToolCallCheck.OK
+        if (repository.getToolConfig(item.appId, tool.toolId)?.enable != true) return@withContext ToolCallCheck.TOOL_DISABLED
         val grants = ExtensionRules.scopedRows(item.manifest, repository.getPermissions(item.appId))
             .filter { it.granted }.map { it.permission }.toSet()
-        grants == item.grantedKeys && item.grantsFor(tool.toolId).containsAll(tool.permissions) &&
-            repository.getToolConfig(item.appId, tool.toolId)?.enable == true
+        if (tool.permissions.any { PermissionUse(it, tool.toolId).key !in grants }) return@withContext ToolCallCheck.PERMISSION_DENIED
+        if (grants != item.grantedKeys) ToolCallCheck.EXTENSION_CHANGED else ToolCallCheck.OK
     }
+
+    internal suspend fun isCurrent(item: InstalledExtension) = currentCheck(item) == ToolCallCheck.OK
 
     fun getInstalled(appId: String): InstalledExtension? =
         installedExtensions.value.firstOrNull { it.appId == appId }
@@ -174,14 +182,9 @@ class ExtensionRegistry(
 
     internal fun assistantCheck(owner: Assistant, item: InstalledExtension, tool: ResolvedTool): ToolCallCheck {
         val current = currentAssistant(owner) ?: return ToolCallCheck.ASSISTANT_NOT_AUTHORIZED
-        if (getInstalled(item.appId) != item) return ToolCallCheck.EXTENSION_NOT_FOUND
+        val installed = getInstalled(item.appId) ?: return ToolCallCheck.EXTENSION_NOT_FOUND
+        if (installed != item) return ToolCallCheck.EXTENSION_CHANGED
         return checkToolCallable(item.appId, tool.toolId, current.enabledMiniAppIds, current.enabledToolExtensionIds)
-    }
-
-    fun getResolvedTool(appId: String, toolId: String): Pair<InstalledExtension, ResolvedTool>? {
-        val extension = getInstalled(appId) ?: return null
-        val tool = extension.tools.firstOrNull { it.toolId == toolId } ?: return null
-        return extension to tool
     }
 
     /** Tool 执行入口文件（安装目录内绝对路径，供 Runtime 读取源码） */
@@ -259,7 +262,7 @@ class ExtensionRegistry(
             appId in assistantEnabledToolExtensionIds
         }
         if (!assistantEnabled) {
-            return ToolCallCheck.ASSISTANT_NOT_AUTHORIZED
+            return ToolCallCheck.ASSISTANT_NOT_ENABLED
         }
 
         val missing = tool.permissions - installed.grantsFor(tool.toolId)

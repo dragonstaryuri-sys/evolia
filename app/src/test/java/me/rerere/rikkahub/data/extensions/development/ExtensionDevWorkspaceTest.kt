@@ -267,6 +267,21 @@ class ExtensionDevWorkspaceTest {
         assertTrue(workspace.list().isEmpty())
     }
 
+    @Test fun readNamesExcessProtocolFieldsWithoutReflectingArbitraryKeysOrValues() = runBlocking {
+        val dev = session()
+        val fields = """"draft":"d","path":"manifest.json""""
+        val bad = call(dev, "bad", "read", """$fields,"rev":"private-value"""")
+        assertEquals(JsonPrimitive("INVALID_ARGUMENTS"), bad["code"])
+        assertEquals(JsonPrimitive("rev"), bad["field"])
+        assertEquals(JsonPrimitive("UNEXPECTED_FIELD"), bad["reason"])
+        assertFalse("private-value" in bad.toString())
+        assertNull(DevOperationCatalog.validate(bad.getValue("example").jsonObject, true))
+        val unknown = call(dev, "unknown", "read", """$fields,"private-key":"private-value"""")
+        assertEquals(JsonPrimitive("args"), unknown["field"])
+        assertFalse("private-" in unknown.toString())
+        assertTrue(tracker.events.value.isEmpty())
+    }
+
     @Test fun rejectsInvalidRangesSourcesAndApprovalFieldsBeforeExecution() = runBlocking {
         val dev = session()
         val read = """"draft":"x","path":"a","range":"""
@@ -293,6 +308,8 @@ class ExtensionDevWorkspaceTest {
         val id = opened.getValue("draft").jsonPrimitive.content
         val ref = """"draft":"$id""""
         val files = opened.getValue("files").jsonArray
+        assertFalse(JsonPrimitive("tools/my_tool.js") in files)
+        assertFalse("tools" in opened.getValue("manifest").jsonObject)
         assertTrue(listOf("web/style.css", "web/app.js", "web/index.html").all { JsonPrimitive(it) in files })
         assertEquals(opened["app_id"], opened.getValue("manifest").jsonObject["app_id"])
         val patch = """$ref,"rev":1,"path":"web/app.js""""

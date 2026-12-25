@@ -273,7 +273,11 @@ private fun ReviewContent(
                 if (warn) {
                     Text(stringResource(R.string.extension_review_warnings, review.warnings.size), color = MaterialTheme.colorScheme.error)
                     review.warnings.forEach { issue ->
-                        Text(listOfNotNull(issue.path, issue.code, issue.detail).joinToString(" · "))
+                        if (issue.code == "IGNORED_COLLECTION_FIELDS") {
+                            Text(stringResource(R.string.extension_ignored_collection_fields, issue.detail.orEmpty()))
+                        } else {
+                            Text(listOfNotNull(issue.path, issue.code, issue.detail).joinToString(" · "))
+                        }
                     }
                     ReviewChoice(stringResource(R.string.extension_dev_review_warn), accepted, !busy) { accepted = it }
                 }

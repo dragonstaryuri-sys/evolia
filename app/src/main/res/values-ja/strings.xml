@@ -1235,7 +1235,16 @@
   <string name="extension_review_simulated">ネットワーク応答またはダイアログ操作を模擬したテスト：%1$s</string>
   <string name="extension_review_unverified">%1$s の許可テストは未確認です。了承してインストール</string>
   <string name="extension_review_warnings">警告（%1$d 件）</string>
-  <string name="extension_review_not_selected">インストール済み。アシスタントで拡張機能を選択してください。</string>
+  <string name="extension_review_not_selected">インストール済みです。「アシスタントの詳細 → ツールと検索」で有効にしてください。</string>
+  <string name="extension_call_not_found">拡張機能「%1$s」が見つからないか、削除されています。</string>
+  <string name="extension_call_changed">「%1$s」は更新中か、設定が変更されました。ツール一覧を更新して再試行してください。</string>
+  <string name="extension_call_tool_not_found">拡張機能「%1$s」に「%2$s」というツールはありません。</string>
+  <string name="extension_call_disabled">「%1$s」は無効です。「マイ拡張機能」で有効にしてください。</string>
+  <string name="extension_call_tool_disabled">「%1$s」のツール「%2$s」はすべてのアシスタントで無効です。</string>
+  <string name="extension_call_not_enabled">「%1$s」はインストール済みです。「アシスタントの詳細 → ツールと検索」でこのアシスタントに対して有効にしてください。</string>
+  <string name="extension_call_not_authorized">現在のアシスタントを確認できません。このチャットのアシスタントを確認して再試行してください。</string>
+  <string name="extension_call_permission_denied">「%1$s」に「%2$s」の実行権限がありません。拡張機能の設定でツールの権限を確認してください。</string>
+  <string name="extension_ignored_collection_fields">%1$s は無視されます。レコードのフィールドを検証するには schema.properties を使用してください。</string>
   <string name="extension_review_need_grant">インストール済み。必要な権限を付与してください。</string>
   <string name="extension_review_need_enable">インストール済み。拡張機能とツールを有効にしてください。</string>
   <string name="extension_review_pending">インストール済み。一覧を更新して状態を確認してください。</string>

@@ -2948,7 +2948,16 @@ It will show here once you play an episode</string>
   <string name="extension_review_simulated">Tests using simulated network or dialog responses — %1$s</string>
   <string name="extension_review_unverified">%1$s did not pass the requested private test. Confirm installation with this gap.</string>
   <string name="extension_review_warnings">Warnings (%1$d)</string>
-  <string name="extension_review_not_selected">Installed. Select this extension for the assistant to use it.</string>
+  <string name="extension_review_not_selected">Installed. Enable this extension under Assistant details → Tools &amp; Search.</string>
+  <string name="extension_call_not_found">Extension “%1$s” was not found or has been uninstalled.</string>
+  <string name="extension_call_changed">“%1$s” is being updated or its settings changed. Refresh the tool list before trying again.</string>
+  <string name="extension_call_tool_not_found">Extension “%1$s” has no tool named “%2$s”.</string>
+  <string name="extension_call_disabled">“%1$s” is disabled. Enable it in My extensions.</string>
+  <string name="extension_call_tool_disabled">Tool “%2$s” in “%1$s” is disabled for all assistants.</string>
+  <string name="extension_call_not_enabled">“%1$s” is installed. Enable it for this assistant under Assistant details → Tools &amp; Search.</string>
+  <string name="extension_call_not_authorized">The current assistant could not be verified. Check the assistant for this chat and try again.</string>
+  <string name="extension_call_permission_denied">“%1$s” lacks permissions for “%2$s”. Review the tool permissions in extension settings.</string>
+  <string name="extension_ignored_collection_fields">The app ignores %1$s. Use schema.properties to validate record fields.</string>
   <string name="extension_review_need_grant">Installed. Grant the required permissions before use.</string>
   <string name="extension_review_need_enable">Installed. Enable the extension and its tools before use.</string>
   <string name="extension_review_pending">Installed. Refresh the list to check availability.</string>

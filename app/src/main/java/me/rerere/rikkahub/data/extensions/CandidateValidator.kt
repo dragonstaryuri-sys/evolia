@@ -51,14 +51,26 @@ internal object CandidateValidator {
         }
 
         authorize()
+        val source = candidate.text("manifest.json")
         val manifest = try {
-            candidate.text("manifest.json")?.let { JsonInstant.decodeFromString<ExtensionManifest>(it) }
+            source?.let { JsonInstant.decodeFromString<ExtensionManifest>(it) }
         } catch (_: IllegalArgumentException) { null }
-        if (manifest == null) {
+        if (manifest == null || source == null) {
             issue("manifest", "INVALID_MANIFEST", "manifest.json")
             return result()
         }
         sections["manifest"] = CheckLevel.PASS
+        // Unknown keys are ignored by the compatible manifest decoder. A collection's "fields"
+        // must not give the impression its rows will be validated against a schema.
+        if (!manifest.storage?.collections.isNullOrEmpty()) {
+            val raw = JsonInstant.parseToJsonElement(source) as JsonObject
+            val collections = (raw["storage"] as? JsonObject)?.get("collections") as? JsonArray
+            collections?.forEachIndexed { i, collection ->
+                if (collection is JsonObject && "fields" in collection) {
+                    issue("manifest", "IGNORED_COLLECTION_FIELDS", "manifest.json", "storage.collections[$i].fields", CheckLevel.WARN)
+                }
+            }
+        }
         // Existing install rules still apply to legacy packages. Never pass a path outside the index.
         val errors = ManifestValidator.validate(manifest, files::contains, ::schema)
         for (error in errors) issue("manifest", "INVALID_DECLARATION", "manifest.json", error)

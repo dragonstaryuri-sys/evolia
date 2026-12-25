@@ -1235,7 +1235,16 @@
   <string name="extension_review_simulated">Тесты с имитацией сетевых ответов или действий в диалогах — %1$s</string>
   <string name="extension_review_unverified">Проверка %1$s с разрешением не подтверждена. Установить с этим ограничением</string>
   <string name="extension_review_warnings">Предупреждения (%1$d)</string>
-  <string name="extension_review_not_selected">Установлено. Выберите расширение для ассистента.</string>
+  <string name="extension_review_not_selected">Установлено. Включите расширение в разделе «Сведения об ассистенте → Инструменты и поиск».</string>
+  <string name="extension_call_not_found">Расширение «%1$s» не найдено или удалено.</string>
+  <string name="extension_call_changed">Расширение «%1$s» обновляется или его настройки изменились. Обновите список инструментов и повторите попытку.</string>
+  <string name="extension_call_tool_not_found">В расширении «%1$s» нет инструмента «%2$s».</string>
+  <string name="extension_call_disabled">Расширение «%1$s» отключено. Включите его в разделе «Мои расширения».</string>
+  <string name="extension_call_tool_disabled">Инструмент «%2$s» расширения «%1$s» отключён для всех ассистентов.</string>
+  <string name="extension_call_not_enabled">Расширение «%1$s» установлено. Включите его для этого ассистента в разделе «Сведения об ассистенте → Инструменты и поиск».</string>
+  <string name="extension_call_not_authorized">Не удалось проверить текущего ассистента. Проверьте выбор ассистента для этого чата и повторите попытку.</string>
+  <string name="extension_call_permission_denied">У «%1$s» недостаточно разрешений для запуска «%2$s». Проверьте разрешения инструмента в настройках расширения.</string>
+  <string name="extension_ignored_collection_fields">Поле %1$s игнорируется. Для проверки полей записи используйте schema.properties.</string>
   <string name="extension_review_need_grant">Установлено. Предоставьте необходимые разрешения.</string>
   <string name="extension_review_need_enable">Установлено. Включите расширение и инструменты.</string>
   <string name="extension_review_pending">Установлено. Обновите список для проверки доступности.</string>
