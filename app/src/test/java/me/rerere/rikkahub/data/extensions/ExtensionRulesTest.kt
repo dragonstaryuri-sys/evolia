@@ -2,6 +2,8 @@ package me.rerere.rikkahub.data.extensions
 
 import me.rerere.rikkahub.common.JsonInstant
 import me.rerere.rikkahub.core.data.db.entity.ExtensionEntity
+import me.rerere.rikkahub.core.data.db.entity.ExtensionInstallOperationEntity
+import me.rerere.rikkahub.data.extensions.ExtensionRules.RecoveryAction
 import me.rerere.rikkahub.core.data.db.entity.ExtensionPermissionEntity
 import me.rerere.rikkahub.core.data.db.entity.ExtensionToolEntity
 import org.junit.Assert.assertEquals
@@ -177,37 +179,62 @@ class ExtensionRulesTest {
 
     // ---------- 崩溃恢复决策 ----------
 
-    @Test
-    fun `recovery decisions by operation state`() {
-        // 切换前中断 → 仅清理 staging
-        assertEquals(
-            ExtensionRules.RecoveryAction.CLEANUP_STAGING,
-            ExtensionRules.decideRecovery("UPDATE", ExtensionInstallOperationState.PREPARING, true, true, true)
-        )
-        assertEquals(
-            ExtensionRules.RecoveryAction.CLEANUP_STAGING,
-            ExtensionRules.decideRecovery("INSTALL", ExtensionInstallOperationState.FILES_STAGED, false, false, false)
-        )
-        // UPDATE 切换后中断 → 恢复旧版本
-        assertEquals(
-            ExtensionRules.RecoveryAction.RESTORE_OLD_VERSION,
-            ExtensionRules.decideRecovery("UPDATE", ExtensionInstallOperationState.FILES_SWITCHED, true, true, true)
-        )
-        // UPDATE 切换后中断且 backup 丢失但新目录存在 → 仍恢复（用现存目录判断）
-        assertEquals(
-            ExtensionRules.RecoveryAction.RESTORE_OLD_VERSION,
-            ExtensionRules.decideRecovery("UPDATE", ExtensionInstallOperationState.ROLLBACK_REQUIRED, true, false, true)
-        )
-        // INSTALL 切换后中断 → 删除新目录
-        assertEquals(
-            ExtensionRules.RecoveryAction.REMOVE_NEW_INSTALL,
-            ExtensionRules.decideRecovery("INSTALL", ExtensionInstallOperationState.FILES_SWITCHED, false, false, true)
-        )
-        // DB 已提交 → 保留新版本仅清理
-        assertEquals(
-            ExtensionRules.RecoveryAction.FINISH_CLEANUP,
-            ExtensionRules.decideRecovery("UPDATE", ExtensionInstallOperationState.DATABASE_COMMITTED, true, true, true)
-        )
+    private val update = ExtensionInstallOperationEntity(
+        operationId = "id", appId = "fixture", operationType = "UPDATE",
+        oldVersion = "1", targetVersion = "2", createdAt = 0, updatedAt = 0,
+        operationState = ExtensionInstallOperationState.FILES_STAGED,
+    )
+
+    @Test fun missingPackageRecoveryUsesCommitStateEvenWhenVersionsMatch() {
+        for (version in listOf("1", "2")) {
+            val staged = update.copy(operationType = "REIMPORT", targetVersion = version,
+                dataMode = "EMPTY", targetFileDigest = "target")
+            val switched = staged.copy(operationState = ExtensionInstallOperationState.FILES_SWITCHED)
+            val committed = staged.copy(operationState = ExtensionInstallOperationState.DATABASE_COMMITTED)
+            for (op in listOf(staged, switched)) {
+                assertEquals(RecoveryAction.CLEANUP_STAGING, ExtensionRules.decideRecovery(op, "1", null, null))
+                assertEquals(RecoveryAction.REMOVE_NEW_INSTALL, ExtensionRules.decideRecovery(op, "1", version, null))
+                assertEquals(RecoveryAction.KEEP_PENDING, ExtensionRules.decideRecovery(op, "1", version, "1"))
+                assertEquals(RecoveryAction.KEEP_PENDING, ExtensionRules.decideRecovery(op, null, version, null))
+            }
+            assertEquals(RecoveryAction.FINISH_CLEANUP, ExtensionRules.decideRecovery(committed, version, version, null))
+            assertEquals(RecoveryAction.KEEP_PENDING, ExtensionRules.decideRecovery(committed, version, null, null))
+            assertEquals(RecoveryAction.KEEP_PENDING,
+                ExtensionRules.decideRecovery(committed.copy(targetFileDigest = null), version, version, null))
+        }
+    }
+
+    @Test fun recoveryUsesCommittedVersionsAcrossBothRenameWindows() {
+        assertEquals(RecoveryAction.CLEANUP_STAGING, ExtensionRules.decideRecovery(update, "1", "1", null))
+        assertEquals(RecoveryAction.RESTORE_OLD_VERSION, ExtensionRules.decideRecovery(update, "1", null, "1"))
+        assertEquals(RecoveryAction.RESTORE_OLD_VERSION, ExtensionRules.decideRecovery(update, "1", "2", "1"))
+        val switched = update.copy(operationState = ExtensionInstallOperationState.FILES_SWITCHED)
+        assertEquals(RecoveryAction.RESTORE_OLD_VERSION, ExtensionRules.decideRecovery(switched, "1", "2", "1"))
+        assertEquals(RecoveryAction.FINISH_CLEANUP, ExtensionRules.decideRecovery(switched, "2", "2", "1"))
+        assertEquals(RecoveryAction.CLEANUP_STAGING, ExtensionRules.decideRecovery(switched, "1", "1", null))
+        val committed = update.copy(operationState = ExtensionInstallOperationState.DATABASE_COMMITTED)
+        assertEquals(RecoveryAction.FINISH_CLEANUP, ExtensionRules.decideRecovery(committed, "2", "2", null))
+        assertEquals(RecoveryAction.KEEP_PENDING, ExtensionRules.decideRecovery(committed, "1", "2", "1"))
+    }
+
+    @Test fun missingOrAmbiguousVersionsNeverAuthorizeRemoval() {
+        val op = update.copy(operationState = ExtensionInstallOperationState.ROLLBACK_REQUIRED)
+        assertEquals(RecoveryAction.KEEP_PENDING, ExtensionRules.decideRecovery(op, "1", "2", null))
+        assertEquals(RecoveryAction.KEEP_PENDING, ExtensionRules.decideRecovery(op, "2", null, "1"))
+        assertEquals(RecoveryAction.KEEP_PENDING, ExtensionRules.decideRecovery(op, null, "2", "1"))
+        assertEquals(RecoveryAction.KEEP_PENDING, ExtensionRules.decideRecovery(op, "1", "3", "1"))
+        assertEquals(RecoveryAction.KEEP_PENDING, ExtensionRules.decideRecovery(op, "1", "2", "0"))
+        assertEquals(RecoveryAction.KEEP_PENDING, ExtensionRules.decideRecovery(
+            op.copy(operationType = "UNINSTALL"), "1", "2", "1"
+        ))
+    }
+
+    @Test fun freshInstallRetainsCommittedFilesEvenWithAnOldMarker() {
+        val op = update.copy(operationType = "INSTALL", oldVersion = null)
+        assertEquals(RecoveryAction.CLEANUP_STAGING, ExtensionRules.decideRecovery(op, null, null, null))
+        assertEquals(RecoveryAction.REMOVE_NEW_INSTALL, ExtensionRules.decideRecovery(op, null, "2", null))
+        assertEquals(RecoveryAction.FINISH_CLEANUP, ExtensionRules.decideRecovery(op, "2", "2", null))
+        assertEquals(RecoveryAction.KEEP_PENDING, ExtensionRules.decideRecovery(op, null, "1", null))
     }
 
     // ---------- 工具可用性（三层权限） ----------

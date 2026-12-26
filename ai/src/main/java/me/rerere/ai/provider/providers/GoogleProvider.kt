@@ -506,7 +506,7 @@ class GoogleProvider(private val client: OkHttpClient) : Provider<ProviderSettin
                 put("threshold", "OFF")
             })
         }
-    }.mergeCustomBody(params.customBody)
+    }.mergeCustomBody(params.customBody, params.retainedToolNames)
 
     private fun commonRoleToGoogleRole(role: MessageRole): String {
         return when (role) {

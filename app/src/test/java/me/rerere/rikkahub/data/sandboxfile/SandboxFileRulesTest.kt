@@ -337,25 +337,27 @@ class SandboxFileRulesTest {
     }
 
     // ------------------------------------------------------------------
-    // isEditableTextFile：可编辑文本白名单（md/markdown/txt）
+    // isEditableTextFile：可编辑文本白名单
     // ------------------------------------------------------------------
 
     @Test
-    fun `editable text whitelist accepts md markdown txt`() {
+    fun `editable text whitelist accepts documents scripts and data`() {
         assertTrue(SandboxFileRules.isEditableTextFile("md"))
         assertTrue(SandboxFileRules.isEditableTextFile("markdown"))
         assertTrue(SandboxFileRules.isEditableTextFile("txt"))
         // 大小写不敏感
         assertTrue(SandboxFileRules.isEditableTextFile("MD"))
         assertTrue(SandboxFileRules.isEditableTextFile("TXT"))
+        assertTrue(SandboxFileRules.isEditableTextFile("py"))
+        assertTrue(SandboxFileRules.isEditableTextFile("json"))
     }
 
     @Test
     fun `editable text whitelist rejects other extensions`() {
         assertFalse(SandboxFileRules.isEditableTextFile("html"))
         assertFalse(SandboxFileRules.isEditableTextFile("htm"))
-        assertFalse(SandboxFileRules.isEditableTextFile("py"))
-        assertFalse(SandboxFileRules.isEditableTextFile("json"))
+        assertFalse(SandboxFileRules.isEditableTextFile("png"))
+        assertFalse(SandboxFileRules.isEditableTextFile("zip"))
         assertFalse(SandboxFileRules.isEditableTextFile(null))
         assertFalse(SandboxFileRules.isEditableTextFile(""))
         assertFalse(SandboxFileRules.isEditableTextFile("   "))

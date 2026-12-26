@@ -1,0 +1,7 @@
+:root { color-scheme: light dark }
+body { margin: 12px; font: 16px system-ui }
+main { display: grid; gap: 8px; grid-template-columns: minmax(0,1fr) }
+input, select, button { min-width: 0; min-height: 44px; font: inherit }
+output { font-variant-numeric: tabular-nums }
+ol { padding-inline-start: 24px; overflow-wrap: anywhere }
+li button { min-width: 44px; margin-inline-start: 8px }

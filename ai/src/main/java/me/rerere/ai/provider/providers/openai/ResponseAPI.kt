@@ -290,7 +290,7 @@ class ResponseAPI(private val client: OkHttpClient) : OpenAIImpl {
                     }
                 }
             }
-        }.mergeCustomBody(params.customBody)
+        }.mergeCustomBody(params.customBody, params.retainedToolNames)
     }
 
     private fun buildMessages(messages: List<UIMessage>) = buildJsonArray {

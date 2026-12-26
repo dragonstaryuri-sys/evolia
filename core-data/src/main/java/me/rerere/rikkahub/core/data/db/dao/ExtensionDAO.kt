@@ -1,13 +1,34 @@
 package me.rerere.rikkahub.core.data.db.dao
 
 import androidx.room.Dao
+import androidx.room.Embedded
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Relation
+import androidx.room.Transaction
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 import me.rerere.rikkahub.core.data.db.entity.ExtensionEntity
 import me.rerere.rikkahub.core.data.db.entity.ExtensionInstallOperationEntity
+import me.rerere.rikkahub.core.data.db.entity.ExtensionPermissionEntity
+import me.rerere.rikkahub.core.data.db.entity.ExtensionToolEntity
+
+// A rollback can restore files without modifying extensions. Observe the journal too.
+private const val SETTLED_EXTENSIONS = """
+    SELECT e.* FROM extensions AS e WHERE NOT EXISTS (
+        SELECT 1 FROM extension_install_operations AS op
+        WHERE op.app_id = e.app_id AND op.operation_state != 'COMPLETED'
+    )
+"""
+
+data class ExtensionRegistration(
+    @Embedded val extension: ExtensionEntity,
+    @Relation(parentColumn = "app_id", entityColumn = "app_id")
+    val toolConfigs: List<ExtensionToolEntity>,
+    @Relation(parentColumn = "app_id", entityColumn = "app_id")
+    val permissions: List<ExtensionPermissionEntity>,
+)
 
 @Dao
 interface ExtensionDAO {
@@ -16,6 +37,14 @@ interface ExtensionDAO {
 
     @Query("SELECT * FROM extensions")
     fun observeAll(): Flow<List<ExtensionEntity>>
+
+    @Query(SETTLED_EXTENSIONS)
+    fun observeSettledExtensions(): Flow<List<ExtensionEntity>>
+
+    // Registration must never pair a new version with the previous version's switches or grants.
+    @Transaction
+    @Query(SETTLED_EXTENSIONS)
+    fun observeRegistry(): Flow<List<ExtensionRegistration>>
 
     @Query("SELECT * FROM extensions")
     suspend fun getAll(): List<ExtensionEntity>

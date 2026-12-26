@@ -21,7 +21,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.longOrNull
-import java.util.concurrent.atomic.AtomicBoolean
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.isEmptyInputMessage
@@ -235,15 +234,12 @@ class TemporaryChatVM(
             chatService.sendMessage(
                 conversationId = sessionId,
                 content = processedContent,
-                answer = answer,
+                answer = voiceReplies.answerNow(sessionId, answer),
                 includeSkipContextMessages = true,
                 chatModelOverrideId = _overrideChatModelId.value,
                 assistantOverride = _sessionAssistantOverride.value
             )
             _scrollToBottomEvent.tryEmit(Unit)
-            if (answer) {
-                maybeTriggerAIAfterAsr(markPending = true)
-            }
         }
     }
 
@@ -252,48 +248,11 @@ class TemporaryChatVM(
     // （SystemASR 自动 fallback EvoliaASR/OnlineASR）；其余 metadata 写入与
     // turn 合并触发语义保持一致。
 
-    /** 正在后台 ASR 转写的 USER 节点 ID 集合（允许多条并行） */
-    private val pendingASRNodeIds: MutableSet<Uuid> = java.util.concurrent.ConcurrentHashMap.newKeySet()
-
-    /** 有 USER 消息等所有 pending ASR 完成后统一触发 AI */
-    private val _hasPendingUserMessagesForAI = AtomicBoolean(false)
+    private val voiceReplies = PendingVoiceReplies()
+    val voiceTranscribing: StateFlow<Boolean> = voiceReplies.transcribing
 
     /** ASR 串行锁：多条语音按发送顺序依次转写 */
     private val asrMutex = Mutex()
-
-    private val _voiceTranscribing = MutableStateFlow(false)
-    val voiceTranscribing: StateFlow<Boolean> = _voiceTranscribing.asStateFlow()
-
-    private fun refreshVoiceTranscribingState() {
-        _voiceTranscribing.value = pendingASRNodeIds.isNotEmpty()
-    }
-
-    private suspend fun maybeTriggerAIAfterAsr(markPending: Boolean = true) {
-        if (pendingASRNodeIds.isEmpty()) {
-            chatService.triggerAIResponse(
-                conversationId = sessionId,
-                chatModelOverrideId = _overrideChatModelId.value,
-                assistantOverride = _sessionAssistantOverride.value
-            )
-            _hasPendingUserMessagesForAI.set(false)
-        } else {
-            if (markPending) {
-                _hasPendingUserMessagesForAI.set(true)
-            }
-        }
-    }
-
-    private suspend fun onASRNodeCompleted(nodeId: Uuid) {
-        pendingASRNodeIds.remove(nodeId)
-        refreshVoiceTranscribingState()
-        if (pendingASRNodeIds.isEmpty() && _hasPendingUserMessagesForAI.compareAndSet(true, false)) {
-            chatService.triggerAIResponse(
-                conversationId = sessionId,
-                chatModelOverrideId = _overrideChatModelId.value,
-                assistantOverride = _sessionAssistantOverride.value
-            )
-        }
-    }
 
     fun sendVoiceMessage(
         audioUri: Uri,
@@ -342,75 +301,77 @@ class TemporaryChatVM(
                 return@launch
             }
 
-            pendingASRNodeIds.add(nodeId)
-            refreshVoiceTranscribingState()
-            _hasPendingUserMessagesForAI.set(true)
-
-            // 2. ASR 转写（串行；preTranscribedText 非空时跳过文件转写）
-            val transcription: String? = if (!preTranscribedText.isNullOrBlank()) {
-                preTranscribedText
-            } else {
-                val currentSettings = settingsStore.settingsFlow.value
-                val selectedAsrProvider = currentSettings.getSelectedASRProvider()
-                val effectiveAsrProvider = if (selectedAsrProvider is ASRProviderSetting.SystemASR) {
-                    val evoliaFallback = currentSettings.asrProviders
-                        .asSequence()
-                        .filterIsInstance<ASRProviderSetting.EvoliaASR>()
-                        .firstOrNull()
-                    val onlineFallback = currentSettings.asrProviders
-                        .asSequence()
-                        .filterIsInstance<ASRProviderSetting.OnlineASR>()
-                        .firstOrNull { it.apiKey.isNotBlank() }
-                    evoliaFallback ?: onlineFallback
+            val last = voiceReplies.transcribe(sessionId, nodeId) {
+                // 2. ASR 转写（串行；preTranscribedText 非空时跳过文件转写）
+                val transcription: String? = if (!preTranscribedText.isNullOrBlank()) {
+                    preTranscribedText
                 } else {
-                    selectedAsrProvider
-                }
-                if (effectiveAsrProvider != null) {
-                    asrMutex.withLock {
-                        try {
-                            asrManager.transcribeFile(effectiveAsrProvider, context, audioUri)
-                                .takeIf { it.isNotBlank() }
-                        } catch (e: Exception) {
-                            Log.e(TAG, "sendVoiceMessage: ASR failed", e)
-                            _toastFlow.emit(context.getString(R.string.chat_voice_asr_failed))
-                            null
-                        }
+                    val currentSettings = settingsStore.settingsFlow.value
+                    val selectedAsrProvider = currentSettings.getSelectedASRProvider()
+                    val effectiveAsrProvider = if (selectedAsrProvider is ASRProviderSetting.SystemASR) {
+                        val evoliaFallback = currentSettings.asrProviders
+                            .asSequence()
+                            .filterIsInstance<ASRProviderSetting.EvoliaASR>()
+                            .firstOrNull()
+                        val onlineFallback = currentSettings.asrProviders
+                            .asSequence()
+                            .filterIsInstance<ASRProviderSetting.OnlineASR>()
+                            .firstOrNull { it.apiKey.isNotBlank() }
+                        evoliaFallback ?: onlineFallback
+                    } else {
+                        selectedAsrProvider
                     }
-                } else {
-                    _toastFlow.emit(context.getString(R.string.chat_voice_no_asr_configured))
-                    null
-                }
-            }
-
-            // 3. 成功则写入该 Audio Part 的 metadata（按 audioUrl 精确匹配）
-            if (transcription != null) {
-                chatService.mutateConversationAndSave(sessionId) { current ->
-                    current.copy(
-                        messageNodes = current.messageNodes.map { node ->
-                            val hasMatch = node.currentMessage.parts.any { p ->
-                                p is UIMessagePart.Audio && p.url == audioUrl
+                    if (effectiveAsrProvider != null) {
+                        asrMutex.withLock {
+                            try {
+                                asrManager.transcribeFile(effectiveAsrProvider, context, audioUri)
+                                    .takeIf { it.isNotBlank() }
+                            } catch (e: Exception) {
+                                Log.e(TAG, "sendVoiceMessage: ASR failed", e)
+                                _toastFlow.emit(context.getString(R.string.chat_voice_asr_failed))
+                                null
                             }
-                            if (!hasMatch) return@map node
-                            val updatedMessages = node.messages.map { msg ->
-                                msg.copy(
-                                    parts = msg.parts.map { part ->
-                                        if (part !is UIMessagePart.Audio || part.url != audioUrl) return@map part
-                                        val newMetadata = buildJsonObject {
-                                            put(AudioToTextTransformer.METADATA_DURATION_MS, durationMs)
-                                            put(AudioToTextTransformer.METADATA_TRANSCRIPTION, transcription)
-                                        }
-                                        part.copy(metadata = newMetadata)
-                                    }
-                                )
-                            }
-                            node.copy(messages = updatedMessages)
                         }
-                    )
+                    } else {
+                        _toastFlow.emit(context.getString(R.string.chat_voice_no_asr_configured))
+                        null
+                    }
+                }
+
+                // 3. 成功则写入该 Audio Part 的 metadata（按 audioUrl 精确匹配）
+                if (transcription != null) {
+                    chatService.mutateConversationAndSave(sessionId) { current ->
+                        current.copy(
+                            messageNodes = current.messageNodes.map { node ->
+                                val hasMatch = node.currentMessage.parts.any { p ->
+                                    p is UIMessagePart.Audio && p.url == audioUrl
+                                }
+                                if (!hasMatch) return@map node
+                                val updatedMessages = node.messages.map { msg ->
+                                    msg.copy(
+                                        parts = msg.parts.map { part ->
+                                            if (part !is UIMessagePart.Audio || part.url != audioUrl) return@map part
+                                            val newMetadata = buildJsonObject {
+                                                put(AudioToTextTransformer.METADATA_DURATION_MS, durationMs)
+                                                put(AudioToTextTransformer.METADATA_TRANSCRIPTION, transcription)
+                                            }
+                                            part.copy(metadata = newMetadata)
+                                        }
+                                    )
+                                }
+                                node.copy(messages = updatedMessages)
+                            }
+                        )
+                    }
                 }
             }
-
-            // 4. 移除 pending；若已清空且有待触发消息，则统一触发一次 AI
-            onASRNodeCompleted(nodeId)
+            if (last) {
+                chatService.triggerAIResponse(
+                    conversationId = sessionId,
+                    chatModelOverrideId = _overrideChatModelId.value,
+                    assistantOverride = _sessionAssistantOverride.value
+                )
+            }
         }
     }
 

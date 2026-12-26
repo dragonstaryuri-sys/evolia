@@ -11,10 +11,12 @@ package me.rerere.rikkahub.data.extensions
  */
 object ExtensionSdkPrelude {
 
-    const val SDK_PRELUDE: String = """
-;(function() {
+    private const val INSTALL = """
+(function() {
   'use strict';
   var evolia = { version: 'phase1', mode: 'tool' };
+  var failures = new WeakMap();
+  var remember = failures.set.bind(failures);
 
   function __call(name, args) {
     var raw = globalThis[name](typeof args === 'string' ? args : JSON.stringify(args));
@@ -25,6 +27,7 @@ object ExtensionSdkPrelude {
     if (!parsed.ok) {
       var err = new Error(parsed.code + ': ' + (parsed.message || 'SDK 调用失败'));
       err.code = parsed.code;
+      remember(err, parsed.code);
       throw err;
     }
     return parsed.value;
@@ -49,6 +52,9 @@ object ExtensionSdkPrelude {
     list: function(collection, page, pageSize) {
       return __call('__evoliaStorageList', { collection: collection, page: page || 1, pageSize: pageSize || 20 });
     },
+    listEntries: function(collection, page, pageSize) {
+      return __call('__evoliaStorageListEntries', { collection: collection, page: page || 1, pageSize: pageSize || 20 });
+    },
     insert: function(collection, data) { return __call('__evoliaStorageInsert', { collection: collection, data: data }); },
     update: function(collection, id, data) { return __call('__evoliaStorageUpdate', { collection: collection, id: id, data: data }); },
     'delete': function(collection, id) { return __call('__evoliaStorageDelete', { collection: collection, id: id }); }
@@ -63,6 +69,21 @@ object ExtensionSdkPrelude {
   Object.freeze(evolia.ui);
   Object.freeze(evolia);
   globalThis.evolia = evolia;
-})();
+  return failures.get.bind(failures);
+})()
 """
+    const val SDK_PRELUDE = ";$INSTALL;"
+
+    // The only value crossing this boundary is the code associated with the actual thrown SDK Error.
+    // A handled rejection cannot change the classification of a later, unrelated exception.
+    internal fun diagnosticScript(program: String) = """
+        const __evoliaRejected = $INSTALL;
+        let __evoliaUncaught;
+        try {
+            $program
+        } catch (failure) {
+            __evoliaUncaught = __evoliaRejected(failure);
+            throw failure;
+        }
+    """
 }

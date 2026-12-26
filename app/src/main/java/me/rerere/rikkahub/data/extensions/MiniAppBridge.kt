@@ -11,6 +11,8 @@ import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import me.rerere.rikkahub.data.extensions.runtime.DraftNetwork
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -33,6 +35,7 @@ enum class MiniAppExtensionState { ACTIVE, DISABLED, NOT_FOUND }
 interface MiniAppRuntimePolicy {
     fun extensionState(appId: String): MiniAppExtensionState
     fun isPermissionAllowed(appId: String, permission: String): Boolean
+    fun canRequest(appId: String, permission: String): Boolean = false
 }
 
 class RegistryMiniAppRuntimePolicy(
@@ -45,6 +48,9 @@ class RegistryMiniAppRuntimePolicy(
 
     override fun isPermissionAllowed(appId: String, permission: String): Boolean =
         registry.isPermissionGranted(appId, permission)
+
+    override fun canRequest(appId: String, permission: String): Boolean =
+        permission in registry.getInstalled(appId)?.manifest?.permissions.orEmpty()
 }
 
 class PreviewMiniAppRuntimePolicy(
@@ -174,6 +180,24 @@ class MiniAppBridgeSession(
         callId: Long,
     ) {
         val parts = method.split('.')
+        if (method == ExtensionPermissions.NETWORK_REQUEST) {
+            if (!policy.isPermissionAllowed(appId, method)) {
+                if (policy.canRequest(appId, method)) listener.onPermissionRequired(method)
+                return replyError(replyProxy, callId, ExtensionToolError.PERMISSION_DENIED, "PERMISSION_DENIED")
+            }
+            try {
+                val result = DraftNetwork.fetch(params) {
+                    check(active.get() && policy.extensionState(appId) == MiniAppExtensionState.ACTIVE &&
+                        policy.isPermissionAllowed(appId, method))
+                }
+                replyOk(replyProxy, callId, result)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                replyError(replyProxy, callId, ExtensionToolError.SDK_CALL_FAILED, "SDK_CALL_FAILED")
+            }
+            return
+        }
         val namespace = parts.getOrNull(0).orEmpty()
         val action = parts.getOrNull(1).orEmpty()
         when (namespace) {
@@ -190,56 +214,18 @@ class MiniAppBridgeSession(
         replyProxy: JavaScriptReplyProxy,
         callId: Long,
     ) {
-        val collection = params.readString("collection").orEmpty()
-        val recordId = params.readString("id").orEmpty()
-        val isWrite = action in setOf("insert", "update", "delete")
-        val requiredPermission = if (isWrite) ExtensionPermissions.STORAGE_WRITE else ExtensionPermissions.STORAGE_READ
+        val operation = ExtensionStorageCall.entries.find { it.action == action }
+            ?: return replyError(replyProxy, callId, ExtensionToolError.INVALID_ARGUMENTS, ExtensionToolError.INVALID_ARGUMENTS)
+        val requiredPermission = operation.permission
 
         // 每次调用校验 5：权限
         if (!policy.isPermissionAllowed(appId, requiredPermission)) {
-            listener.onPermissionRequired(requiredPermission)
+            if (policy.canRequest(appId, requiredPermission)) listener.onPermissionRequired(requiredPermission)
             replyError(replyProxy, callId, ExtensionToolError.PERMISSION_DENIED, "扩展未获得 $requiredPermission 权限")
             return
         }
 
-        val result: kotlinx.serialization.json.JsonElement = when (action) {
-            "get" -> storage.get(appId, collection, recordId) ?: kotlinx.serialization.json.JsonNull
-            "list" -> {
-                val page = params.readInt("page") ?: 1
-                val pageSize = params.readInt("pageSize") ?: MiniAppStorageService.DEFAULT_PAGE_SIZE
-                val listResult = storage.list(appId, collection, page, pageSize)
-                buildJsonObject {
-                    put("items", JsonInstant.parseToJsonElement(JsonInstant.encodeToString(kotlinx.serialization.json.JsonArray(listResult.items))))
-                    put("total", listResult.total)
-                    put("page", listResult.page)
-                    put("pageSize", listResult.pageSize)
-                }
-            }
-
-            "insert" -> {
-                val data = params["data"] as? JsonObject
-                    ?: return replyError(replyProxy, callId, ExtensionToolError.INVALID_ARGUMENTS, "insert 需要 data 对象")
-                JsonPrimitive(storage.insert(appId, collection, data))
-            }
-
-            "update" -> {
-                val data = params["data"] as? JsonObject
-                    ?: return replyError(replyProxy, callId, ExtensionToolError.INVALID_ARGUMENTS, "update 需要 data 对象")
-                if (recordId.isBlank()) {
-                    return replyError(replyProxy, callId, ExtensionToolError.INVALID_ARGUMENTS, "update 需要 id")
-                }
-                JsonPrimitive(storage.update(appId, collection, recordId, data))
-            }
-
-            "delete" -> {
-                if (recordId.isBlank()) {
-                    return replyError(replyProxy, callId, ExtensionToolError.INVALID_ARGUMENTS, "delete 需要 id")
-                }
-                JsonPrimitive(storage.delete(appId, collection, recordId))
-            }
-
-            else -> return replyError(replyProxy, callId, ExtensionToolError.INVALID_ARGUMENTS, "未知的 storage 方法：$action")
-        }
+        val result = operation.execute(storage, appId, params)
         replyOk(replyProxy, callId, result)
     }
 
@@ -252,7 +238,7 @@ class MiniAppBridgeSession(
         when (action) {
             "toast" -> {
                 if (!policy.isPermissionAllowed(appId, ExtensionPermissions.UI_TOAST)) {
-                    listener.onPermissionRequired(ExtensionPermissions.UI_TOAST)
+                    if (policy.canRequest(appId, ExtensionPermissions.UI_TOAST)) listener.onPermissionRequired(ExtensionPermissions.UI_TOAST)
                     replyError(replyProxy, callId, ExtensionToolError.PERMISSION_DENIED, "扩展未获得 ui.toast 权限")
                     return
                 }
@@ -267,7 +253,7 @@ class MiniAppBridgeSession(
 
             "dialog" -> {
                 if (!policy.isPermissionAllowed(appId, ExtensionPermissions.UI_DIALOG)) {
-                    listener.onPermissionRequired(ExtensionPermissions.UI_DIALOG)
+                    if (policy.canRequest(appId, ExtensionPermissions.UI_DIALOG)) listener.onPermissionRequired(ExtensionPermissions.UI_DIALOG)
                     replyError(replyProxy, callId, ExtensionToolError.PERMISSION_DENIED, "扩展未获得 ui.dialog 权限")
                     return
                 }
@@ -357,6 +343,4 @@ class MiniAppBridgeSession(
     private fun JsonObject.readString(key: String): String? =
         (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
 
-    private fun JsonObject.readInt(key: String): Int? =
-        (this[key] as? JsonPrimitive)?.content?.toIntOrNull()
 }

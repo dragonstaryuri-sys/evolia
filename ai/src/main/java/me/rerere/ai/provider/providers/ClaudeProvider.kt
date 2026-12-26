@@ -387,7 +387,7 @@ class ClaudeProvider(private val client: OkHttpClient) : Provider<ProviderSettin
                     }
                 }
             }
-        }.mergeCustomBody(params.customBody)
+        }.mergeCustomBody(params.customBody, params.retainedToolNames)
     }
 
     private fun buildMessages(messages: List<UIMessage>) = buildJsonArray {

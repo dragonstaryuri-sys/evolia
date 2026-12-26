@@ -4,6 +4,8 @@ import android.util.Log
 import com.whl.quickjs.wrapper.QuickJSContext
 import com.whl.quickjs.wrapper.QuickJSException
 import kotlinx.serialization.json.JsonObject
+import org.jsoup.Jsoup
+import java.net.URI
 import java.security.MessageDigest
 import java.util.Base64
 
@@ -46,11 +48,14 @@ object ExtensionDraftValidator {
 
     /** Android 实现：QuickJS compile-only（JS_EVAL_FLAG_COMPILE_ONLY），不执行任何顶层语句 */
     object QuickJsSyntaxChecker : JsSyntaxChecker {
-        private val loaderInitialized = java.util.concurrent.atomic.AtomicBoolean(false)
+        private var loaderInitialized = false
+        internal const val COMPILER_ERROR = "JS 编译异常"
 
+        @Synchronized
         private fun ensureNativeLoaded() {
-            if (loaderInitialized.compareAndSet(false, true)) {
+            if (!loaderInitialized) {
                 com.whl.quickjs.android.QuickJSLoader.init()
+                loaderInitialized = true
                 Log.i(TAG, "QuickJS native 已为语法检查初始化")
             }
         }
@@ -77,7 +82,7 @@ object ExtensionDraftValidator {
             } catch (e: QuickJSException) {
                 "JS 语法错误：${e.message?.take(300)}"
             } catch (e: Throwable) {
-                "JS 编译异常：${e.javaClass.simpleName} ${e.message?.take(200)}"
+                "$COMPILER_ERROR：${e.javaClass.simpleName} ${e.message?.take(200)}"
             }
         }
     }
@@ -112,8 +117,13 @@ object ExtensionDraftValidator {
         // ---------- 第二层：代码与运行环境校验 ----------
         if (manifest.isMiniApp) {
             validateMiniAppCode(manifest, files, readFile, jsSyntaxCheck, declaredPermissions, errors, warnings)
-        } else if (manifest.isToolExtension) {
-            validateToolCode(manifest, readFile, jsSyntaxCheck, declaredPermissions, errors, warnings)
+        }
+        // A Mini App may also expose tools. Check each entry once, including extensionless scripts.
+        val entries = manifest.tools.distinctBy { it.entry }.filterNot {
+            manifest.isMiniApp && (it.entry.endsWith(".js") || it.entry.endsWith(".mjs"))
+        }
+        if (entries.isNotEmpty()) {
+            validateToolCode(manifest.copy(tools = entries), readFile, jsSyntaxCheck, declaredPermissions, errors, warnings)
         }
 
         val hash = computeContentHash(files, readFile)
@@ -140,10 +150,8 @@ object ExtensionDraftValidator {
         val entry = manifest.frontend?.entry.orEmpty()
         val entrySource = readFile(entry)?.decodeToString()
         if (entrySource != null) {
-            scanLocalAssetReferences(entrySource).forEach { ref ->
-                if (!files.any { it == ref }) {
-                    errors.add(Issue(file = entry, message = "入口页面引用的本地文件缺失：$ref"))
-                }
+            checkLocalAssets(entry, entrySource, files.toSet(), { readFile(it)?.decodeToString() }) { file, ref ->
+                errors.add(Issue(file = file, message = "入口页面引用的本地文件缺失：$ref"))
             }
         }
 
@@ -190,6 +198,7 @@ object ExtensionDraftValidator {
     internal val SDK_PERMISSION_BY_METHOD: Map<String, String> = mapOf(
         "storage.get" to ExtensionPermissions.STORAGE_READ,
         "storage.list" to ExtensionPermissions.STORAGE_READ,
+        "storage.listEntries" to ExtensionPermissions.STORAGE_READ,
         "storage.insert" to ExtensionPermissions.STORAGE_WRITE,
         "storage.update" to ExtensionPermissions.STORAGE_WRITE,
         "storage.delete" to ExtensionPermissions.STORAGE_WRITE,
@@ -253,19 +262,66 @@ object ExtensionDraftValidator {
 
     /**
      * 提取 HTML 中 src/href 引用的本地包内路径：排除远程（http/https/协议相对）、
-     * data:、内联锚点。仅顶层引用（CSS url() / JS 动态加载为 V1 已知盲区）。
+     * data:、内联锚点。动态计算的引用交给运行测试。
      */
     internal fun scanLocalAssetReferences(html: String): List<String> {
-        val references = mutableListOf<String>()
-        Regex("""(?:src|href)\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE).findAll(html).forEach { match ->
-            val raw = match.groupValues[1].trim()
-            val skipped = raw.isEmpty() ||
-                raw.startsWith("//") ||
-                raw.contains(':') || // http: https: data: javascript: 等带协议前缀
-                raw.startsWith("#")
-            if (!skipped) references.add(raw)
+        val references = linkedSetOf<String>()
+        fun add(path: String) {
+            val ref = path.trim()
+            if (ref.isNotEmpty() && !ref.startsWith("//") && !ref.startsWith('#') &&
+                !ref.substringBefore('?').contains(':')) references.add(ref)
         }
-        return references.distinct()
+        // A text search also picks up comments, script literals and data-src. Parse markup once.
+        for (node in Jsoup.parse(html).select("[src], [href], [poster], [style], style, object[data]")) {
+            for (attr in listOf("src", "href", "poster")) if (node.hasAttr(attr)) add(node.attr(attr))
+            if (node.normalName() == "object") add(node.attr("data"))
+            if (node.hasAttr("style")) scanCssReferences(node.attr("style"), ::add)
+            if (node.normalName() == "style") scanCssReferences(node.data(), ::add)
+        }
+        return references.toList()
+    }
+
+    private val cssPaths = Regex(
+        """(?:\burl\(\s*|@import\s+(?=["']))(?:"([^"]+)"|'([^']+)'|([^'"\s()]+))""", RegexOption.IGNORE_CASE,
+    )
+    private val cssComments = Regex("""/\*[\s\S]*?\*/""")
+
+    private fun scanCssReferences(css: String, visit: (String) -> Unit) {
+        for (match in cssPaths.findAll(cssComments.replace(css, ""))) {
+            visit(match.groupValues.drop(1).first { it.isNotEmpty() }.trim())
+        }
+    }
+
+    /** Both manual and agent checks resolve relative to the referring file, including CSS imports. */
+    internal fun checkLocalAssets(
+        entry: String, html: String, files: Set<String>, readText: (String) -> String?,
+        missing: (String, String) -> Unit,
+    ): Set<String> {
+        val assets = linkedSetOf<String>()
+        val pending = ArrayDeque<String>()
+        fun check(source: String, ref: String) {
+            if (ref.isBlank() || ref.startsWith('#') || ref.startsWith("//") || ref.substringBefore('?').contains(':')) return
+            val path = try {
+                if (ref.startsWith('?')) source else URI(null, null, "/$source", null)
+                    .resolve(ref.replace(" ", "%20")).normalize().path?.removePrefix("/")
+            } catch (_: IllegalArgumentException) { null }
+            catch (_: java.net.URISyntaxException) { null }
+            if (path == null || !ManifestValidator.isSafeRelativePath(path) || path !in files) {
+                missing(source, ref)
+            } else if (assets.add(path) && path != entry &&
+                path.substringAfterLast('.', "").lowercase() in setOf("css", "html", "htm")) {
+                pending += path
+            }
+        }
+        scanLocalAssetReferences(html).forEach { check(entry, it) }
+        while (pending.isNotEmpty()) {
+            val source = pending.removeFirst()
+            val text = readText(source)
+            if (text == null) missing(source, source)
+            else if (source.endsWith(".css", ignoreCase = true)) scanCssReferences(text) { check(source, it) }
+            else scanLocalAssetReferences(text).forEach { check(source, it) }
+        }
+        return assets
     }
 
     // ---------- 内容哈希（纯函数可单测） ----------

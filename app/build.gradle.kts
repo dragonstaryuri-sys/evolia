@@ -1,3 +1,5 @@
+import com.android.build.api.artifact.SingleArtifact
+import javax.inject.Inject
 import org.apache.tools.ant.taskdefs.condition.Os
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
@@ -117,10 +119,10 @@ android {
         }
     }
 
-    // 自动修复无效的外部签名注入
+    // 首次构建时默认调试密钥还不存在。保留路径，交给 AGP 的 validateSigningDebug 创建。
     signingConfigs.all {
         val config = this
-        if (config.storeFile != null && !config.storeFile!!.exists()) {
+        if (config.name != "debug" && config.storeFile?.exists() == false) {
             println("警告: 签名配置 '${config.name}' 指向的路径不存在: ${config.storeFile}。已自动跳过该配置。")
             config.storeFile = null
         }
@@ -187,6 +189,8 @@ android {
     }
     androidResources {
         generateLocaleConfig = true
+        // zipimport initializes encodings and the Java bridge before zlib is available.
+        noCompress += listOf("py", "pyc")
     }
     applicationVariants.all {
         outputs.all {
@@ -228,9 +232,22 @@ kotlin {
     }
 }
 
+// GitHub Linux runners cache several Python versions but only expose the default one on PATH.
+fun githubBuildPython(version: String): String? {
+    if (System.getenv("GITHUB_ACTIONS") != "true") return null
+    val cache = System.getenv("RUNNER_TOOL_CACHE") ?: return null
+    val arch = System.getenv("RUNNER_ARCH")?.lowercase() ?: return null
+    return File(cache, "Python").listFiles().orEmpty()
+        .filter { it.name.substringBeforeLast('.') == version }
+        .sortedByDescending { it.name.substringAfterLast('.').toIntOrNull() }
+        .map { it.resolve("$arch/bin/python$version") }
+        .firstOrNull { it.isFile && it.canExecute() }?.absolutePath
+}
+
 chaquopy {
     defaultConfig {
-        version = "3.11"
+        val pythonVersion = "3.11"
+        version = pythonVersion
 
         val localProperties = Properties().apply {
             val localPropsFile = rootProject.file("local.properties")
@@ -244,6 +261,7 @@ chaquopy {
             ?: System.getenv("PYTHON")
             ?: System.getenv("PYTHON3")
             ?: localProperties.getProperty("chaquopy.buildPython")
+            ?: githubBuildPython(pythonVersion)
         if (!configuredBuildPython.isNullOrBlank()) {
             val normalizedPath = configuredBuildPython.replace('/', File.separatorChar)
             val f = rootProject.file(normalizedPath)
@@ -437,4 +455,41 @@ dependencies {
     androidTestImplementation(libs.androidx.ui.test.junit4)
     debugImplementation(libs.androidx.ui.tooling)
     debugImplementation(libs.androidx.ui.test.manifest)
+}
+
+// Transform only the merged Python distribution. The regular plugin still resolves wheels,
+// compiles sources and supplies CPython + the Java bridge for the selected variant.
+abstract class PackageIsolatedPython : DefaultTask() {
+    @get:InputDirectory @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val merged: DirectoryProperty
+    @get:InputDirectory @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val scripts: DirectoryProperty
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE)
+    abstract val interpreter: RegularFileProperty
+    @get:OutputDirectory abstract val assets: DirectoryProperty
+    @get:OutputDirectory abstract val jni: DirectoryProperty
+    @get:Inject abstract val processes: ExecOperations
+
+    @TaskAction fun assemble() {
+        val args = interpreter.get().asFile.readLines().filter { it.isNotBlank() }
+        processes.exec {
+            commandLine(args + listOf(
+                scripts.file("package_runtime.py").get().asFile.absolutePath,
+                merged.get().asFile.absolutePath, assets.get().asFile.absolutePath, jni.get().asFile.absolutePath
+            ))
+        }
+    }
+}
+
+androidComponents.onVariants { variant ->
+    val name = variant.name
+    val task = tasks.register<PackageIsolatedPython>("isolate${name.replaceFirstChar { it.uppercase() }}Python") {
+        scripts.set(layout.projectDirectory.dir("src/isolated"))
+        interpreter.set(layout.buildDirectory.file("python/findCommand/$name/command.txt"))
+        dependsOn("find${name.replaceFirstChar { it.uppercase() }}PythonCommand")
+    }
+    variant.artifacts.use(task)
+        .wiredWithDirectories(PackageIsolatedPython::merged, PackageIsolatedPython::assets)
+        .toTransform(SingleArtifact.ASSETS)
+    variant.sources.jniLibs!!.addGeneratedSourceDirectory(task, PackageIsolatedPython::jni)
 }

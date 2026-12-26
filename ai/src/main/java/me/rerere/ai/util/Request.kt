@@ -49,7 +49,37 @@ fun ResponseBody.stringSafe(): String? {
     }
 }
 
-fun JsonObject.mergeCustomBody(bodies: List<CustomBody>): JsonObject {
+/** Carry forward only the host declarations selected for this request, in provider wire format. */
+private fun retainDeclarations(host: JsonArray, custom: JsonElement, names: Set<String>): JsonArray {
+    val groups = listOf("functionDeclarations", "function_declarations")
+    fun retained(item: JsonElement): Boolean {
+        val obj = item as? JsonObject ?: return false
+        val fn = obj["function"] as? JsonObject ?: obj
+        return (fn["name"] as? JsonPrimitive)?.content in names
+    }
+    val result = (custom as? JsonArray)?.toMutableList() ?: return host
+    for (item in host) {
+        if (retained(item)) {
+            result += item
+            continue
+        }
+        val obj = item as? JsonObject ?: continue
+        val key = groups.firstOrNull { obj[it] is JsonArray } ?: continue
+        val required = (obj.getValue(key) as JsonArray).filter(::retained)
+        if (required.isEmpty()) continue
+        val index = result.indexOfFirst { it is JsonObject && groups.any { field -> it[field] is JsonArray } }
+        if (index < 0) result += JsonObject(mapOf(key to JsonArray(required)))
+        else {
+            val block = result[index] as JsonObject
+            val field = groups.first { block[it] is JsonArray }
+            val original = block.getValue(field) as JsonArray
+            result[index] = JsonObject(block + (field to JsonArray(original + required)))
+        }
+    }
+    return JsonArray(result)
+}
+
+fun JsonObject.mergeCustomBody(bodies: List<CustomBody>, retainedToolNames: Set<String> = emptySet()): JsonObject {
     if (bodies.isEmpty()) return this
 
     val content = toMutableMap()
@@ -67,6 +97,10 @@ fun JsonObject.mergeCustomBody(bodies: List<CustomBody>): JsonObject {
                 content[body.key] = newValue
             }
         }
+    }
+    val host = this["tools"] as? JsonArray
+    if (retainedToolNames.isNotEmpty() && host != null && content["tools"] !== host) {
+        content["tools"] = retainDeclarations(host, content.getValue("tools"), retainedToolNames)
     }
     return JsonObject(content)
 }

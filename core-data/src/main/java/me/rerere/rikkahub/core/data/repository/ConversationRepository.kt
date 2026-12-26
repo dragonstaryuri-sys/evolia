@@ -12,6 +12,7 @@ import androidx.paging.map
 import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import me.rerere.rikkahub.core.data.db.dao.*
@@ -710,6 +711,10 @@ class ConversationRepository(
      */
     suspend fun getConversationTitleById(conversationId: Uuid): String? =
         conversationDAO.getConversationTitleById(conversationId.toString())
+
+    /** A blank title still belongs to a live conversation. Only a missing row emits null. */
+    fun observeConversationTitle(conversationId: Uuid): Flow<String?> =
+        conversationDAO.observeConversationTitle(conversationId.toString()).distinctUntilChanged().flowOn(Dispatchers.IO)
 
     /**
      * 轻量查询会话归属的助手 id（单列 SQL，不水合消息/节点）。

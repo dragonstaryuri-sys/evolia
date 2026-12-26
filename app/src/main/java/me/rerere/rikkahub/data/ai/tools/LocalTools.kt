@@ -390,11 +390,13 @@ class LocalTools(
     }
 
     private val pythonSandbox by lazy { PythonSandbox(context) }
+    private val pythonExecution by lazy {
+        me.rerere.rikkahub.data.ai.tools.python.PythonExecution(context, pythonSandbox, settingsStore.pythonNetworkAccess)
+    }
 
     // 沙箱以助手为边界（短哈希 take(4) 目录）：
     // 同一助手的 list/read/write/delete/import 工具跨会话共享同一目录
     fun getPythonTools(assistantId: Uuid, userImageUrls: List<String> = emptyList()): List<Tool> {
-        val workingDir = pythonSandbox.getWorkDir(assistantId).absolutePath
 
         // 不再预加载附件副本（2026-12-05）：附件原件保留在 upload/，agent 需要时用
         // import_attachment 工具按需导入沙箱。用户发图时本轮消息文本已拼上附件 md 链接。
@@ -402,7 +404,7 @@ class LocalTools(
         return listOf(
             Tool(
                 name = "eval_python",
-                description = "执行 Python 代码。支持数据分析 (numpy, pandas)、图表生成 (matplotlib)、图像处理 (Pillow)、网络请求 (requests) 以及多种文档处理 (Word, Excel, PPT, PDF)。环境已内置多款中文字体，绘图时可直接显示中文。执行后，请检查 `generated_files` 并在回复中包含任何 `markdown_link` (对于图像，优先使用 Markdown 图像语法如 `![chart](...)`)。",
+                description = "执行 Python 代码。支持数据分析 (numpy, pandas)、图表生成 (matplotlib)、图像处理 (Pillow)、经用户开启的公网 HTTPS 只读请求（requests、urllib）以及多种文档处理 (Word, Excel, PPT, PDF)。每次运行使用全新解释器。文件仅在 /work 内成功执行后保存，临时文件放 /tmp。执行后，请检查 `generated_files` 并在回复中包含任何 `markdown_link` (对于图像，优先使用 Markdown 图像语法如 `![chart](...)`)。",
                 parameters = {
                     InputSchema.Obj(
                         properties = buildJsonObject {
@@ -417,21 +419,12 @@ class LocalTools(
                 execute = {
                     val code = it.jsonObject["code"]?.jsonPrimitive?.contentOrNull ?: ""
                     try {
-                        val filesBefore = pythonSandbox.listFiles(assistantId)
-                        val beforeMap = filesBefore.associateBy { it.name }
-
-                        val python = com.chaquo.python.Python.getInstance()
-                        val executor = python.getModule("executor")
-                        val resultJson = executor.callAttr("execute", code, workingDir).toString()
-                        val baseResultObj = kotlinx.serialization.json.Json.parseToJsonElement(resultJson).jsonObject
+                        val execution = pythonExecution.run(assistantId, code)
+                        val baseResultObj = execution.response
 
                         val filesAfter = pythonSandbox.listFiles(assistantId)
                         val generatedFiles = filesAfter
-                            .filter { file ->
-                                val before = beforeMap[file.name]
-                                // 只有新创建的文件或内容被修改过的文件才被视为生成文件
-                                before == null || file.lastModified > (before.lastModified + 500) // 容差 500ms
-                            }
+                            .filter { it.name in execution.changed }
                             .map { file ->
                                 val uri = pythonSandbox.getFileUri(assistantId, file.name)
                                 buildJsonObject {
@@ -470,8 +463,11 @@ class LocalTools(
                         } else {
                             finalResultObj
                         }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
                     } catch (e: Exception) {
-                        buildJsonObject { put("error", e.message ?: "未知错误") }
+                        val code = e.message?.takeIf { it.matches(Regex("PYTHON_[A-Z_]+")) } ?: "PYTHON_EXECUTION_FAILED"
+                        buildJsonObject { put("error", code) }
                     }
                 }
             ),

@@ -5,6 +5,7 @@ import io.ktor.http.HttpHeaders
 import io.pebbletemplates.pebble.PebbleEngine
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.json.Json
@@ -32,6 +33,7 @@ import me.rerere.rikkahub.data.extensions.ExtensionCreator
 import me.rerere.rikkahub.data.extensions.ExtensionInstaller
 import me.rerere.rikkahub.data.extensions.ExtensionNetworkService
 import me.rerere.rikkahub.data.extensions.ExtensionRegistry
+import me.rerere.rikkahub.data.extensions.withoutExtensionSelection
 import me.rerere.rikkahub.data.extensions.ExtensionToolRuntime
 import me.rerere.rikkahub.data.extensions.MiniAppStorageService
 import me.rerere.rikkahub.data.planner.PlannerFacade
@@ -127,7 +129,8 @@ val dataSourceModule = module {
                 AppDatabase.MIGRATION_46_47,
                 AppDatabase.MIGRATION_47_48,
                 AppDatabase.MIGRATION_48_49,
-                AppDatabase.MIGRATION_49_50
+                AppDatabase.MIGRATION_49_50,
+                AppDatabase.MIGRATION_50_51
             )
             .build()
     }
@@ -209,12 +212,24 @@ val dataSourceModule = module {
     single { McpManager(settingsStore = get(), appScope = get()) }
 
     // ---------- Evolia Extensions（详设第二/八/九/十二/十三章） ----------
-    single { ExtensionRegistry(context = get(), repository = get(), appScope = get<AppScope>()) }
+    single {
+        val settings = get<SettingsStore>()
+        ExtensionRegistry(context = get(), repository = get(), appScope = get<AppScope>()) { owner ->
+            settings.settingsFlow.value.takeUnless { it.init }?.assistants?.singleOrNull { it.id == owner.id }
+        }
+    }
     single { MiniAppStorageService(repository = get(), registry = get()) }
     single { ExtensionNetworkService() }
     single { ExtensionToolRuntime(context = get(), storage = get(), network = get()) }
-    single { ExtensionInstaller(context = get(), db = get(), repository = get()) }
-    single { ExtensionCreator(context = get(), registry = get()) }
+    single {
+        val settings = get<SettingsStore>()
+        ExtensionInstaller(context = get(), db = get(), repository = get()) { id ->
+            // Startup recovery can precede the first real settings snapshot.
+            checkNotNull(kotlinx.coroutines.withTimeoutOrNull(10_000) { settings.settingsFlow.first { !it.init } })
+            settings.update { it.withoutExtensionSelection(id) }
+        }
+    }
+    single { ExtensionCreator(context = get(), repository = get()) }
 
     single { DoubaoImportManager(context = get(), conversationRepo = get()) }
 
@@ -283,7 +298,8 @@ val dataSourceModule = module {
             conversationRepo = get(),
             callRecordRepository = get(),
             radioRepository = get(),
-            diaryRepository = get()
+            diaryRepository = get(),
+            extensionInstaller = get(),
         )
     }
     single<Retrofit> {

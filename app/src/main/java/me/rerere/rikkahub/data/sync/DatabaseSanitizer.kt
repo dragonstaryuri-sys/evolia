@@ -89,7 +89,7 @@ object DatabaseSanitizer {
                 "radio_channels", "radio_episodes", "radio_audio_assets", "radio_episode_deletion_logs",
                 "background_tasks", "chat_unread_messages",
                 "extensions", "extension_tools", "extension_permissions",
-                "mini_app_data", "mini_app_versions", "extension_install_operations"
+                "mini_app_data", "mini_app_versions", "extension_data_state"
             )
 
             for (sourceTableName in sourceTables) {
@@ -103,6 +103,8 @@ object DatabaseSanitizer {
                     }
 
                     if (targetTableName != null) {
+                        // Installation intents are local filesystem operations and cannot travel in a backup.
+                        if (targetTableName == "extension_install_operations") continue
                         val rowCount = sourceDb.rawQuery("SELECT COUNT(*) FROM `$sourceTableName`", null).use { c ->
                             if (c.moveToFirst()) c.getInt(0) else 0
                         }
@@ -115,6 +117,9 @@ object DatabaseSanitizer {
                     }
                 }
             }
+
+            AppDatabase.backfillExtensionState(targetDbInfo)
+            targetDbInfo.execSQL("UPDATE extension_data_state SET last_commit_id = NULL")
 
             // 从 Settings 中提取智能体待办并同步到 schedules 表 (适配旧备份导入)
             settings?.let { s ->

@@ -20,7 +20,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,6 +31,14 @@ import androidx.navigation.NavController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.withContext
+import me.rerere.rikkahub.data.extensions.ExtensionUse
+import me.rerere.rikkahub.data.extensions.PermissionUse
+import me.rerere.rikkahub.data.extensions.InstalledExtension
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.common.ui.components.EmptyPlaceholder
 import me.rerere.rikkahub.data.extensions.ExtensionRegistry
@@ -57,13 +65,24 @@ fun MiniAppPage(
     navController: NavController,
 ) {
     val registry = koinInject<ExtensionRegistry>()
+    val installed by registry.installedExtensions.collectAsState()
+    val item = installed.firstOrNull { it.appId == appId && it.isEnabled && it.manifest.frontend != null }
+    key(appId, item?.installedAt, item?.version) {
+        MiniAppVersion(appId, item, registry, navController)
+    }
+}
+
+@Composable
+private fun MiniAppVersion(
+    appId: String, item: InstalledExtension?, registry: ExtensionRegistry, navController: NavController,
+) {
     val storage = koinInject<MiniAppStorageService>()
     val application = koinInject<Application>()
-    val scope = rememberCoroutineScope()
     val context = LocalContext.current
-
-    val installed by registry.installedExtensions.collectAsState()
-    val extension = installed.firstOrNull { it.appId == appId }
+    val job = remember { SupervisorJob() }
+    val scope = remember { CoroutineScope(Dispatchers.Main.immediate + job) }
+    var ready by remember { mutableStateOf<Boolean?>(null) }
+    val extension = item?.takeIf { ready == true }
 
     // 一次性会话状态（权限申请 / 原生弹窗 / 关闭请求）
     var pendingPermission by remember { mutableStateOf<String?>(null) }
@@ -76,7 +95,7 @@ fun MiniAppPage(
             context = application,
             policy = RegistryMiniAppRuntimePolicy(registry),
             storage = storage,
-            scope = CoroutineScope(Dispatchers.Main.immediate),
+            scope = scope,
             listener = object : MiniAppBridgeSession.Listener {
                 override fun onPermissionRequired(permission: String) {
                     pendingPermission = permission
@@ -99,6 +118,18 @@ fun MiniAppPage(
         )
     }
 
+    LaunchedEffect(session) {
+        val lease = item?.let { ExtensionUse.read(appId) }
+        try {
+            ready = lease != null && item != null && registry.isCurrent(item)
+            if (ready == true) awaitCancellation()
+        } finally {
+            session.invalidate()
+            withContext(NonCancellable) { job.cancelAndJoin() }
+            lease?.close()
+        }
+    }
+
     LaunchedEffect(closeRequested) {
         if (closeRequested) navController.popBackStack()
     }
@@ -119,9 +150,10 @@ fun MiniAppPage(
         },
     ) { padding ->
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
+            if (ready == null) return@Box
             if (extension == null) {
                 // 扩展已卸载 / manifest 缺失
-EmptyPlaceholder(
+                EmptyPlaceholder(
                     text = stringResource(R.string.mini_app_not_found),
                     modifier = Modifier.fillMaxSize().padding(32.dp)
                 )
@@ -159,7 +191,7 @@ EmptyPlaceholder(
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch {
-                        registry.grantPermission(appId, permission, true)
+                        if (extension != null) registry.grantPermission(extension, PermissionUse(permission), true)
                     }
                     pendingPermission = null
                 }) { Text(stringResource(R.string.mini_app_permission_grant)) }

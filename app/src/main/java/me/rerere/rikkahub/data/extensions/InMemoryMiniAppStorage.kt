@@ -49,14 +49,21 @@ class InMemoryMiniAppStorage(
                 .asReversed()
             val total = items.size
             val from = (safePage - 1) * safeSize
-            val pageItems = items.drop(from).take(safeSize).map { it.value }
+            val pageItems = items.drop(from).take(safeSize)
             MiniAppStorage.PageResult(
-                items = pageItems,
+                items = pageItems.map { it.value },
+                recordIds = pageItems.map { it.key.substringAfter('/') },
                 total = total,
                 page = safePage,
                 pageSize = safeSize,
             )
         }
+    }
+
+    /** Missing required fields outside the user's selection stay absent. Normal writes still validate. */
+    internal fun seedProjection(collection: String, data: JsonObject) {
+        requireCollection(collection)
+        synchronized(lock) { records[key(collection, Uuid.random().toString())] = data }
     }
 
     override suspend fun insert(appId: String, collection: String, data: JsonObject): String {

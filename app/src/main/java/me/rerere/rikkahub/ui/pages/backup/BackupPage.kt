@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.ui.pages.backup
 
+import android.content.Context
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import me.rerere.rikkahub.ui.components.ime.ImeAwareScrollColumn
 import me.rerere.rikkahub.ui.components.nav.OneUITopAppBar
@@ -86,14 +87,19 @@ import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import me.rerere.rikkahub.ui.components.ui.AppToasterState
 import me.rerere.rikkahub.ui.components.ui.ToastType
 import me.rerere.rikkahub.ui.components.ui.HapticSwitch
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.common.ui.components.ConfirmDialog
 import me.rerere.rikkahub.data.datastore.WebDavConfig
 import me.rerere.rikkahub.data.datastore.WebDavConfig.BackupItem.*
 import me.rerere.rikkahub.data.sync.WebDavBackupItem
+import me.rerere.rikkahub.data.sync.WebdavSync
+import me.rerere.rikkahub.service.successMessage
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.FormItem
 import me.rerere.rikkahub.ui.components.ui.StickyHeader
@@ -175,6 +181,13 @@ fun BackupPage(vm: BackupVM = koinViewModel()) {
     }
 }
 
+private fun AppToasterState.showBackupSummary(context: Context, stats: WebdavSync.BackupStats) {
+    show(
+        stats.successMessage(context),
+        type = if (!stats.diary.isComplete || stats.extensions.skipped > 0) ToastType.Warning else ToastType.Success,
+    )
+}
+
 @Composable
 private fun WebDavPage(
     vm: BackupVM
@@ -188,23 +201,7 @@ private fun WebDavPage(
 
     LaunchedEffect(manualBackupStatus) {
         when (val s = manualBackupStatus) {
-            is BackupVM.ManualBackupStatus.Success -> {
-                if (!s.missingDiaryDates.isNullOrBlank()) {
-                    // 备份已成功，但有扫描日记图片缺失：不阻断、不报错，仅按日期提示缺失项
-                    toaster.show(
-                        context.getString(
-                            R.string.backup_page_backup_success_with_missing,
-                            s.missingDiaryDates
-                        ),
-                        type = ToastType.Warning
-                    )
-                } else {
-                    toaster.show(
-                        context.getString(R.string.backup_page_backup_success),
-                        type = ToastType.Success
-                    )
-                }
-            }
+            is BackupVM.ManualBackupStatus.Success -> toaster.showBackupSummary(context, s.stats)
             is BackupVM.ManualBackupStatus.Failed -> {
                 val reason = s.reason.trim().ifBlank {
                     context.getString(R.string.backup_page_unknown_error)
@@ -229,7 +226,7 @@ private fun WebDavPage(
             toaster.show(context.getString(R.string.operation_failed), type = ToastType.Error)
         }
     }
-    var restoreResult by remember { mutableStateOf<me.rerere.rikkahub.data.sync.WebdavSync.RestoreResult?>(null) }
+    var restoreResult by remember { mutableStateOf<WebdavSync.RestoreResult?>(null) }
     var restoringItemId by remember { mutableStateOf<String?>(null) }
     // P0-1: 远端备份删除必须二次确认（删除是破坏性且不可逆操作）
     var backupFileToDelete by remember { mutableStateOf<WebDavBackupItem?>(null) }
@@ -797,7 +794,7 @@ private fun ImportExportPage(
     var isRestoring by remember { mutableStateOf(false) }
     var showRestartDialog by remember { mutableStateOf(false) }
 
-    var restoreResult by remember { mutableStateOf<me.rerere.rikkahub.data.sync.WebdavSync.RestoreResult?>(null) }
+    var restoreResult by remember { mutableStateOf<WebdavSync.RestoreResult?>(null) }
 
     // Permission handling after restore
     var pendingPermissions by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -821,39 +818,25 @@ private fun ImportExportPage(
             scope.launch {
                 isExporting = true
                 runCatching {
-                    // 导出文件（含扫描日记图片打包统计：缺失时仅提示，不阻断导出）
-                    val backup = vm.exportToFile()
-                    val exportFile = backup.file
-
-                    // 复制到用户选择的位置
-                    context.contentResolver.openOutputStream(targetUri)?.use { outputStream ->
-                        FileInputStream(exportFile).use { inputStream ->
-                            inputStream.copyTo(outputStream)
+                    val stats = withContext(Dispatchers.IO) {
+                        val backup = vm.exportToFile()
+                        try {
+                            val output = checkNotNull(context.contentResolver.openOutputStream(targetUri)) {
+                                context.getString(R.string.backup_file_unavailable)
+                            }
+                            output.use { stream ->
+                                FileInputStream(backup.file).use { it.copyTo(stream) }
+                            }
+                            backup.stats
+                        } finally {
+                            backup.file.delete()
                         }
                     }
-
-                    // 清理临时文件
-                    exportFile.delete()
-
-                    if (!backup.diaryStats.isComplete) {
-                        // 有扫描日记图片缺失：导出已成功，仅按日期提示缺失项
-                        toaster.show(
-                            context.getString(
-                                R.string.backup_page_backup_success_with_missing,
-                                backup.diaryStats.describeMissingByDate()
-                            ),
-                            type = ToastType.Warning
-                        )
-                    } else {
-                        toaster.show(
-                            context.getString(R.string.backup_page_backup_success),
-                            type = ToastType.Success
-                        )
-                    }
+                    toaster.showBackupSummary(context, stats)
                 }.onFailure { e ->
                     e.printStackTrace()
                     toaster.show(
-                        context.getString(R.string.backup_page_restore_failed, e.message ?: ""),
+                        context.getString(R.string.backup_page_backup_failed_with_reason, e.message ?: ""),
                         type = ToastType.Error
                     )
                 }
@@ -872,22 +855,20 @@ private fun ImportExportPage(
                 runCatching {
                     when (importType) {
                         "local" -> {
-                            // 本地备份导入：处理zip文件
-                            val tempFile =
-                                File(context.cacheDir, "temp_restore_${System.currentTimeMillis()}.zip")
-
-                            context.contentResolver.openInputStream(sourceUri)?.use { inputStream ->
-                                FileOutputStream(tempFile).use { outputStream ->
-                                    inputStream.copyTo(outputStream)
+                            restoreResult = withContext(Dispatchers.IO) {
+                                val tempFile = File.createTempFile("temp_restore_", ".zip", context.cacheDir)
+                                try {
+                                    val input = checkNotNull(context.contentResolver.openInputStream(sourceUri)) {
+                                        context.getString(R.string.backup_file_unavailable)
+                                    }
+                                    input.use { stream ->
+                                        FileOutputStream(tempFile).use { stream.copyTo(it) }
+                                    }
+                                    vm.restoreFromLocalFile(tempFile)
+                                } finally {
+                                    tempFile.delete()
                                 }
                             }
-
-                            // 从临时文件恢复
-                            val result = vm.restoreFromLocalFile(tempFile)
-                            restoreResult = result
-
-                            // 清理临时文件
-                            tempFile.delete()
                         }
                     }
 
@@ -1036,7 +1017,7 @@ private fun ImportExportPage(
 
 @Composable
 private fun BackupDialog(
-    result: me.rerere.rikkahub.data.sync.WebdavSync.RestoreResult?,
+    result: WebdavSync.RestoreResult?,
     onConfirm: () -> Unit
 ) {
     AlertDialog(
@@ -1047,10 +1028,27 @@ private fun BackupDialog(
         textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         title = { Text(stringResource(R.string.backup_page_restart_app)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Text(stringResource(R.string.backup_page_restart_desc))
 
                 result?.let {
+                    val packages = it.extensions
+                    if (packages.included > 0 || packages.skipped > 0) {
+                        Text(
+                            stringResource(R.string.restore_extension_counts, packages.included, packages.skipped),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(
+                            stringResource(
+                                R.string.restore_extension_review,
+                                stringResource(R.string.extension_center_title),
+                                stringResource(R.string.extension_tab_installed),
+                            )
+                        )
+                    }
                     if (it.sanitization.skippedRows > 0 || it.settingsCleanup.totalIssuesFixed > 0 || it.settingsCleanup.unsupportedZipEntriesBytes > 0) {
                         Card(
                             colors = androidx.compose.material3.CardDefaults.cardColors(
@@ -1060,17 +1058,17 @@ private fun BackupDialog(
                         ) {
                             Column(modifier = Modifier.padding(8.dp)) {
                                 Text(
-                                    text = "Restore Report:",
+                                    text = stringResource(R.string.restore_report_title),
                                     style = MaterialTheme.typography.labelMedium
                                 )
                                 if (it.sanitization.skippedRows > 0) {
-                                    Text("• Removed ${it.sanitization.skippedRows} corrupt/invalid items")
+                                    Text(stringResource(R.string.restore_report_invalid, it.sanitization.skippedRows))
                                 }
                                 if (it.settingsCleanup.totalIssuesFixed > 0) {
-                                    Text("• Fixed ${it.settingsCleanup.totalIssuesFixed} setting issues")
+                                    Text(stringResource(R.string.restore_report_settings, it.settingsCleanup.totalIssuesFixed))
                                 }
                                 if (it.settingsCleanup.unsupportedZipEntriesBytes > 0) {
-                                    Text("• Cleaned ${it.settingsCleanup.unsupportedZipEntriesBytes.fileSizeToString()} of junk data")
+                                    Text(stringResource(R.string.restore_report_unsupported, it.settingsCleanup.unsupportedZipEntriesBytes.fileSizeToString()))
                                 }
                             }
                         }

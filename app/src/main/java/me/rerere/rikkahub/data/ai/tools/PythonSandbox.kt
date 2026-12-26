@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Log
 import androidx.core.content.FileProvider
+import me.rerere.rikkahub.data.ai.tools.python.PythonWorktree
 import java.io.File
 import kotlin.uuid.Uuid
 
@@ -44,10 +45,16 @@ class PythonSandbox(private val context: Context) {
      */
     fun getWorkDir(assistantId: Uuid): File {
         val dir = File(baseDir, shortHash(assistantId))
+        worktree(dir).recover()
         if (!dir.exists()) {
             dir.mkdirs()
         }
         return dir
+    }
+
+    internal fun worktree(dir: File): PythonWorktree {
+        require(dir.parentFile == baseDir && dir.name.matches(Regex("[a-f0-9]{4}")))
+        return PythonWorktree(dir, File(context.noBackupFilesDir, "python-swaps/" + dir.name))
     }
 
     /**

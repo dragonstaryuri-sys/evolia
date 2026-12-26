@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.data.extensions
 
+import me.rerere.rikkahub.common.JsonInstant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -203,6 +204,33 @@ class ExtensionDraftValidatorTest {
         )
         assertEquals(ExtensionDraftValidator.Level.FAIL, result.level)
         assertTrue(result.errors.any { it.message.contains("web/app.js") })
+    }
+
+    @Test fun nestedEntryAndStylesheetsUseTheirOwnRelativePaths() {
+        val files = mapOf(
+            "web/index.html" to """<link href="./css/base.css?v=2"><script src="app.js#ready"></script>""",
+            "web/app.js" to "",
+            "web/css/base.css" to """@import "theme.css"; /* url(missing.png) */""",
+            "web/css/theme.css" to """@import url('base.css'); body{background:url('../icon.png')}""",
+            "web/icon.png" to "logo",
+        )
+        val checked = validate(miniAppManifest(), files)
+        assertEquals(checked.errors.toString(), ExtensionDraftValidator.Level.PASS, checked.level)
+        val missing = validate(miniAppManifest(), files - "web/icon.png")
+        assertEquals(ExtensionDraftValidator.Level.FAIL, missing.level)
+        assertTrue(missing.errors.any { it.file == "web/css/theme.css" && "icon.png" in it.message })
+    }
+
+    @Test fun invalidStorageAndScalarArgumentSchemasFailAtDraftValidation() {
+        val invalid = ManifestStorage(0, listOf(ManifestCollection("notes"), ManifestCollection("notes")))
+        val result = validate(miniAppManifest().copy(storage = invalid), mapOf("web/index.html" to ""))
+        assertTrue(result.errors.any { "schema_version" in it.message })
+        assertTrue(result.errors.any { "DUPLICATE_COLLECTION" in it.message })
+        val tool = toolManifest()
+        val scalar = tool.tools.single().copy(schema = JsonInstant.parseToJsonElement("""{"type":"array"}"""))
+        val errors = ManifestValidator.validate(tool.copy(tools = listOf(scalar)), { true })
+        assertTrue(errors.any { "OBJECT_REQUIRED" in it })
+        assertTrue(ManifestValidator.validate(tool, { true }).isEmpty())
     }
 
     @Test

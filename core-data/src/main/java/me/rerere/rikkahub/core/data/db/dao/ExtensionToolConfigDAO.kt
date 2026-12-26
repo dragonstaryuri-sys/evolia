@@ -51,9 +51,15 @@ interface ExtensionToolConfigDAO {
     @Upsert
     suspend fun upsertPermission(permission: ExtensionPermissionEntity)
 
+    @Upsert
+    suspend fun upsertPermissions(permissions: List<ExtensionPermissionEntity>)
+
     @Query("UPDATE extension_permissions SET granted = :granted, updated_at = :updatedAt WHERE app_id = :appId AND permission = :permission")
     suspend fun setPermissionGranted(appId: String, permission: String, granted: Boolean, updatedAt: Long)
 
     @Query("DELETE FROM extension_permissions WHERE app_id = :appId")
     suspend fun deletePermissionsByAppId(appId: String)
+
+    @Query("DELETE FROM extension_permissions WHERE app_id = :appId AND permission NOT IN (:keep)")
+    suspend fun deleteRevokedPermissions(appId: String, keep: List<String>)
 }

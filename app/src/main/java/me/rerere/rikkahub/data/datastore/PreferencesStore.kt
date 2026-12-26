@@ -1,6 +1,8 @@
 package me.rerere.rikkahub.data.datastore
 
 import android.content.Context
+import me.rerere.rikkahub.data.extensions.development.DevAccessStore
+import me.rerere.rikkahub.data.extensions.development.LocalAssistantAccess
 import androidx.datastore.core.IOException
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
@@ -161,6 +163,16 @@ class SettingsStore(
     }
 
     private val dataStore = context.settingsStore
+    val extensionDevAccess = DevAccessStore.forApp(context)
+
+    internal val pythonNetworkAccess = LocalAssistantAccess.pythonNetwork(context)
+
+    private suspend fun bindLocalPermissions(settings: Settings) {
+        if (settings.init) return
+        val main = settings.assistants.singleOrNull { it.isMain }
+        pythonNetworkAccess.bindMain(main?.takeIf { LocalToolOption.PythonEngine in it.localTools }?.id)
+        extensionDevAccess.bindMain(main?.id)
+    }
 
     private fun String?.toUuidOrNull(): Uuid? = this?.takeIf { it.isNotBlank() }?.let {
         runCatching { Uuid.parse(it) }.getOrNull()
@@ -408,6 +420,7 @@ class SettingsStore(
             } else settings
         }
         .map { secretKeyManager.populateSecretsForExport(it) }
+        .onEach { bindLocalPermissions(it) }
         .onEach { quickCache.updateCache(it) }
         .toMutableStateFlow(scope, quickCache.createCachedSettings())
 
@@ -487,7 +500,9 @@ class SettingsStore(
             val settingsToSave = settings
             secretKeyManager.handleExplicitSecretDeletions(settingsFlow.value, settingsToSave)
             val migratedSettings = secretKeyManager.migrateSecretsFromSettings(settingsToSave)
-            settingsFlow.value = secretKeyManager.populateSecretsForExport(migratedSettings)
+            val published = secretKeyManager.populateSecretsForExport(migratedSettings)
+            bindLocalPermissions(published)
+            settingsFlow.value = published
             dataStore.edit { preferences ->
             preferences[DYNAMIC_COLOR] = settingsToSave.dynamicColor
             preferences[THEME_ID] = settingsToSave.themeId

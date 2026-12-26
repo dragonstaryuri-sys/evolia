@@ -27,6 +27,8 @@ class ToolLoopGuard(
         val key: String get() = "$toolName#$normalizedArguments"
     }
 
+    enum class StopReason { ROUND_LIMIT, REPEATED }
+
     sealed interface CallDecision {
         data object Execute : CallDecision
 
@@ -39,6 +41,8 @@ class ToolLoopGuard(
          */
         data class Block(
             val reason: String,
+            val stopReason: StopReason,
+            val repeatCount: Int? = null,
             val forceFinal: Boolean = true,
         ) : CallDecision
     }
@@ -63,7 +67,8 @@ class ToolLoopGuard(
         val decisions = calls.map { call ->
             when {
                 roundLimitReached -> CallDecision.Block(
-                    "工具调用轮次已达上限（$maxToolRounds 轮）。请立即停止调用工具，" +
+                    stopReason = StopReason.ROUND_LIMIT,
+                    reason = "工具调用轮次已达上限（$maxToolRounds 轮）。请立即停止调用工具，" +
                         "直接基于已获得的工具结果回答用户。"
                 )
 
@@ -77,7 +82,8 @@ class ToolLoopGuard(
                     currentRoundKeys.add(call.key)
                     if (consecutiveCount > maxIdenticalRepeats) {
                         CallDecision.Block(
-                            "已连续 $consecutiveCount 次以完全相同的参数调用工具「${call.toolName}」，" +
+                            stopReason = StopReason.REPEATED, repeatCount = consecutiveCount,
+                            reason = "已连续 $consecutiveCount 次以完全相同的参数调用工具「${call.toolName}」，" +
                                 "疑似调用结果未被正确消费或陷入循环。请勿再次以相同参数调用，" +
                                 "直接基于已有工具结果回答用户；如确需继续检索，请调整参数。"
                         )

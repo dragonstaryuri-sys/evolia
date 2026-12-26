@@ -5,6 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
 
 /**
  * 统一安全路径校验测试（纯 JVM）。
@@ -55,12 +56,15 @@ class SandboxPathSecurityTest {
     }
 
     @Test
-    fun `real-system absolute paths are still rejected`() {
+    fun `absolute-looking input is rebased under the virtual root`() {
         val root = tmp.newFolder("assistant_1")
         val outside = tmp.newFolder("assistant_2")
-        // 跨沙盒的真实文件系统绝对路径仍越界拒绝（canonical 边界校验兜底）
-        runCatching { SandboxPathSecurity.resolve(root, outside.canonicalPath) }
-            .onSuccess { throw AssertionError("应拒绝越界绝对路径") }
+        // 和 ls / 一样，前导 / 表示虚拟根。既要核对精确映射，也要排除访问外部目录。
+        val mapped = SandboxPathSecurity.resolve(root, outside.canonicalPath).canonicalFile
+        val expected = File(root, outside.canonicalPath.trimStart('/')).canonicalFile
+        assertEquals(expected, mapped)
+        assertTrue(mapped.toPath().startsWith(root.canonicalFile.toPath()))
+        assertTrue(mapped != outside.canonicalFile)
         // Windows 盘符 / UNC 显式拒绝（这些不是 chroot 语义下的 / 开头）
         runCatching { SandboxPathSecurity.resolve(root, "C:\\Users\\x\\a.md") }
             .onSuccess { throw AssertionError("应拒绝盘符路径") }

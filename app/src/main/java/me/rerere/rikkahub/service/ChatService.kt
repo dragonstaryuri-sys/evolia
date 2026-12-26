@@ -94,6 +94,11 @@ import me.rerere.rikkahub.data.ai.tools.LocalTools
 import me.rerere.rikkahub.data.ai.tools.TemporarySessionToolRules
 import me.rerere.rikkahub.data.ai.tools.buildBackgroundTaskTools
 import me.rerere.rikkahub.data.ai.tools.buildExtensionAgentTools
+import me.rerere.rikkahub.data.extensions.development.DevEnvironment
+import me.rerere.rikkahub.data.extensions.development.DevOrigin
+import me.rerere.rikkahub.data.extensions.development.DevRequest
+import me.rerere.rikkahub.data.extensions.development.DevTurn
+import me.rerere.rikkahub.data.extensions.development.ExtensionDevTools
 import me.rerere.rikkahub.data.ai.tools.buildMcpAgentTools
 import me.rerere.rikkahub.data.ai.tools.buildRadioAgentTools
 import me.rerere.rikkahub.data.radio.RadioService
@@ -391,6 +396,7 @@ class ChatService(
     private val temporarySessions: TemporaryChatSessionRegistry,
     private val extensionRegistry: me.rerere.rikkahub.data.extensions.ExtensionRegistry,
     private val extensionToolRuntime: me.rerere.rikkahub.data.extensions.ExtensionToolRuntime,
+    private val extensionCreator: me.rerere.rikkahub.data.extensions.ExtensionCreator,
     ) {
     data class ContextRefreshResult(
         val success: Boolean,
@@ -774,6 +780,7 @@ class ChatService(
                     try {
                         handleMessageComplete(
                             conversationId = conversationId,
+                            devRequest = DevRequest(DevOrigin.SCHEDULED),
                             assistantOverride = overrideAssistant,
                             skipContextForResponse = isCallConversation,
                             includeSkipContextMessages = true,
@@ -935,6 +942,7 @@ class ChatService(
             try {
                 handleMessageComplete(
                     conversationId = conversationId,
+                    devRequest = DevRequest(DevOrigin.BACKGROUND_CALLBACK),
                     includeSkipContextMessages = true,
                     responseMessageSource = MessageSource.NORMAL
                 )
@@ -1565,7 +1573,8 @@ class ChatService(
         responseMessageSource: MessageSource = MessageSource.NORMAL, // AI 回复的消息来源标识
         callId: String? = null,
         chatModelOverrideId: Uuid? = null, // 临时会话内存态模型切换（不写回助手配置）
-        assistantOverride: Assistant? = null // 临时会话内存态助手配置覆盖（世界书/推理/搜索/UI模式等，不持久化）
+        assistantOverride: Assistant? = null, // 临时会话内存态助手配置覆盖（世界书/推理/搜索/UI模式等，不持久化）
+        devOrigin: DevOrigin = DevOrigin.UNKNOWN,
     ) {
         // 临时会话身份由 TemporaryChatSessionRegistry 在会话创建时统一注册，
         // 不再依赖调用方逐个传递 isTemporary 标记；销毁中/已销毁的会话拒绝接收新消息。
@@ -1605,6 +1614,7 @@ class ChatService(
         if (answer) {
             triggerAIResponse(
                 conversationId = conversationId,
+                devOrigin = devOrigin,
                 skipContextForResponse = skipContextForResponse,
                 includeSkipContextMessages = includeSkipContextMessages,
                 responseMessageSource = responseMessageSource,
@@ -1628,7 +1638,8 @@ class ChatService(
         responseMessageSource: MessageSource = MessageSource.NORMAL,
         callId: String? = null,
         chatModelOverrideId: Uuid? = null,
-        assistantOverride: Assistant? = null
+        assistantOverride: Assistant? = null,
+        devOrigin: DevOrigin = DevOrigin.UNKNOWN,
     ) {
         // 取消已存在的生成任务，防止出现孤儿任务继续流式存储未保存的分句。
         // sendMessage 已取消一次，但 maybeTriggerAIAfterAsr 等调用方可能未取消，
@@ -1639,6 +1650,13 @@ class ChatService(
         _generationJobs.value[conversationId]?.cancel()
         wechatDebounceJobs[conversationId]?.cancel()
 
+        // Capture the request's grant before any debounce or queueing. A new grant is not retroactive.
+        val devRequest = DevRequest(
+            if (callId != null || responseMessageSource == MessageSource.CALL ||
+                conversationId in callModeConversations || activeCallInfo.containsKey(conversationId)
+            ) DevOrigin.CALL else devOrigin,
+            settingsStore.extensionDevAccess.grant.value,
+        )
         val settings = settingsStore.settingsFlow.value
         // wechatMode 按目标会话归属助手判定（2026-11 取消全局当前助手；修复旧实现读全局指针的错位）
         val conversationAssistant = resolveConversationAssistant(
@@ -1669,6 +1687,7 @@ class ChatService(
             try {
                 handleMessageComplete(
                     conversationId = conversationId,
+                    devRequest = devRequest,
                     skipContextForResponse = skipContextForResponse,
                     includeSkipContextMessages = includeSkipContextMessages,
                     responseMessageSource = responseMessageSource,
@@ -1831,6 +1850,7 @@ class ChatService(
                 try {
                     handleMessageComplete(
                         conversationId = conversationId,
+                        devRequest = DevRequest(DevOrigin.REGENERATION),
                         contextEndNodeId = contextEndNodeId,
                         assistantOverride = assistantOverride,
                         requirement = requirement,
@@ -1862,6 +1882,7 @@ class ChatService(
 
     private suspend fun handleMessageComplete(
         conversationId: Uuid,
+        devRequest: DevRequest,
         contextEndNodeId: Uuid? = null,
         assistantOverride: Assistant? = null,
         skipContextForResponse: Boolean = false,
@@ -2061,8 +2082,29 @@ class ChatService(
                 val activityTracker = ActivityTracker(turnId = "turn_${conversationId}_${System.currentTimeMillis()}")
                 _activityTrackers.update { it + (conversationId to activityTracker) }
 
+                val devAccess = settingsStore.extensionDevAccess
+                val devTools = if (assistantOverride == null && assistant.isMain &&
+                    responseMessageSource == MessageSource.NORMAL && !skipContextForResponse
+                ) ExtensionDevTools.beginWithWorkspace(
+                    extensionCreator.workspace,
+                    DevTurn(assistant.id, conversationId, activityTracker.turnId, devRequest),
+                    grant = { devAccess.grant.value },
+                    environment = {
+                        val latest = settingsStore.settingsFlow.value
+                        DevEnvironment(
+                            mainId = latest.assistants.singleOrNull { it.isMain }?.id,
+                            conversationOwner = conversations[conversationId]?.value?.assistantId,
+                            temporary = isTemporaryOrDestroyed(conversationId),
+                            inCall = callId != null || conversationId in callModeConversations ||
+                                activeCallInfo.containsKey(conversationId),
+                            supportsTools = ModelAbility.TOOL in model.abilities,
+                            runtimeReady = devAccess.runtimeReady && !latest.init && currentJob.isActive,
+                        )
+                    },
+                ) else null
                 generationHandler.generateText(
                         settings = settings,
+                        devTools = devTools,
                         model = model,
                         messages = finalContextMessages,
                         assistant = assistant,
@@ -3707,6 +3749,16 @@ class ChatService(
      * 的异步路径（兜底保存、lastConversationId 写入、任务目标会话选择等）必须用本判定，
      * 只查 isTemporary 会在销毁完成后放行（历史 bug：临时消息被兜底落库成幽灵会话）。
      */
+    /** A completed generation job is not a permission to handle a delayed user decision. */
+    internal fun canReviewDevelopment(conversationId: Uuid, assistant: String, epoch: Long): Boolean {
+        val grant = settingsStore.extensionDevAccess.grant.value
+        val settings = settingsStore.settingsFlow.value
+        return grant.enabled && !grant.storageError && grant.epoch == epoch && !settings.init &&
+            grant.mainId?.toString() == assistant && settings.assistants.singleOrNull { it.isMain }?.id == grant.mainId &&
+            conversations[conversationId]?.value?.assistantId == grant.mainId && !isTemporaryOrDestroyed(conversationId) &&
+            conversationId !in callModeConversations && !activeCallInfo.containsKey(conversationId)
+    }
+
     private fun isTemporaryOrDestroyed(conversationId: Uuid): Boolean =
         temporarySessions.isTemporary(conversationId) ||
             temporarySessions.isDestroying(conversationId) ||
