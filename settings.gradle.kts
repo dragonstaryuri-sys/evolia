@@ -1,12 +1,16 @@
 pluginManagement {
     repositories {
-        maven("https://maven.aliyun.com/repository/google")
-        maven("https://maven.aliyun.com/repository/public")
-        maven("https://maven.aliyun.com/repository/gradle-plugin")
+        // GitHub-hosted runners resolve plugins directly from their publishing repositories.
+        if (System.getenv("GITHUB_ACTIONS") != "true") {
+            maven("https://maven.aliyun.com/repository/google")
+            maven("https://maven.aliyun.com/repository/public")
+            maven("https://maven.aliyun.com/repository/gradle-plugin")
+        }
         google {
             content {
                 includeGroupByRegex("com\\.android.*")
                 includeGroupByRegex("com\\.google.*")
+                excludeGroup("com.google.devtools.ksp") // KSP is published on Maven Central.
                 includeGroupByRegex("androidx.*")
             }
         }
@@ -25,9 +29,18 @@ pluginManagement {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
-        mavenLocal()
-        maven("https://maven.aliyun.com/repository/google")
-        maven("https://maven.aliyun.com/repository/public")
+        // Keep the bundled AAR as a transitive module without allowing remote substitution.
+        exclusiveContent {
+            forRepository {
+                flatDir { dirs("common/libs") }
+            }
+            filter { includeModule("evolia.local", "libwebrtc") }
+        }
+        if (System.getenv("GITHUB_ACTIONS") != "true") {
+            mavenLocal()
+            maven("https://maven.aliyun.com/repository/google")
+            maven("https://maven.aliyun.com/repository/public")
+        }
         google()
         mavenCentral()
 

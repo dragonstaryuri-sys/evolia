@@ -761,30 +761,47 @@ private fun ChatPageContent(
             AssistantBackground(assistant = currentAssistant)
             Scaffold(
                 topBar = {
-                    TopBar(
-                        settings = setting,
-                        assistant = currentAssistant,
-                        conversationId = conversation.id,
-                        hasUserMessages = remember(conversation.messageNodes) {
-                            conversation.messageNodes.any { it.role == MessageRole.USER }
-                        },
-                        bigScreen = bigScreen,
-                        onBack = handleBack,
-                        onNewChat = {
-                            vm.startNewTopic()
-                        },
-                        onUpdateSettings = { newSettings ->
-                            vm.updateSettings(newSettings)
-                        },
-                        onEnterTemporaryChat = {
-                            // 临时会话独立页面：固定当前助手，创建独立临时 Session
-                            navController.navigate(
-                                Screen.TemporaryChat(assistantId = currentAssistant.id.toString())
+                    Column {
+                        TopBar(
+                            settings = setting,
+                            assistant = currentAssistant,
+                            conversationId = conversation.id,
+                            hasUserMessages = remember(conversation.messageNodes) {
+                                conversation.messageNodes.any { it.role == MessageRole.USER }
+                            },
+                            bigScreen = bigScreen,
+                            onBack = handleBack,
+                            onNewChat = {
+                                vm.startNewTopic()
+                            },
+                            onUpdateSettings = { newSettings ->
+                                vm.updateSettings(newSettings)
+                            },
+                            onEnterTemporaryChat = {
+                                // 临时会话独立页面：固定当前助手，创建独立临时 Session
+                                navController.navigate(
+                                    Screen.TemporaryChat(assistantId = currentAssistant.id.toString())
+                                )
+                            },
+                            isLoading = effectiveTypingIndicator,
+                            isSearchResultWindow = isSearchResultWindow,
+                        )
+                        if (isConversationLoaded && currentChatModel != null) {
+                            fun canInsert() = !inputState.isEditing() && inputState.textContent.text.isEmpty() &&
+                                inputState.messageContent.isEmpty() && inputState.quotedMessages.isEmpty() &&
+                                !isCurrentAssistantInCall && loadingJob == null && !isBrowsingHistory
+                            me.rerere.rikkahub.ui.pages.extension.DevelopmentReviewDialog(
+                                conversation.id,
+                                onFeedback = if (canInsert()) { text ->
+                                    if (!canInsert()) false else {
+                                        inputState.setMessageTextAndFocus(text, scope)
+                                        true
+                                    }
+                                } else null,
+                                permitted = vm::canReviewDevelopment,
                             )
-                        },
-                        isLoading = effectiveTypingIndicator,
-                        isSearchResultWindow = isSearchResultWindow
-                    )
+                        }
+                    }
                 },
                 containerColor = Color.Transparent,
                 contentWindowInsets = WindowInsets(0.dp)
@@ -1306,7 +1323,7 @@ private fun TopBar(
     onEnterTemporaryChat: () -> Unit,
     isLoading: Boolean,
     /** 是否处于搜索命中的历史浏览窗口：标题显示「搜索结果」。只影响标题，输入框与聊天能力不变 */
-    isSearchResultWindow: Boolean = false
+    isSearchResultWindow: Boolean = false,
 ) {
     val navController = LocalNavController.current
     val topContainerColor = MaterialTheme.colorScheme.surfaceContainer

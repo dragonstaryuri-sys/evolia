@@ -1,8 +1,14 @@
 package me.rerere.rikkahub.data.extensions
 
 import me.rerere.rikkahub.core.data.db.entity.ExtensionEntity
+import me.rerere.rikkahub.core.data.db.entity.ExtensionInstallOperationEntity
 import me.rerere.rikkahub.core.data.db.entity.ExtensionPermissionEntity
 import me.rerere.rikkahub.core.data.db.entity.ExtensionToolEntity
+
+/** Page keys retain their original spelling. Neither permission names nor tool IDs may contain '@'. */
+internal data class PermissionUse(val permission: String, val toolId: String? = null) {
+    val key get() = if (toolId == null) permission else "$permission@$toolId"
+}
 
 /**
  * 扩展体系纯决策函数集（详设 8.4 / 8.5 / 8.3 / 13.3）。
@@ -91,6 +97,11 @@ object ExtensionRules {
 
     enum class InstallDecision { FRESH_INSTALL, UPDATE, SAME_VERSION, DOWNGRADE_BLOCKED, TYPE_CONFLICT }
 
+    /** A missing installation may be repaired with its version or a newer one, never a downgrade. */
+    internal fun canReimport(row: ExtensionEntity, manifest: ExtensionManifest): Boolean =
+        !row.isBuiltin && row.appId == manifest.appId && row.extensionType == manifest.extensionType &&
+            (row.version == manifest.version || compareVersions(manifest.version, row.version) > 0)
+
     /**
      * 同 ID 重复安装判定。
      */
@@ -155,6 +166,40 @@ object ExtensionRules {
 
     // ---------- 安装/更新期权限确认（2026-11-19 需求） ----------
 
+    /** Root permissions apply to the page and are also available to each tool's SDK. */
+    internal fun uses(manifest: ExtensionManifest?): Set<PermissionUse> = buildSet {
+        if (manifest == null) return@buildSet
+        if (manifest.isMiniApp) manifest.permissions.forEach { add(PermissionUse(it)) }
+        manifest.tools.forEach { tool ->
+            (manifest.permissions + tool.permissions).forEach { add(PermissionUse(it, tool.toolId)) }
+        }
+    }
+
+    /** Interpret old, unscoped rows only against the version which originally held them. */
+    internal fun scopedRows(manifest: ExtensionManifest?, rows: List<ExtensionPermissionEntity>): List<ExtensionPermissionEntity> {
+        if (manifest == null) return emptyList()
+        val byKey = rows.filter { it.appId == manifest.appId }.associateBy { it.permission }
+        val legacy = byKey.keys.none { '@' in it }
+        return uses(manifest).mapNotNull { use ->
+            // Each projected tool row needs its own generated Room primary key.
+            byKey[use.key] ?: if (legacy) byKey[use.permission]?.copy(id = 0, permission = use.key) else null
+        }
+    }
+
+    internal fun mergeScopedPermissions(
+        previous: ExtensionManifest?, manifest: ExtensionManifest, rows: List<ExtensionPermissionEntity>,
+        now: Long, grantNew: Boolean,
+    ): List<ExtensionPermissionEntity> {
+        val previousUses = uses(previous)
+        val old = scopedRows(previous, rows).associateBy { it.permission }
+        return uses(manifest).map { use ->
+            old[use.key]?.copy(updatedAt = now) ?: ExtensionPermissionEntity(
+                appId = manifest.appId, permission = use.key, granted = grantNew && use !in previousUses,
+                createdAt = now, updatedAt = now,
+            )
+        }
+    }
+
     /**
      * 计算安装/更新前需要用户授权的权限清单（纯函数）。
      *
@@ -187,38 +232,63 @@ object ExtensionRules {
         /** DB 已提交：保留新版本，仅完成清理（staging / backup / 操作记录） */
         FINISH_CLEANUP,
 
-        /** 无待恢复操作 */
-        NOTHING,
+        /** 无法确定一致版本。保留文件与操作记录，等待重新核对。 */
+        KEEP_PENDING,
     }
 
     /**
-     * 根据操作记录状态决定恢复动作。
-     *
-     * @param backupExists 旧版本备份目录是否存在（UPDATE 场景）
-     * @param installDirExists 正式安装目录当前是否存在（可能已被新版本覆盖或为空）
+     * The durable registry version decides the side of the commit. Old releases wrote the
+     * journal marker separately, so FILES_SWITCHED can describe a fully committed update.
+     * Directory versions must come from manifests already checked against this app ID.
      */
     fun decideRecovery(
-        operationType: String,
-        operationState: String,
-        isUpdate: Boolean,
-        backupExists: Boolean,
-        installDirExists: Boolean,
-    ): RecoveryAction = when (operationState) {
-        ExtensionInstallOperationState.PREPARING,
-        ExtensionInstallOperationState.FILES_STAGED,
-        -> RecoveryAction.CLEANUP_STAGING
-
-        ExtensionInstallOperationState.FILES_SWITCHED,
-        ExtensionInstallOperationState.ROLLBACK_REQUIRED,
-        ->
-            if (isUpdate && backupExists) RecoveryAction.RESTORE_OLD_VERSION
-            else if (isUpdate && installDirExists) RecoveryAction.RESTORE_OLD_VERSION
-            else if (!isUpdate && installDirExists) RecoveryAction.REMOVE_NEW_INSTALL
-            else RecoveryAction.FINISH_CLEANUP
-
-        ExtensionInstallOperationState.DATABASE_COMMITTED -> RecoveryAction.FINISH_CLEANUP
-
-        else -> RecoveryAction.NOTHING
+        op: ExtensionInstallOperationEntity,
+        registered: String?,
+        installed: String?,
+        backup: String?,
+    ): RecoveryAction {
+        val target = op.targetVersion ?: return RecoveryAction.KEEP_PENDING
+        val old = op.oldVersion
+        // The original row already exists and may have exactly the target version. Only the
+        // atomic commit marker (verified by the installer) distinguishes the two sides.
+        if (op.operationType == "REIMPORT") {
+            if (old == null || registered == null || backup != null || op.backupPath != null ||
+                op.oldFileDigest != null || op.targetFileDigest.isNullOrBlank() || op.dataMode == null
+            ) return RecoveryAction.KEEP_PENDING
+            return when (op.operationState) {
+                ExtensionInstallOperationState.DATABASE_COMMITTED ->
+                    if (installed == target && registered == target) RecoveryAction.FINISH_CLEANUP
+                    else RecoveryAction.KEEP_PENDING
+                ExtensionInstallOperationState.FILES_STAGED,
+                ExtensionInstallOperationState.FILES_SWITCHED -> when {
+                    registered != old -> RecoveryAction.KEEP_PENDING
+                    installed == null -> RecoveryAction.CLEANUP_STAGING
+                    installed == target -> RecoveryAction.REMOVE_NEW_INSTALL
+                    else -> RecoveryAction.KEEP_PENDING
+                }
+                else -> RecoveryAction.KEEP_PENDING
+            }
+        }
+        val update = when (op.operationType) {
+            "UPDATE" -> if (old == null || old == target) return RecoveryAction.KEEP_PENDING else true
+            "INSTALL" -> if (old != null || backup != null) return RecoveryAction.KEEP_PENDING else false
+            else -> return RecoveryAction.KEEP_PENDING
+        }
+        if (backup != null && backup != old) return RecoveryAction.KEEP_PENDING
+        if (op.operationState !in setOf(
+                ExtensionInstallOperationState.PREPARING, ExtensionInstallOperationState.FILES_STAGED,
+                ExtensionInstallOperationState.FILES_SWITCHED, ExtensionInstallOperationState.ROLLBACK_REQUIRED,
+                ExtensionInstallOperationState.DATABASE_COMMITTED,
+            )
+        ) return RecoveryAction.KEEP_PENDING
+        if (registered == target && installed == target) return RecoveryAction.FINISH_CLEANUP
+        if (registered != old || op.operationState == ExtensionInstallOperationState.DATABASE_COMMITTED) {
+            return RecoveryAction.KEEP_PENDING
+        }
+        if (installed == old) return RecoveryAction.CLEANUP_STAGING
+        if (installed != null && installed != target) return RecoveryAction.KEEP_PENDING
+        if (!update) return RecoveryAction.REMOVE_NEW_INSTALL
+        return if (backup == old) RecoveryAction.RESTORE_OLD_VERSION else RecoveryAction.KEEP_PENDING
     }
 
     // ---------- 工具可用性判定（13.3，三层权限） ----------

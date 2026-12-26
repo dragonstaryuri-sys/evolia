@@ -41,7 +41,7 @@ class BackupWorker(
             }
 
             val stats = webdavSync.backupToWebDav(settings.webDavConfig)
-            Log.i(TAG, "Background backup completed successfully (diaryImagesComplete=${stats.isComplete}).")
+            Log.i(TAG, "Background backup completed successfully (diaryImagesComplete=${stats.diary.isComplete}).")
 
             showSuccessNotification(stats)
 
@@ -105,19 +105,13 @@ class BackupWorker(
         return true
     }
 
-    private fun showSuccessNotification(stats: me.rerere.rikkahub.data.sync.DiaryImageBackup.BackupStats) {
+    private fun showSuccessNotification(stats: WebdavSync.BackupStats) {
         try {
             if (!settingsStore.settingsFlow.value.notificationBackupEnabled) return
             if (!hasNotificationPermission()) return
             val notificationManager = NotificationManagerCompat.from(applicationContext)
 
-            // 备份成功但有扫描日记图片缺失时：仅追加日期摘要提示，不算失败、不阻断
-            val missingSummary = if (stats.isComplete) null else stats.describeMissingByDate().takeIf { it.isNotBlank() }
-            val desc = if (missingSummary != null) {
-                applicationContext.getString(R.string.backup_notification_success_with_missing_desc, missingSummary)
-            } else {
-                applicationContext.getString(R.string.backup_notification_success_desc)
-            }
+            val desc = stats.successMessage(applicationContext, notification = true)
 
             val builder = NotificationCompat.Builder(applicationContext, NotificationSoundManager.BACKUP_CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification)
@@ -125,9 +119,7 @@ class BackupWorker(
                 .setContentText(desc)
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .setAutoCancel(true)
-            if (missingSummary != null) {
-                builder.setStyle(NotificationCompat.BigTextStyle().bigText(desc))
-            }
+            builder.setStyle(NotificationCompat.BigTextStyle().bigText(desc))
 
             notificationManager.notify(System.currentTimeMillis().toInt(), builder.build())
         } catch (e: Exception) {
@@ -177,4 +169,22 @@ class BackupWorker(
     companion object {
         private const val BACKUP_FAIL_NOTIFY_ID = 0x7BA6F01
     }
+}
+
+/** Keep local exports, foreground sync and background notifications consistent. */
+internal fun WebdavSync.BackupStats.successMessage(context: Context, notification: Boolean = false): String {
+    val dates = diary.describeMissingByDate()
+    val message = when {
+        dates.isNotBlank() -> context.getString(
+            if (notification) R.string.backup_notification_success_with_missing_desc
+            else R.string.backup_page_backup_success_with_missing,
+            dates,
+        )
+        !diary.isComplete -> context.getString(R.string.backup_diary_incomplete)
+        notification -> context.getString(R.string.backup_notification_success_desc)
+        else -> context.getString(R.string.backup_page_backup_success)
+    }
+    if (extensions.included == 0 && extensions.skipped == 0) return message
+    val packages = context.getString(R.string.backup_extension_counts, extensions.included, extensions.skipped)
+    return "$packages\n$message"
 }

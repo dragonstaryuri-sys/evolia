@@ -79,6 +79,8 @@ class ExtensionAgentToolsTest {
             ExtensionAgentTools.mapCheckError(ToolCallCheck.EXTENSION_NOT_FOUND)
         )
         assertEquals("TOOL_NOT_FOUND", ExtensionAgentTools.mapCheckError(ToolCallCheck.TOOL_NOT_FOUND))
+        assertEquals("EXTENSION_CHANGED", ExtensionAgentTools.mapCheckError(ToolCallCheck.EXTENSION_CHANGED))
+        assertEquals("ASSISTANT_NOT_ENABLED", ExtensionAgentTools.mapCheckError(ToolCallCheck.ASSISTANT_NOT_ENABLED))
         assertEquals("EXTENSION_DISABLED", ExtensionAgentTools.mapCheckError(ToolCallCheck.EXTENSION_DISABLED))
         assertEquals("TOOL_DISABLED", ExtensionAgentTools.mapCheckError(ToolCallCheck.TOOL_DISABLED))
         assertEquals(

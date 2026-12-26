@@ -86,6 +86,63 @@
 | Python 沙箱与分层存储 | `AGENTS.md` §5（`PythonSandbox` / `upload` / `images` 目录） |
 | 统一沙盒命令工具 `sandbox_command` | `AGENTS.md` §6（解析器 / 安全层 / 执行器） |
 | 桌面浮岛小组件与关系记忆 | `AGENTS.md` §7（Glance / 纪念日 / 每日寄语 / 里程碑） |
+| 主助手扩展开发 | [AGENTS.md 第 8 节](../AGENTS.md#8-主助手扩展开发与安装恢复) · [实施与验收](extension-development/delivery.md) |
+| 扩展安装与恢复 | `ExtensionInstaller` → `ExtensionRules.decideRecovery` → `ExtensionDAO.observeRegistry` → `ExtensionRegistry` |
+| 人工编辑与 Agent 草稿读写 | `DraftEditorState` / `ExtensionDevTools` → `WorkspaceService` → `WorkspaceDisk` · [阶段 2A](extension-development/phase2a-results.md) |
+| 授权资源和候选校验 | `WorkspaceOperations` → `WorkspaceService` → `WorkspaceCandidates` → `CandidateValidator` · [阶段 2B](extension-development/phase2b-results.md) |
+| 候选自测和报告 | `WorkspaceService` → `DraftToolTests` / `DraftPageTests` → `IsolatedDraftEngine` / `AndroidDraftPageEngine`。主应用中的 `DraftCapabilities` 代理临时存储与公共网络，混合测试可共享一个临时集合 |
+| 用户审阅 | `WorkspaceReview` / `ExportReview` → `DevelopmentReviewDialog`。用当前聊天目标和授权代次复核，工具调用与用户决定分离。敏感测试由 `PrivateTestSession` 代理本机数据投影和一次性服务请求 |
+| 正式交付 | `WorkspaceService.publish` → `ExtensionInstaller` → `ExtensionRegistry` → `SettingsStore`。助手选用与安装分开确认，备份恢复不重放决策。人工及会话导出共用 `ExtensionExportDialog` 和 `ExtensionPackageExport` |
+| Python 单 APK 隔离 | `LocalTools.eval_python` → `PythonExecution` → `PythonWorkerClient` → 未导出、独立 UID 的 `IsolatedPythonService`。通过 `PythonExchange` 传工作副本，按需交给 `PythonNetwork` 代理。见[构建与回归](../tools/python-single-apk/README.md) |
+| 业务数据升级 | `AppDatabase.MIGRATION_50_51` → `extension_data_state`。变更由 `MiniAppDataDAO` 同事务推进修订。安装器核对 `ExtensionDataPlan`、文件集、业务修订及提交 ID。备份恢复不复制安装操作日志 |
+
+`ChatVM` 标明用户发送来源，`ChatService` 捕获本机授权并在主助手会话中装配开发入口。`GenerationHandler` 在每次请求、重试和工具执行前复核资格。`ext_dev` 与已安装扩展的 `call_extension_tool` 分开，沿用现有 ToolCall、ToolResult 和 Activity 结构。Debug 在检查应用内隔离服务声明并得到本机用户授权后提供入口。Python 联网另行授权。Release 暂不开放。
+
+`ExtensionAgentTools.withCheckedTool` 为已安装工具的 Schema 查询和执行分别取得读锁，复查助手选用、扩展及工具开关、安装身份和分域权限。两条路径返回相同的拒绝原因。助手未选用、助手身份失效、缺少工具权限和扩展更新中分别返回 `ASSISTANT_NOT_ENABLED`、`ASSISTANT_NOT_AUTHORIZED`、`PERMISSION_DENIED` 和 `EXTENSION_CHANGED`。安装回执中的 `NOT_SELECTED` 仅说明安装时的选用状态，不替代调用时的检查。
+
+页面异步使用 `Evolia.storage`，工具同步使用 `evolia.storage`。`listEntries` 提供记录 ID，`list` 保持纯数据结构。集合约束由 `storage.collections[].schema` 定义，`CandidateValidator` 针对会被忽略的集合直属 `fields` 发出警告。离线工具测试逐例隔离，页面步骤与同组的唯一工具用例可共享本次临时存储。
+
+扩展列表与注册表共用安装日志过滤条件。注册表通过 Room 事务和 `@Relation` 同时读取已完成安装的扩展、工具开关和权限，再在 IO 线程解析安装目录。执行入口仍需复查授权与版本。预览首次加载成功后才允许结束并记录已查看。自动测试刷新入口前先发送待处理的 SDK 回执。批量测试参数错误可按组定位，已运行的组独立记录结果。详见[阶段 28 业务回放与注册表修复](extension-development/phase28.md)。
+
+普通聊天与临时聊天共用 `PendingVoiceReplies` 的调度规则。每次文字发送只走一次 `ChatService.sendMessage`，同一会话有新语音时并入转写完成后的回复。单组和批量自测先验证目标。安装缺少证据时，工具可在重新核对当前候选后返回只读进度。详见[阶段 29 聊天发送与自测纠错](extension-development/phase29.md)。
+
+草稿自测在执行前定位参数错误所在组、步骤或用例。单组回执保留分页，并在首屏补充后页首个失败的受限摘要。进度中的首个未解决测试组通过归档关联原始报告，新增一组通过记录仍需处理原失败。`WorkspaceOperations` 将文件拒绝与当前候选的自测、安装进度分开报告。`DraftPageActivity` 根据系统栏、挖孔和输入法调整预览可用区域。详见[阶段 30 真实模型复测](extension-development/phase30.md)。
+
+`HomeMiniAppsOverlay` 挂在 Home 聊天页：默认隐藏，在列表顶部下拉唤出（嵌套滚动手势，阈值外松手展开，点击空白或返回收起），按启用状态和前端筛选，排版为微信小程序式图标网格。点击进入 `MiniAppPage` 并复核当前版本与使用权。自动测试保持输入隔离。手动试用结束后，`DevelopmentReviewDialog` 通过 `WorkspaceService.canGiveFeedback` 查验原任务和候选，向当前聊天的空输入框提供可编辑文字。失败诊断按原测试组给出位置，仍须用同组、同范围复测。
+
+缺包卸载由 `ExtensionInstaller` 在安装锁、使用锁和 Room 事务内核对登记。原 ZIP 身份可验证时，`ExtensionDataPlan` 绑定数据修订和原包，重新导入仍走用户审阅。无法验证时保留数据但拒绝复用。已卸载且无待恢复事务的数据通过 `MiniAppDataDAO` 独立列出并支持二次确认清理。详见[阶段 31 至 35](extension-development/phase35.md)。
+
+开发请求用 `DevelopmentHistory` 按调用组估算并保留任务、用户锚点和近期失败。裁剪仅影响请求副本，开发授权停止后不再新注入。待审回执使 `GenerationHandler` 跳过同响应余下调用并逐项回执，以不同于轮次耗尽的无工具提示收尾。宿主依据真实审批状态继续，不使用模型文本作为确认。
+
+页面和脚本在草稿与正式环境均经 `ExtensionStorageCall` 校验写入对象，`listEntries` 返回独立于业务字段的宿主 ID。自测对比用例输入、目标、预期及增删，用本机摘要避免在历史中存放原始参数。覆盖差量和审阅提议只用于指导下一步，单独审批每项变更。详见[自主开发改进与复测](extension-development/autonomy-results.md)。
+
+Agent 新建默认 Mini App 时，`ExtensionTemplates.splitMiniApp` 提供独立页面、样式和脚本。长文本可在 `write` 中逐次传 `append=true`，每次使用上一回执的修订。宿主继续拒绝清单追加、二进制追加和超额片段。中断后按本轮的 `on_resume` 查询最新工作区。
+
+`discover` 按可二开的安装版本及草稿列出身份摘要。`open` 请求接管时绑定申请会话与当前修订，同名或冲突时须明确目标。人工编辑和对话开发共享 `ExtensionCreator` 持有的工作区服务。助手与会话身份来自宿主，独立于草稿文件。写入按加载时的修订提交，发生冲突时人工编辑器保留输入。工作区摘要用于核对写入中断后的文件状态。安装和导出均排除 `workspace.json`。
+
+编辑器的 `DraftBindingRow` 订阅 `WorkspaceService.observeBinding`，同一修订上的会话接管也会刷新。助手名来自本机设置，原会话标题由 `ConversationRepository.observeConversationTitle` 只查询对应行的标题列。会话缺失时经用户确认，`releaseDeletedConversation` 在工作区锁内核对原任务、修订和文件摘要，重新查库并拒绝有未保存输入或正在测试的草稿。解绑清理当前任务的访问、候选与待审请求，保留文件和修订，其他草稿的活动指针不变。手动安装仍须通过校验、内容比对和权限确认。
+
+清单写入通过 `WorkspaceService.mutate` 校验本次提交。解码失败时，`ManifestValidator` 按 `ExtensionManifest` 的序列化描述定位字段，身份不匹配由工作区定位。失败时文件和修订保持不变。`WorkspaceOperations` 在保存后检查清单和各工具的权限声明，提示超出白名单的字段。完整包校验仍以 `check` 的候选快照为准。诊断格式见[开发协议](extension-development/protocol.md#4-错误与-ui)。
+
+`ext_dev` 的设备回放使用合成数据。文本分页绑定任务和修订，资源引用由宿主签发并绑定原始文件摘要。`check` 先在锁内复制并核对文件清单，随后在锁外校验只读副本，最后重新核对任务、修订和摘要。缺少必需检查时返回 `NOT_RUN`。静态结果不等同于运行、安装或授权记录。
+
+`GenerationHandler` 将本会话消息交给获准的 `handleDevCall`。`DevTestPlans` 解析单个和批量离线测试。显式复测时仅以原工具回执寻找输入，`WorkspaceService` 根据本机摘要核对任务、授权、运行及用例，再在当前已校验候选上执行。`DevAccessStore` 将开发授权代次与开关同事务保存在 noBackup 偏好，避免重启时回退或重复使用。过程不向模型回传旧测试输入，不恢复旧通过状态，也不替用户完成审阅。见[阶段 27 的恢复和批量自测](extension-development/phase27.md)。
+
+自测报告分成两类。当前候选的运行证据由 `WorkspaceService` 持有，换版或进程结束后失效。`WorkspaceTestArchive` 持久保存脱敏历史及场景首次失败，供复测和用户核对变更。工具按正常、参数拦截、执行异常分别覆盖，页面断言应证明可观察变化，联合测试核对实际读写。模拟网络和对话框会标明，敏感试跑的授权范围及状态单独记录。
+
+安装器先记录备份意图，再切换文件。数据库版本和提交标记同事务更新。启动和异常恢复都核对数据库与目录，未完成操作从注册快照排除，保留无法确定归属或版本的文件。当前为 Room 51。正式页面及工具持有 `ExtensionUse` 读租约，升级和卸载申请独占。正式存储由宿主绑定应用 ID，超时后拒绝新的宿主回调。
+
+本地和 WebDAV 私人备份共用 `WebdavSync`。选择文件时，`ExtensionPackageBackup` 在安装锁内构建已安装扩展的独立代码包，保留原二开标记，复用发布文件过滤和静态依赖检查。登记和业务数据随数据库保存。恢复先解到私有暂存区，核对本机冲突，禁止普通 ZIP 条目写入安装目录。匹配的包只进入待审区，用户可在“我的拓展”审阅恢复。
+
+备份恢复后，`ExtensionInstaller.missingPackages()` 从无待办日志的登记中筛出确实缺少安装目录的非内置扩展。拓展中心单列缺包项，常规 ZIP 导入和定向重新导入共用 `ExtensionZipReview`。审阅绑定原登记与所选包，安装时复核。零权限包也须确认。新包的权限、工具配置和助手选用按首次安装处理。数据库有业务行时，结构一致仍须单独确认和逐条校验。结构变更沿用迁移预览或二次确认清除。旧结构不明时不得仅按 ID 交给新包。
+
+重导使用 `REIMPORT` 操作，文件切换没有旧目录可备份。相同版本的重导依靠操作 ID 和事务提交状态区分回滚与清理，目标摘要不符时保留现场。常规同版本安装限制保持不变。参见[缺包重导测试](../app/src/androidTest/java/me/rerere/rikkahub/data/extensions/ExtensionReimportTest.kt)。
+
+更新通过目标身份和包摘要复核。保留数据卸载把可验证的包标识写入原有数据状态，恢复须由用户确认，原包恢复后再进行异构升级。`RecordMigration` 在隔离服务分批转换，`MigrationReadback` 使用新版入口逐条读回。宿主按批写入临时库 `MigrationStage`，提交时在 Room 事务内复核行数、摘要、业务修订和审阅有效期。临时库随取消、过期、提交或进程回收清理。详见[备份恢复与大批量迁移](extension-development/backup-and-migration.md)。清空重装需二次确认。升级保留助手选择，重新安装须重新选择。提交结果不明确时保留原会话回执，禁止凭回执授予权限。详见[阶段 12–15 回归](extension-development/phase12-15.md)。
+
+- 组装模型请求时只把该次允许保留的工具名交给文本协议适配器。自定义数组替换后保留宿主真实声明，关闭或撤销不在新请求中补回。助手、会话和工具执行检查不变。
+- `WorkspaceService` 分开返回安装版与草稿，版本过期时保留原件。接管与导出记录结果，文件确认不允许相互替换。页面按节点排除自回显，授权联调按实际投影来源、安装内容和断言历史判定，成功和用户授权不可跨候选复用。
+- `PermissionUse` 以页面或工具 ID 区分能力使用方。旧表权限按旧清单映射，升级不扩大到其他使用方。旧安装读取时仅兼容重复列表，新包严格验证。宿主迁移与读回通过 `MigrationPayload` 传输有界大记录，不放宽普通脚本限制。导出按过滤后的文件树检查静态依赖，保存前与重新解包后分别校验。
 
 ---
 

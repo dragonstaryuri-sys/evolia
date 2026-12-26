@@ -1,5 +1,8 @@
 package me.rerere.rikkahub.ui.pages.extension
 
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
@@ -20,26 +23,23 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -48,33 +48,39 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import me.rerere.rikkahub.AppScope
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.common.ui.components.InputDialog
+import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.extensions.ExtensionCreator
 import me.rerere.rikkahub.data.extensions.ExtensionDraftValidator
-import me.rerere.rikkahub.data.extensions.ExtensionImportExport
+import me.rerere.rikkahub.data.extensions.ExtensionInstallReview
 import me.rerere.rikkahub.data.extensions.ExtensionInstaller
+import me.rerere.rikkahub.data.extensions.DataUpgradeApproval
+import me.rerere.rikkahub.data.extensions.DataUpgradeRequired
 import me.rerere.rikkahub.data.extensions.ExtensionRegistry
 import me.rerere.rikkahub.data.extensions.ExtensionTemplates
 import me.rerere.rikkahub.data.extensions.ExtensionType
+import me.rerere.rikkahub.data.extensions.FileAction
+import me.rerere.rikkahub.data.extensions.WorkspaceTask
+import me.rerere.rikkahub.data.extensions.assetAlias
+import me.rerere.rikkahub.data.extensions.validAssetLabel
+import me.rerere.rikkahub.data.extensions.WorkspaceSandboxAsset
+import me.rerere.rikkahub.data.extensions.WorkspaceError
+import me.rerere.rikkahub.data.extensions.WorkspaceException
 import me.rerere.rikkahub.ui.components.extension.ExtensionPermissionDialog
-import me.rerere.rikkahub.ui.components.extension.PendingExtensionPermissionRequest
 import me.rerere.rikkahub.ui.components.ime.DialogImeResizeEffect
 import me.rerere.rikkahub.ui.components.ime.ImeAwareEditorColumn
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.nav.OneUITopAppBar
 import me.rerere.rikkahub.ui.components.ui.TOAST_DURATION_MEDIUM
-import me.rerere.rikkahub.ui.components.ui.TOAST_DURATION_SHORT
 import me.rerere.rikkahub.ui.components.ui.ToastType
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.theme.AppShapes
@@ -148,7 +154,7 @@ internal fun CreateDraftDialog(
                         modifier = Modifier.fillMaxWidth().clickable { selectedTemplate = template.id },
                     ) {
                         RadioButton(selected = selectedTemplate == template.id, onClick = { selectedTemplate = template.id })
-                        Text(template.name, style = MaterialTheme.typography.bodyMedium)
+                        Text(stringResource(template.nameRes), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
@@ -187,181 +193,302 @@ private fun DraftEditorScreen(
     val appScope = koinInject<AppScope>()
     val scope = rememberCoroutineScope()
 
-    var draftMeta by remember { mutableStateOf(creator.getDraft(draftId)) }
-    var files by remember { mutableStateOf(creator.listFiles(draftId)) }
-    var selectedFile by remember { mutableStateOf(files.firstOrNull()) }
-    var fileContent by remember { mutableStateOf("") }
-    var dirty by remember { mutableStateOf(false) }
+    val editor = viewModel<DraftEditorState>(key = draftId) { DraftEditorState(creator, draftId) }
+    val draftMeta = editor.document?.snapshot?.meta
+    val files = editor.document?.snapshot?.tree?.keys.orEmpty()
+    val selectedFile = editor.document?.path
+    val dirty = editor.dirty
     var validationUi by remember { mutableStateOf<ValidationUi?>(null) }
-    var installError by remember { mutableStateOf<String?>(null) }
     var installing by remember { mutableStateOf(false) }
     var showNewFileDialog by remember { mutableStateOf(false) }
+    var copyAtRevision by remember { mutableStateOf<Long?>(null) }
+    var discardOnExit by remember { mutableStateOf(false) }
     var newFilePath by remember { mutableStateOf("") }
-
+    var validatedRev by remember { mutableStateOf(0L) }
     val registry = koinInject<ExtensionRegistry>()
     val toaster = LocalToaster.current
     val context = LocalContext.current
-    // 安装权限确认（2026-11-19）：安装前预扫描 manifest，
-    // 需要新授权的权限先弹窗，被拒则放弃本次安装
-    var pendingPermissionRequest by remember { mutableStateOf<PendingExtensionPermissionRequest?>(null) }
+    var pendingPermissionRequest by remember { mutableStateOf<ExtensionInstallReview?>(null) }
 
-    suspend fun refreshMeta() {
-        // 草稿被编辑中 manifest 可能是暂时的非法 JSON（自动保存中间态），
-        // getDraft 返回 null 时保留旧元信息（版本 chip 维持上一次可用值）
-        val meta = withContext(Dispatchers.IO) { creator.getDraft(draftId) }
-        if (meta != null) {
-            draftMeta = meta
-        }
-    }
-
-    suspend fun loadSelectedFile(path: String?) {
-        val content = path?.let {
-            withContext(Dispatchers.IO) { creator.readFile(draftId, it) }
-        } ?: ""
-        selectedFile = path
-        fileContent = content
-        dirty = false
-    }
-
-    /**
-     * 保存当前文件并同步受管版本归一结果（manifest.json 保存时可能被
-     * 改写 version，返回值同步回编辑器，避免「编辑器显示与落盘不一致」）。
-     */
-    suspend fun saveCurrentFile(): String? {
-        val path = selectedFile ?: return null
-        val content = fileContent
-        val saved = withContext(Dispatchers.IO) { creator.saveFile(draftId, path, content) }
-        if (saved != null) {
-            dirty = false
-            if (saved != content) {
-                fileContent = saved
-            }
-            refreshMeta()
-        }
-        return saved
-    }
-
-    /** 退出页面 / 退后台的兜底保存（AppScope，不被页面协程取消） */
-    fun scheduleExitSave() {
-        if (!dirty) return
-        val path = selectedFile ?: return
-        val content = fileContent
-        appScope.launch(Dispatchers.IO + NonCancellable) {
-            creator.saveFile(draftId, path, content)
-        }
+    fun submit(explicitSave: Boolean = false, action: suspend () -> Unit) {
+        scope.launch { editor.perform(explicitSave = explicitSave, action = action) }
     }
 
     LaunchedEffect(draftId) {
-        loadSelectedFile(files.firstOrNull())
+        if (editor.document == null) editor.perform { editor.load(null) }
     }
-
-    // 自动保存（防抖）：输入停止 800ms 后落盘；collectLatest 保证新输入
-    // 取消未完成的延迟，避免频繁写盘
-    LaunchedEffect(selectedFile) {
-        snapshotFlow { fileContent }
-            .drop(1) // 跳过文件装载初值
-            .collectLatest {
-                delay(AUTOSAVE_DELAY_MS)
-                if (dirty) saveCurrentFile()
-            }
+    LaunchedEffect(selectedFile, editor.text, dirty) {
+        if (dirty) {
+            delay(AUTOSAVE_DELAY_MS)
+            if (!editor.busy && editor.failure == null) editor.save()
+        }
     }
-
-    // 退后台兜底保存（应用进入后台仍能保存）
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
-        scheduleExitSave()
-    }
-
-    // 离开页面兜底保存（compose 销毁后页面 scope 已取消，走 AppScope）
-    DisposableEffect(Unit) {
-        onDispose {
-            scheduleExitSave()
+        if (editor.dirty && editor.failure == null) {
+            appScope.launch(Dispatchers.Main.immediate) { editor.save() }
         }
     }
 
-    suspend fun proceedInstall(sourceDir: java.io.File, grantNewPermissions: Boolean) {
+    fun leave() = submit { navController.popBackStack() }
+    BackHandler(enabled = dirty || editor.busy) { leave() }
+
+    var upgrade by remember { mutableStateOf<PendingDataUpgrade?>(null) }
+    upgrade?.let { ExtensionDataUpgradeDialog(it, installer) { upgrade = null } }
+
+    suspend fun proceedInstall(request: ExtensionInstallReview, grantNewPermissions: Boolean, approval: DataUpgradeApproval? = null) {
         installing = true
-        // 安装前一致性复查：校验通过的文件必须与最终安装的文件完全一致
-        val stale = withContext(Dispatchers.IO) { creator.checkValidationFreshness(draftId) }
-        if (stale != null) {
+        try {
+            val ext = creator.workspace.install(draftId, validatedRev) { dir ->
+                installer.installFromDirectory(dir, grantNewPermissions = grantNewPermissions, approval = approval, review = request)
+            }
+            toaster.show(
+                message = context.getString(R.string.extension_toast_install_success, ext.name, ext.version),
+                type = ToastType.Success,
+            )
+            navController.navigate(Screen.ExtensionWorkshop) {
+                popUpTo(Screen.ExtensionCreator(draftId)) { inclusive = true }
+            }
+        } catch (required: DataUpgradeRequired) {
+            upgrade = PendingDataUpgrade(required.review) { confirmed ->
+                submit { proceedInstall(request, grantNewPermissions, confirmed) }
+            }
+        } finally {
             installing = false
-            installError = stale
-            return
         }
-        runCatching {
-            installer.installFromDirectory(sourceDir, grantNewPermissions = grantNewPermissions)
-        }
-            .onSuccess { ext ->
-                toaster.show(
-                    message = context.getString(R.string.extension_toast_install_success, ext.name, ext.version),
-                    type = ToastType.Success,
-                )
-                // 安装成功：工作区删除（草稿移入我的拓展），跳转拓展中心
-                withContext(Dispatchers.IO + NonCancellable) { creator.deleteDraft(draftId) }
-                navController.navigate(Screen.ExtensionWorkshop) {
-                    popUpTo(Screen.ExtensionCreator(draftId)) { inclusive = true }
-                }
-            }
-            .onFailure { e ->
-                installing = false
-                installError = e.message ?: context.getString(R.string.extension_install_failed)
-            }
-        installing = false
     }
 
-    /**
-     * 安装前权限预扫描（与校验结果无关，所有安装路径共用）：
-     * 需要新授权的权限先弹窗确认，被拒则放弃安装。
-     */
     suspend fun installAfterChecks() {
-        val dir = java.io.File(ExtensionCreator.workspacesRoot(application), draftId)
-        val manifest = ExtensionImportExport.readManifestFromDirectory(dir)
-        val needGrant = if (manifest != null) {
-            ExtensionImportExport.permissionsNeedingGrant(
-                manifest,
-                registry.installedExtensions.value,
-            )
-        } else {
-            emptyList()
-        }
-        if (manifest == null || needGrant.isEmpty()) {
-            // 无需新授权（或预扫描失败走安装器报错）→ 直接安装
-            proceedInstall(dir, grantNewPermissions = false)
-        } else {
-            pendingPermissionRequest = PendingExtensionPermissionRequest(
-                manifest = manifest,
-                permissions = needGrant,
-                isUpdate = registry.installedExtensions.value.any { it.appId == manifest.appId },
-                sourceDir = dir,
-            )
-        }
+        val checked = creator.workspace.open(draftId)
+        checked.expect(validatedRev)
+        val manifest = checked.manifest ?: throw WorkspaceException(WorkspaceError.INVALID_MANIFEST)
+        pendingPermissionRequest = ExtensionInstallReview(manifest, registry.getInstalled(manifest.appId))
     }
 
-    /** 安装按钮统一入口：保存 → 重新校验 → 分流（阻断 / 警告确认 / 直接安装） */
-    fun startInstall() {
-        scope.launch {
-            if (dirty) saveCurrentFile()
-            val result = withContext(Dispatchers.IO) { creator.validate(draftId) }
-            refreshMeta()
-            when {
-                result == null -> {
-                    installError = context.getString(R.string.extension_draft_missing)
-                }
+    fun validate(install: Boolean) = submit {
+        validatedRev = editor.rev
+        val result = creator.validate(draftId, validatedRev, forInstall = install)
+        if (install && result.errors.isEmpty() && result.warnings.isEmpty()) installAfterChecks()
+        else validationUi = ValidationUi(result.errors, result.warnings, install && result.errors.isEmpty())
+    }
 
-                result.errors.isNotEmpty() -> {
-                    validationUi = ValidationUi(result.errors, result.warnings)
-                }
-
-                result.warnings.isNotEmpty() -> {
-                    validationUi = ValidationUi(
-                        errors = emptyList(),
-                        warnings = result.warnings,
-                        allowInstallAnyway = true,
-                    )
-                }
-
-                else -> installAfterChecks()
+    val requests by creator.workspace.requests.collectAsStateWithLifecycle()
+    val changes by creator.workspace.decisions.collectAsStateWithLifecycle()
+    val revisions by creator.workspace.agentRevisions.collectAsStateWithLifecycle()
+    val targetRev = maxOf(revisions[draftId] ?: 0L, requests[draftId]?.rev ?: 0L, changes[draftId]?.task?.rev ?: 0L)
+    LaunchedEffect(targetRev, draftMeta?.rev, dirty, editor.busy, editor.failure) {
+        if (draftMeta != null && targetRev > draftMeta.rev) editor.refreshIfClean()
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        scope.launch { editor.refreshIfClean() }
+    }
+    val access = koinInject<SettingsStore>().extensionDevAccess
+    val grant by access.grant.collectAsStateWithLifecycle()
+    val takeover = requests[draftId]?.takeIf { request ->
+        !dirty && !editor.busy && grant.enabled && grant.mainId?.toString() == request.owner.assistant &&
+            grant.epoch == request.epoch && request.rev == draftMeta?.rev
+    }
+    takeover?.let { request ->
+        LaunchedEffect(request.requestId) {
+            delay((request.expires - System.currentTimeMillis()).coerceAtLeast(0L))
+            creator.workspace.expireTakeover(request)
+        }
+        fun decide(approve: Boolean) = submit {
+            val decided = creator.workspace.decide(request, approve) {
+                access.grant.value.takeIf { it.enabled && it.mainId?.toString() == request.owner.assistant }?.epoch
+            }
+            if (!decided) {
+                editor.failure = R.string.workspace_conflict
             }
         }
+        AlertDialog(
+            onDismissRequest = { decide(false) },
+            title = { Text(stringResource(R.string.workspace_takeover)) },
+            text = { Text(stringResource(R.string.workspace_takeover_info, request.owner.conversation, request.rev)) },
+            confirmButton = { TextButton(onClick = { decide(true) }) { Text(stringResource(R.string.workspace_allow)) } },
+            dismissButton = { TextButton(onClick = { decide(false) }) { Text(stringResource(R.string.workspace_keep)) } },
+        )
+    }
+
+    changes[draftId]?.takeIf { request ->
+        takeover == null && !dirty && !editor.busy && grant.enabled &&
+            grant.mainId?.toString() == request.task.owner.assistant && grant.epoch == request.epoch &&
+            request.task.rev == draftMeta?.rev
+    }?.let { request ->
+        fun decideFile(accept: Boolean) = submit {
+            val decided = creator.workspace.decideFile(request, accept) {
+                access.grant.value.takeIf { it.enabled && it.mainId?.toString() == request.task.owner.assistant }?.epoch
+            }
+            if (!decided) editor.failure = R.string.workspace_conflict
+        }
+        AlertDialog(
+            onDismissRequest = { decideFile(false) },
+            title = { Text(stringResource(if (request.action == FileAction.DELETE)
+                R.string.workspace_delete_request else R.string.workspace_replace_request)) },
+            text = {
+                Column {
+                    Text(stringResource(R.string.workspace_change_info,
+                        request.task.owner.conversation, request.path, request.task.rev))
+                    request.sourceAlias?.let { Text(stringResource(R.string.workspace_asset_source, it)) }
+                }
+            },
+            confirmButton = { TextButton(onClick = { decideFile(true) }) { Text(stringResource(R.string.confirm)) } },
+            dismissButton = { TextButton(onClick = { decideFile(false) }) { Text(stringResource(R.string.workspace_reject)) } },
+        )
+    }
+
+    // The receiving task must be the one selected before Android hands back the document.
+    var recipient by remember(draftId) { mutableStateOf<WorkspaceTask?>(null) }
+    var shareWith by remember(draftId, grant) { mutableStateOf<WorkspaceTask?>(null) }
+    var picking by remember(draftId, grant) { mutableStateOf<WorkspaceTask?>(null) }
+    var sandbox by remember(draftId, grant) { mutableStateOf<List<WorkspaceSandboxAsset>?>(null) }
+    var assetLabel by remember(draftId, grant) { mutableStateOf("") }
+    fun shared(ref: String, label: String) {
+        toaster.show(context.getString(R.string.workspace_asset_ready) + "\n" +
+            context.getString(R.string.workspace_asset_source, assetAlias(ref, label)), type = ToastType.Success)
+    }
+    fun grantEpoch(target: WorkspaceTask) = access.grant.value.takeIf {
+        it.enabled && it.mainId?.toString() == target.owner.assistant
+    }?.epoch
+    val resolver = application.contentResolver
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        val target = picking
+        picking = null
+        val label = assetLabel
+        if (uri != null && target != null) submit {
+            val ref = creator.workspace.offerAsset(target, grant.epoch, currentEpoch = { grantEpoch(target) },
+                label = label) {
+                resolver.openInputStream(uri) ?: throw java.io.IOException()
+            }
+            shared(ref, label)
+        }
+    }
+    LaunchedEffect(grant, draftMeta?.rev, dirty, requests[draftId], editor.busy) {
+        recipient = null
+        if (grant.enabled && !editor.review && draftMeta != null && !dirty && !editor.busy) {
+            recipient = try {
+                creator.workspace.assetTarget(draftId, grant.mainId.toString(), draftMeta.rev)
+            } catch (_: WorkspaceException) { null }
+        }
+    }
+    shareWith?.let { target ->
+        var label by remember(target) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { shareWith = null },
+            title = { Text(stringResource(R.string.workspace_share_asset)) },
+            text = {
+                Column {
+                    Text(stringResource(R.string.workspace_share_info, target.owner.conversation))
+                    OutlinedTextField(
+                        value = label,
+                        onValueChange = { if (validAssetLabel(it)) label = it },
+                        label = { Text(stringResource(R.string.workspace_asset_alias)) },
+                        singleLine = true,
+                    )
+                    TextButton(onClick = {
+                        shareWith = null
+                        assetLabel = label
+                        submit { sandbox = creator.sandboxAssets(target, grant.epoch) { grantEpoch(target) } }
+                    }) { Text(stringResource(R.string.workspace_from_sandbox)) }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    shareWith = null
+                    picking = target
+                    assetLabel = label
+                    picker.launch("*/*")
+                }) { Text(stringResource(R.string.workspace_from_device)) }
+            },
+            dismissButton = { TextButton(onClick = { shareWith = null }) { Text(stringResource(R.string.workspace_reject)) } },
+        )
+    }
+
+    sandbox?.let { choices ->
+        var selected by remember(choices) { mutableStateOf<WorkspaceSandboxAsset?>(null) }
+        AlertDialog(
+            onDismissRequest = { sandbox = null },
+            title = { Text(stringResource(R.string.workspace_from_sandbox)) },
+            text = {
+                Column {
+                    if (choices.isEmpty()) Text(stringResource(R.string.workspace_sandbox_empty))
+                    else Text(stringResource(R.string.workspace_share_info, choices.first().task.owner.conversation))
+                    LazyColumn(modifier = Modifier.height(260.dp)) {
+                        items(choices, key = { it.path }) { choice ->
+                            Row(Modifier.fillMaxWidth().clickable { selected = choice },
+                                verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(selected = selected == choice, onClick = { selected = choice })
+                                Text(choice.path)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = selected != null, onClick = {
+                    val choice = selected ?: return@TextButton
+                    val label = assetLabel
+                    sandbox = null
+                    submit {
+                        val ref = choice.share(creator.workspace, label) { grantEpoch(choice.task) }
+                        shared(ref, label)
+                    }
+                }) { Text(stringResource(R.string.workspace_allow)) }
+            },
+            dismissButton = { TextButton(onClick = { sandbox = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+
+    editor.failure?.let { failure ->
+        AlertDialog(
+            onDismissRequest = { editor.failure = null },
+            title = {
+                Text(stringResource(if (failure == R.string.extension_dev_review_required)
+                    R.string.workspace_binding_title else R.string.extension_editor_fallback_title))
+            },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text(stringResource(failure))
+                    editor.latest?.let { saved ->
+                        val line = firstDifferentLine(editor.text, saved.text)
+                        Text(stringResource(R.string.workspace_difference, editor.rev, saved.snapshot.rev, line + 1))
+                        Text(editor.text.lineSequence().drop(line).firstOrNull().orEmpty().take(300),
+                            fontFamily = FontFamily.Monospace)
+                        HorizontalDivider()
+                        Text(saved.text.lineSequence().drop(line).firstOrNull().orEmpty().take(300),
+                            fontFamily = FontFamily.Monospace)
+                        TextButton(onClick = editor::useLatestRevision) {
+                            Text(stringResource(R.string.workspace_rebase))
+                        }
+                    }
+                    editor.conflictRev?.let { rev ->
+                        TextButton(onClick = {
+                            editor.failure = null
+                            newFilePath = ""
+                            copyAtRevision = rev
+                            showNewFileDialog = true
+                        }) { Text(stringResource(R.string.workspace_save_copy, rev)) }
+                    }
+                    if (dirty && editor.latest == null) {
+                        TextButton(onClick = {
+                            editor.failure = null
+                            discardOnExit = true
+                        }) { Text(stringResource(R.string.workspace_discard_exit)) }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { editor.failure = null }) {
+                    Text(stringResource(if (dirty) R.string.workspace_keep else R.string.extension_btn_got_it))
+                }
+            },
+            dismissButton = {
+                if (dirty) {
+                    TextButton(onClick = {
+                        scope.launch { editor.perform(flush = false) { editor.reload() } }
+                    }) { Text(stringResource(R.string.workspace_reload)) }
+                }
+            },
+        )
     }
 
     // 2026-11-20：键盘处理统一走 ImeAware 通用组件（参考
@@ -373,16 +500,13 @@ private fun DraftEditorScreen(
                 title = draftMeta?.name ?: stringResource(R.string.extension_editor_fallback_title),
                 largeTitle = false,
                 scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(),
-                navigationIcon = { BackButton { navController.popBackStack() } },
+                navigationIcon = { BackButton { leave() } },
                 actions = {
                     // Mini App 工作区预览（需求四.3 第三层）
-                    if (draftMeta?.extensionType == ExtensionType.MINI_APP) {
+                    if (draftMeta?.extensionType == ExtensionType.MINI_APP && !editor.review) {
                         IconButton(
                             onClick = {
-                                scope.launch {
-                                    if (dirty) saveCurrentFile()
-                                    navController.navigate(Screen.MiniAppPreview(draftId))
-                                }
+                                submit { navController.navigate(Screen.MiniAppPreview(draftId)) }
                             },
                         ) {
                             Icon(Icons.Rounded.PlayArrow, contentDescription = stringResource(R.string.extension_cd_preview))
@@ -390,9 +514,8 @@ private fun DraftEditorScreen(
                     }
                     IconButton(
                         onClick = {
-                            scope.launch {
-                                val saved = saveCurrentFile()
-                                if (saved != null) {
+                            submit(explicitSave = true) {
+                                selectedFile?.let { saved ->
                                     toaster.show(
                                         context.getString(R.string.extension_toast_saved, saved),
                                         type = ToastType.Success,
@@ -410,6 +533,10 @@ private fun DraftEditorScreen(
         },
     ) { padding ->
         ImeAwareEditorColumn(modifier = Modifier.fillMaxSize().padding(padding)) {
+            if (draftMeta != null) DraftBindingRow(draftId, editor, creator.workspace)
+            recipient?.let { target ->
+                TextButton(onClick = { shareWith = target }) { Text(stringResource(R.string.workspace_share_asset)) }
+            }
             // 版本信息（受管只读）：开发版本 + 基于版本（如有）
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
@@ -433,6 +560,13 @@ private fun DraftEditorScreen(
                 )
             }
 
+            editor.reviewReason?.let { reason ->
+                Text(stringResource(reason), modifier = Modifier.padding(horizontal = 16.dp))
+            }
+            if (editor.needsExplicitSave) {
+                Text(stringResource(R.string.workspace_explicit_save), modifier = Modifier.padding(horizontal = 16.dp))
+            }
+
             // 文件树（横向 chips 列表）
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
@@ -442,27 +576,22 @@ private fun DraftEditorScreen(
                 files.forEach { path ->
                     AssistChip(
                         onClick = {
-                            scope.launch {
-                                if (dirty) saveCurrentFile()
-                                loadSelectedFile(path)
-                            }
+                            submit { editor.load(path) }
                         },
                         label = { Text(path) },
                         modifier = Modifier.padding(end = 8.dp),
                     )
                 }
-                IconButton(onClick = { showNewFileDialog = true }) {
+                IconButton(onClick = { showNewFileDialog = true }, enabled = draftMeta != null && !editor.review && !editor.busy) {
                     Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.extension_cd_new_file))
                 }
             }
 
             // 代码编辑器
             OutlinedTextField(
-                value = fileContent,
-                onValueChange = {
-                    fileContent = it
-                    dirty = true
-                },
+                value = editor.text,
+                onValueChange = editor::edit,
+                readOnly = selectedFile == null || editor.review || editor.busy,
                 modifier = Modifier.fillMaxSize().weight(1f).padding(horizontal = 16.dp),
                 textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                 label = { Text(selectedFile ?: stringResource(R.string.extension_no_file_selected)) },
@@ -473,22 +602,15 @@ private fun DraftEditorScreen(
                 modifier = Modifier.fillMaxWidth().padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = {
-                    scope.launch {
-                        if (dirty) saveCurrentFile()
-                        val result = withContext(Dispatchers.IO) { creator.validate(draftId) }
-                        refreshMeta()
-                        if (result != null) {
-                            validationUi = ValidationUi(result.errors, result.warnings)
-                        }
-                    }
-                }) {
+                TextButton(onClick = { validate(false) },
+                    enabled = draftMeta != null && !editor.review && !editor.busy,
+                ) {
                     Text(stringResource(R.string.extension_btn_validate))
                 }
                 Spacer(Modifier.width(12.dp))
                 TextButton(
-                    onClick = { startInstall() },
-                    enabled = !installing,
+                    onClick = { validate(true) },
+                    enabled = !installing && draftMeta != null && !editor.review && !editor.busy,
                 ) {
                     Text(
                         if (installing) stringResource(R.string.extension_install_running)
@@ -568,7 +690,7 @@ private fun DraftEditorScreen(
                     // 需求四.4：警告需用户确认后允许继续安装（仍走权限预扫描）
                     TextButton(onClick = {
                         validationUi = null
-                        scope.launch { installAfterChecks() }
+                        submit { installAfterChecks() }
                     }) { Text(stringResource(R.string.extension_install_anyway)) }
                 } else {
                     TextButton(onClick = { validationUi = null }) { Text(stringResource(R.string.extension_btn_got_it)) }
@@ -577,65 +699,54 @@ private fun DraftEditorScreen(
         )
     }
 
-    // 安装失败 / 一致性失败弹窗
-    installError?.let { error ->
-        AlertDialog(
-            onDismissRequest = { installError = null },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            shape = AppShapes.Dialog,
-            title = { Text(stringResource(R.string.extension_install_error_title)) },
-            text = { Text(error) },
-            confirmButton = {
-                TextButton(onClick = { installError = null }) { Text(stringResource(R.string.extension_btn_got_it)) }
-            },
-        )
-    }
-
-    // 安装权限确认弹窗（拒绝则不安装）
+    // 所有安装均展示版本和数据影响，授权另行勾选。
     pendingPermissionRequest?.let { request ->
         ExtensionPermissionDialog(
             request = request,
-            onConfirm = { confirmed ->
+            onConfirm = { grantNew ->
                 pendingPermissionRequest = null
-                val dir = confirmed.sourceDir
-                if (dir != null) {
-                    scope.launch { proceedInstall(dir, grantNewPermissions = true) }
-                }
+                submit { proceedInstall(request, grantNew) }
             },
-            onDismiss = { dismissed ->
-                pendingPermissionRequest = null
-                scope.launch {
-                    toaster.show(
-                        context.getString(
-                            R.string.extension_permission_denied_toast,
-                            context.getString(R.string.extension_action_install),
-                        )
-                    )
-                }
+            onDismiss = { pendingPermissionRequest = null },
+        )
+    }
+
+    if (discardOnExit) {
+        AlertDialog(
+            onDismissRequest = { discardOnExit = false },
+            title = { Text(stringResource(R.string.sandbox_file_edit_discard_title)) },
+            text = { Text(stringResource(R.string.sandbox_file_edit_discard_text)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    discardOnExit = false
+                    scope.launch {
+                        editor.perform(flush = false) {
+                            editor.discardOnExit()
+                            navController.popBackStack()
+                        }
+                    }
+                }) { Text(stringResource(R.string.sandbox_file_edit_discard_confirm)) }
             },
+            dismissButton = { TextButton(onClick = { discardOnExit = false }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 
     // 新建文件弹窗
     if (showNewFileDialog) {
+        val copyRev = copyAtRevision
         // Phase 1.7: 迁移共享 InputDialog（内置 DialogImeResizeEffect）
         InputDialog(
-            onDismissRequest = { showNewFileDialog = false },
+            onDismissRequest = { showNewFileDialog = false; copyAtRevision = null },
             onConfirm = {
                 val path = newFilePath.trim()
-                scope.launch {
-                    val created = withContext(Dispatchers.IO) { creator.createFile(draftId, path) }
-                    if (created) {
-                        files = withContext(Dispatchers.IO) { creator.listFiles(draftId) }
-                        loadSelectedFile(path)
-                    }
-                }
+                if (copyRev == null) submit { editor.create(path) }
+                else scope.launch { editor.perform(flush = false) { editor.saveCopy(path, copyRev) } }
+                copyAtRevision = null
                 showNewFileDialog = false
                 newFilePath = ""
             },
-            title = stringResource(R.string.extension_new_file_title),
+            title = if (copyRev == null) stringResource(R.string.extension_new_file_title)
+                else stringResource(R.string.workspace_save_copy, copyRev),
             value = newFilePath,
             onValueChange = { newFilePath = it },
             confirmText = stringResource(R.string.create),

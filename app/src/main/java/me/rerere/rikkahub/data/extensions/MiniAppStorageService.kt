@@ -23,6 +23,7 @@ interface MiniAppStorage {
         val total: Int,
         val page: Int,
         val pageSize: Int,
+        internal val recordIds: List<String> = emptyList(),
     )
 
     suspend fun get(appId: String, collection: String, recordId: String): JsonObject?
@@ -114,10 +115,14 @@ class MiniAppStorageService(
         val entities = repository.listMiniAppData(
             appId, collection, safeSize, (safePage - 1) * safeSize
         )
+        // Parse each pair together so a corrupt legacy row cannot shift the IDs onto other records.
+        val rows = entities.mapNotNull { entity ->
+            runCatching { JsonInstant.parseToJsonElement(entity.data) as? JsonObject }.getOrNull()
+                ?.let { entity.recordId to it }
+        }
         return MiniAppStorage.PageResult(
-            items = entities.mapNotNull {
-                runCatching { JsonInstant.parseToJsonElement(it.data) as? JsonObject }.getOrNull()
-            },
+            items = rows.map { it.second },
+            recordIds = rows.map { it.first },
             total = total,
             page = safePage,
             pageSize = safeSize,
@@ -149,17 +154,14 @@ class MiniAppStorageService(
         val declared = requireCollection(appId, collection)
         validateData(declared, data)
         val existing = repository.getMiniAppData(appId, collection, recordId) ?: return false
-        repository.updateMiniAppData(
+        return repository.updateMiniAppData(
             existing.copy(data = data.toString(), updatedAt = System.currentTimeMillis())
         )
-        return true
     }
 
     override suspend fun delete(appId: String, collection: String, recordId: String): Boolean {
         requireCollection(appId, collection)
-        val existing = repository.getMiniAppData(appId, collection, recordId) ?: return false
-        repository.deleteMiniAppData(appId, collection, recordId)
-        return true
+        return repository.deleteMiniAppData(appId, collection, recordId)
     }
 
     /** 卸载删除数据专用（用户显式选择后） */

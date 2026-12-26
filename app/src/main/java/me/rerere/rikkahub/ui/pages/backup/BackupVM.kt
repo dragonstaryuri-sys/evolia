@@ -57,11 +57,7 @@ class BackupVM(
         data object Idle : ManualBackupStatus
         data object Running : ManualBackupStatus
 
-        /**
-         * 备份成功。missingDiaryDates 非空时表示有扫描日记图片缺失（按日期聚合的摘要），
-         * 备份本身已正常完成，仅提示用户备份包不含这些图片。
-         */
-        data class Success(val missingDiaryDates: String? = null) : ManualBackupStatus
+        data class Success(val stats: WebdavSync.BackupStats) : ManualBackupStatus
         data class Failed(val reason: String) : ManualBackupStatus
     }
 
@@ -135,8 +131,7 @@ class BackupVM(
                 webdavSync.backupToWebDav(config)
             }
             result.onSuccess { stats ->
-                val missingDates = if (stats.isComplete) null else stats.describeMissingByDate()
-                manualBackupStatus.emit(ManualBackupStatus.Success(missingDiaryDates = missingDates))
+                manualBackupStatus.emit(ManualBackupStatus.Success(stats))
                 runCatching { loadBackupFileItems() }
             }.onFailure { err ->
                 Log.e(TAG, "manual backup failed", err)

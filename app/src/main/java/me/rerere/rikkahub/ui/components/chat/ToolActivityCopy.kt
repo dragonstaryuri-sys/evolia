@@ -28,6 +28,8 @@ import androidx.compose.ui.res.stringResource
 import me.rerere.ai.activity.ActivityEvent
 import me.rerere.ai.activity.AgentActivityType
 import me.rerere.rikkahub.R
+import me.rerere.rikkahub.data.extensions.development.DevOperationCatalog
+import me.rerere.rikkahub.data.extensions.development.ExtensionDevTools
 
 /**
  * Agent 活动文案单一来源（UI 层）。
@@ -78,7 +80,7 @@ internal fun toolActivityIcon(toolName: String): ImageVector = when (toolName) {
     "peek_user" -> Icons.Rounded.Visibility
     "get_mcp_tool_schema", "call_mcp_tool" -> Icons.Rounded.Memory
     "get_radio_tool_schema", "call_radio_tool" -> Icons.Rounded.Radio
-    "get_extension_tool_schema", "call_extension_tool" -> Icons.Rounded.Widgets
+    "get_extension_tool_schema", "call_extension_tool", ExtensionDevTools.NAME -> Icons.Rounded.Widgets
     "get_background_task", "cancel_background_task" -> Icons.Rounded.Sync
     "print_content" -> Icons.Rounded.Print
     else -> if (toolName.startsWith("mcp_")) Icons.Rounded.Memory else Icons.Rounded.Build
@@ -105,6 +107,30 @@ internal fun activityPhaseLabel(type: AgentActivityType): String? = when (type) 
 @Composable
 internal fun activityToolRunningLabel(toolName: String, param: String? = null): String {
     return when (toolName) {
+        ExtensionDevTools.NAME -> stringResource(
+            when (param) {
+                DevOperationCatalog.HELP -> R.string.chat_activity_tool_extension_dev_help
+                DevOperationCatalog.DISCOVER -> R.string.chat_activity_tool_extension_dev_discover
+                DevOperationCatalog.OPEN -> R.string.chat_activity_tool_extension_dev_open
+                DevOperationCatalog.READ -> R.string.chat_activity_tool_extension_dev_read
+                DevOperationCatalog.WRITE -> R.string.chat_activity_tool_extension_dev_write
+                DevOperationCatalog.STATUS -> R.string.chat_activity_tool_extension_dev_status
+                DevOperationCatalog.LIST -> R.string.chat_activity_tool_extension_dev_list
+                DevOperationCatalog.SEARCH -> R.string.chat_activity_tool_extension_dev_search
+                DevOperationCatalog.PATCH -> R.string.chat_activity_tool_extension_dev_patch
+                DevOperationCatalog.ASSET -> R.string.chat_activity_tool_extension_dev_asset
+                DevOperationCatalog.COPY -> R.string.chat_activity_tool_extension_dev_copy
+                DevOperationCatalog.MOVE -> R.string.chat_activity_tool_extension_dev_move
+                DevOperationCatalog.DELETE -> R.string.chat_activity_tool_extension_dev_delete
+                DevOperationCatalog.CHECK -> R.string.chat_activity_tool_extension_dev_check
+                DevOperationCatalog.TEST -> R.string.chat_activity_tool_extension_dev_test
+                DevOperationCatalog.REPORT -> R.string.chat_activity_tool_extension_dev_report
+                DevOperationCatalog.PREVIEW -> R.string.chat_activity_tool_extension_dev_preview
+                DevOperationCatalog.INSTALL -> R.string.chat_activity_tool_extension_dev_install
+                DevOperationCatalog.EXPORT -> R.string.chat_activity_tool_extension_dev_export
+                else -> R.string.chat_activity_tool_extension_dev
+            }
+        )
         // 网关类工具：有内层工具名时显示「调用「xx」…」，取不到时退回各自的通用句，
         // 避免把 call_mcp_tool 这类原始标识符直接暴露给用户
         "call_mcp_tool", "call_extension_tool" -> {
@@ -190,6 +216,30 @@ internal fun toolActionLabel(toolName: String, param: String? = null): String {
         if (subject != null) return stringResource(R.string.chat_tool_label_call_named, subject)
     }
     return when (toolName) {
+    ExtensionDevTools.NAME -> stringResource(
+        when (param) {
+            DevOperationCatalog.HELP -> R.string.chat_tool_label_extension_dev_help
+            DevOperationCatalog.DISCOVER -> R.string.chat_tool_label_extension_dev_discover
+            DevOperationCatalog.OPEN -> R.string.chat_tool_label_extension_dev_open
+            DevOperationCatalog.READ -> R.string.chat_tool_label_extension_dev_read
+            DevOperationCatalog.WRITE -> R.string.chat_tool_label_extension_dev_write
+            DevOperationCatalog.STATUS -> R.string.chat_tool_label_extension_dev_status
+            DevOperationCatalog.LIST -> R.string.chat_tool_label_extension_dev_list
+            DevOperationCatalog.SEARCH -> R.string.chat_tool_label_extension_dev_search
+            DevOperationCatalog.PATCH -> R.string.chat_tool_label_extension_dev_patch
+            DevOperationCatalog.ASSET -> R.string.chat_tool_label_extension_dev_asset
+            DevOperationCatalog.COPY -> R.string.chat_tool_label_extension_dev_copy
+            DevOperationCatalog.MOVE -> R.string.chat_tool_label_extension_dev_move
+            DevOperationCatalog.DELETE -> R.string.chat_tool_label_extension_dev_delete
+            DevOperationCatalog.CHECK -> R.string.chat_tool_label_extension_dev_check
+            DevOperationCatalog.TEST -> R.string.chat_tool_label_extension_dev_test
+            DevOperationCatalog.REPORT -> R.string.chat_tool_label_extension_dev_report
+            DevOperationCatalog.PREVIEW -> R.string.chat_tool_label_extension_dev_preview
+            DevOperationCatalog.INSTALL -> R.string.chat_tool_label_extension_dev_install
+            DevOperationCatalog.EXPORT -> R.string.chat_tool_label_extension_dev_export
+            else -> R.string.chat_tool_label_extension_dev
+        }
+    )
     "search_web" -> stringResource(R.string.chat_tool_label_search_web)
     "fetch_url_content", "scrape_web" -> stringResource(R.string.chat_tool_label_fetch_url)
     "eval_python" -> stringResource(R.string.chat_tool_label_eval_python)

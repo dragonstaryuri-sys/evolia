@@ -77,6 +77,8 @@ data class TextGenerationParams(
      * 注意：此字段不参与请求体构造，仅作为客户端超时配置传递。
      */
     val generationTimeoutMinutes: Int? = null,
+    /** Request-local host declarations retained when custom JSON replaces the tools array. */
+    @kotlinx.serialization.Transient val retainedToolNames: Set<String> = emptySet(),
 )
 
 @Serializable

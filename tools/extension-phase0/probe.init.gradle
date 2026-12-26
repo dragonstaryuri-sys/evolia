@@ -1,0 +1,14 @@
+// Only active for the explicit -I invocation. No changes to release or build dependencies.
+gradle.beforeProject { project ->
+    if (project.path == ':app') {
+        project.pluginManager.withPlugin('com.android.application') {
+            def root = project.rootProject.file('tools/extension-phase0')
+            project.android.sourceSets.androidTest.java.srcDir(new File(root, 'androidTest'))
+            if (project.findProperty('phase0Runtime') == 'true') {
+                project.android.sourceSets.debug.java.srcDir(new File(root, 'debug'))
+                project.android.sourceSets.debug.manifest.srcFile(new File(root, 'AndroidManifest.xml'))
+                project.android.sourceSets.androidTest.java.srcDir(new File(root, 'runtimeTest'))
+            }
+        }
+    }
+}

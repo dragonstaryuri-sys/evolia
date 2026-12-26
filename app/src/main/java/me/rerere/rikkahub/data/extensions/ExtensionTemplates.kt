@@ -1,14 +1,14 @@
 package me.rerere.rikkahub.data.extensions
 
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import me.rerere.rikkahub.R
+import me.rerere.rikkahub.common.JsonInstant
 
 /**
  * 扩展导入导出（详设第十五章 + 2026-11-20 补充需求第五章）。
  *
- * 导出 = 安装目录内容打包为 .evolia（ZIP）；**绝不包含**用户业务数据
- * （mini_app_data 在 Room 中，不在安装目录）与本地凭证——程序目录与用户
- * 数据严格分离的包规范天然保证这一点。
+ * 导出由 ExtensionInstaller 锁定版本并通过 ExtensionPackageExport 复验。
  * 导入统一走 ExtensionInstaller。
  *
  * 二次开发权限随包携带：导出时用户选择 allowModification 写入包内 manifest.json
@@ -26,43 +26,6 @@ object ExtensionImportExport {
      */
     fun manifestWithDevelopmentFlag(manifest: ExtensionManifest, allowModification: Boolean): ExtensionManifest {
         return manifest.copy(development = ManifestDevelopment(allowModification = allowModification))
-    }
-
-    /**
-     * 将已安装扩展打包为 .evolia 文件。
-     *
-     * @param allowModification 二次开发权限（用户在导出弹窗中选择），写入包内 manifest
-     */
-    fun exportToZip(
-        context: android.content.Context,
-        appId: String,
-        targetFile: java.io.File,
-        allowModification: Boolean = true,
-    ): Boolean {
-        val registry = org.koin.java.KoinJavaComponent.getKoin().get<ExtensionRegistry>()
-        val installed = registry.getInstalled(appId) ?: return false
-        val dir = java.io.File(context.filesDir, installed.installPath)
-        if (!dir.isDirectory) return false
-
-        val exportManifest = manifestWithDevelopmentFlag(installed.manifest, allowModification)
-        val manifestContent = me.rerere.rikkahub.common.JsonInstantPretty.encodeToString(
-            ExtensionManifest.serializer(),
-            exportManifest,
-        )
-
-        ZipOutputStream(targetFile.outputStream().buffered()).use { zip ->
-            dir.walkTopDown().filter { it.isFile }.sortedBy { it.relativeTo(dir).invariantSeparatorsPath }.forEach { file ->
-                val entryName = file.relativeTo(dir).invariantSeparatorsPath
-                zip.putNextEntry(ZipEntry(entryName))
-                if (entryName == "manifest.json") {
-                    zip.write(manifestContent.encodeToByteArray())
-                } else {
-                    file.inputStream().use { it.copyTo(zip) }
-                }
-                zip.closeEntry()
-            }
-        }
-        return true
     }
 
     /**
@@ -112,15 +75,8 @@ object ExtensionImportExport {
      * （manifest 顶层 + 全部 Tool）；更新 = 相对已装版本新增的权限。
      */
     fun permissionsNeedingGrant(manifest: ExtensionManifest, installed: List<InstalledExtension>): List<String> {
-        val previouslyDeclared = installed.find { it.appId == manifest.appId }
-            ?.let { it.manifest.permissions + it.manifest.tools.flatMap { tool -> tool.permissions } }
-            ?.toSet()
-            ?: emptySet()
-        return ExtensionRules.permissionsRequiringGrant(
-            previouslyDeclared = previouslyDeclared,
-            manifestPermissions = manifest.permissions,
-            toolPermissions = manifest.tools.flatMap { it.permissions },
-        )
+        val previous = installed.find { it.appId == manifest.appId }?.manifest
+        return (ExtensionRules.uses(manifest) - ExtensionRules.uses(previous)).map { it.permission }.distinct()
     }
 }
 
@@ -129,28 +85,40 @@ object ExtensionImportExport {
  * Mini App 示例）。
  */
 object ExtensionTemplates {
+    const val TEMPLATE_MIXED = "mixed_miniapp"
     const val TEMPLATE_EMPTY_TOOL = "empty_tool"
     const val TEMPLATE_EMPTY_MINIAPP = "empty_miniapp"
     const val TEMPLATE_WEATHER_TOOL = "weather_tool"
     const val TEMPLATE_POMODORO_MINIAPP = "pomodoro_miniapp"
 
-    data class TemplateDef(val id: String, val name: String, val type: String)
+    data class TemplateDef(val id: String, val nameRes: Int, val type: String)
 
     val TEMPLATES = listOf(
-        TemplateDef(TEMPLATE_EMPTY_TOOL, "空白 Tool Extension", ExtensionType.TOOL),
-        TemplateDef(TEMPLATE_EMPTY_MINIAPP, "空白 Mini App", ExtensionType.MINI_APP),
-        TemplateDef(TEMPLATE_WEATHER_TOOL, "示例：天气查询工具", ExtensionType.TOOL),
-        TemplateDef(TEMPLATE_POMODORO_MINIAPP, "示例：番茄钟", ExtensionType.MINI_APP),
+        TemplateDef(TEMPLATE_EMPTY_TOOL, R.string.extension_template_tool, ExtensionType.TOOL),
+        TemplateDef(TEMPLATE_EMPTY_MINIAPP, R.string.extension_template_mini, ExtensionType.MINI_APP),
+        TemplateDef(TEMPLATE_MIXED, R.string.extension_template_mixed, ExtensionType.MINI_APP),
+        TemplateDef(TEMPLATE_WEATHER_TOOL, R.string.extension_template_weather, ExtensionType.TOOL),
+        TemplateDef(TEMPLATE_POMODORO_MINIAPP, R.string.extension_template_timer, ExtensionType.MINI_APP),
     )
 
     fun scaffold(name: String, appId: String, extensionType: String, templateId: String): Map<String, String> {
         return when (templateId) {
+            TEMPLATE_MIXED -> {
+                val page = emptyMiniApp(name, appId)
+                val tool = emptyTool(name, appId)
+                fun manifest(files: Map<String, String>) =
+                    JsonInstant.parseToJsonElement(files.getValue("manifest.json")).jsonObject
+                val combined = JsonObject(manifest(page) + ("tools" to manifest(tool).getValue("tools")))
+                tool + page + ("manifest.json" to combined.toString())
+            }
             TEMPLATE_WEATHER_TOOL -> weatherTool(name, appId)
             TEMPLATE_POMODORO_MINIAPP -> pomodoroMiniApp(name, appId)
             TEMPLATE_EMPTY_MINIAPP -> emptyMiniApp(name, appId)
             else -> emptyTool(name, appId)
         }
     }
+
+    private fun htmlName(value: String) = value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
     // ---------- 空白模板 ----------
 
@@ -159,7 +127,7 @@ object ExtensionTemplates {
 {
   "manifest_version": 1,
   "app_id": "$appId",
-  "name": "$name",
+  "name": ${kotlinx.serialization.json.JsonPrimitive(name)},
   "description": "自定义工具扩展",
   "extension_type": "tool",
   "version": "1.0.0",
@@ -169,6 +137,7 @@ object ExtensionTemplates {
       "name": "我的工具",
       "description": "在此填写工具用途说明",
       "entry": "tools/my_tool.js",
+      "schema": { "type": "object", "properties": {} },
       "permissions": []
     }
   ],
@@ -178,9 +147,9 @@ object ExtensionTemplates {
         "tools/my_tool.js" to """
 // 工具执行入口：最后一个表达式作为返回值（JSON 值）。
 // 可用 SDK（同步 API，不支持 Promise）：
-//   evolia.network.request({url, method, headers, body}) → {status, body}
-//   evolia.storage.get/list/insert/update/delete（需对应权限）
-//   evolia.ui.toast(message)（需 ui.toast 权限）
+//   SDK calls require the matching manifest permissions.
+//   Storage: listEntries(collection, page, 100) returns items with {id,data}.
+//   Page through results. Use entry.id directly. Updates replace the entire data object.
 function run(args) {
   return {
     received: args,
@@ -189,9 +158,29 @@ function run(args) {
 }
 
 // arguments 为 Agent 传入的参数对象
-run(typeof arguments === "object" ? arguments : {});
+run(globalThis.arguments || {});
 """.trimIndent(),
         "README.md" to "# $name\n\n本地创建的 Tool Extension。\n\n## 工具\n\n- my_tool：在此补充说明。\n",
+    )
+
+    /** Default agent draft only. Existing packages, manual creation and explicit templates keep their entries. */
+    internal fun splitMiniApp(name: String, appId: String) = emptyMiniApp(name, appId) + mapOf(
+        "web/index.html" to """
+            <!doctype html>
+            <html><head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width,initial-scale=1">
+            <title>${htmlName(name)}</title>
+            <link rel="stylesheet" href="style.css">
+            <script src="app.js" defer></script>
+            </head><body><main id="app"></main></body></html>
+        """.trimIndent(),
+        "web/style.css" to ":root{color-scheme:light dark}body{font-family:system-ui,sans-serif;margin:1rem}",
+        "web/app.js" to """
+            // With storage.read and a declared collection, await the storage method listEntries(collection, page, 100).
+            // Its items contain {id,data}. Use entry.id for edits, page through totals, and update the full record.
+            document.getElementById('app').textContent = document.title;
+        """.trimIndent(),
     )
 
     private fun emptyMiniApp(name: String, appId: String): Map<String, String> = mapOf(
@@ -199,7 +188,7 @@ run(typeof arguments === "object" ? arguments : {});
 {
   "manifest_version": 1,
   "app_id": "$appId",
-  "name": "$name",
+  "name": ${kotlinx.serialization.json.JsonPrimitive(name)},
   "description": "自定义小应用",
   "extension_type": "mini_app",
   "version": "1.0.0",
@@ -214,11 +203,11 @@ run(typeof arguments === "object" ? arguments : {});
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>$name</title>
+  <title>${htmlName(name)}</title>
   <style> body { font-family: sans-serif; padding: 16px; } </style>
 </head>
 <body>
-  <h1>$name</h1>
+  <h1>${htmlName(name)}</h1>
   <p id="status">Evolia SDK 加载中…</p>
   <script>
     if (window.Evolia) {
@@ -238,7 +227,7 @@ run(typeof arguments === "object" ? arguments : {});
 {
   "manifest_version": 1,
   "app_id": "$appId",
-  "name": "$name",
+  "name": ${kotlinx.serialization.json.JsonPrimitive(name)},
   "description": "为 Agent 提供天气查询能力（示例扩展，使用 Open-Meteo 免费接口）",
   "extension_type": "tool",
   "version": "1.0.0",
@@ -305,7 +294,7 @@ function run(args) {
   };
 }
 
-run(typeof arguments === "object" ? arguments : {});
+run(globalThis.arguments || {});
 """.trimIndent(),
         "README.md" to "# $name\n\n示例 Tool Extension：查询天气（Open-Meteo）。\n\n## 使用\n\nAgent 调用 `get_weather`，参数 `{\"city\": \"北京\"}`。\n",
     )
@@ -317,7 +306,7 @@ run(typeof arguments === "object" ? arguments : {});
 {
   "manifest_version": 1,
   "app_id": "$appId",
-  "name": "$name",
+  "name": ${kotlinx.serialization.json.JsonPrimitive(name)},
   "description": "番茄钟专注计时小应用（示例），支持 25/5 循环与完成记录",
   "extension_type": "mini_app",
   "version": "1.0.0",
@@ -347,7 +336,7 @@ run(typeof arguments === "object" ? arguments : {});
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>$name</title>
+  <title>${htmlName(name)}</title>
   <style>
     body { font-family: sans-serif; margin: 0; padding: 16px; background: #1e1b2e; color: #eee; text-align: center; }
     .timer { font-size: 56px; font-weight: bold; margin: 24px 0; font-variant-numeric: tabular-nums; }
@@ -360,7 +349,7 @@ run(typeof arguments === "object" ? arguments : {});
   </style>
 </head>
 <body>
-  <h1>🍅 $name</h1>
+  <h1>🍅 ${htmlName(name)}</h1>
   <div class="phase" id="phase">专注 25 分钟</div>
   <div class="timer" id="timer">25:00</div>
   <button class="primary" id="startBtn">开始</button>

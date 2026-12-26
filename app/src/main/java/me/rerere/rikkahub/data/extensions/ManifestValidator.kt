@@ -1,7 +1,19 @@
 package me.rerere.rikkahub.data.extensions
 
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.descriptors.StructureKind
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.intOrNull
+import me.rerere.rikkahub.common.JsonInstant
+
+/** Model-facing fields must come from the host descriptor, never from an exception or unknown JSON key. */
+internal data class ManifestFieldIssue(val field: String, val expected: String)
 
 /**
  * Manifest 校验器（详设 4.4）。
@@ -10,6 +22,88 @@ import kotlinx.serialization.json.JsonPrimitive
  * 注入，便于单元测试。安装前必须全部通过。
  */
 object ManifestValidator {
+
+    /** Called only after the normal decoder rejects the submitted text. Its exception can contain source. */
+    internal fun decodeIssue(text: String): ManifestFieldIssue {
+        val root = ManifestFieldIssue("manifest.json", "a valid JSON object")
+        val value = try {
+            JsonInstant.parseToJsonElement(text) as? JsonObject ?: return root
+        } catch (_: IllegalArgumentException) {
+            return root
+        }
+        return shapeIssue(value, ExtensionManifest.serializer().descriptor, "") ?: root
+    }
+
+    private fun shapeIssue(value: JsonElement, type: SerialDescriptor, path: String): ManifestFieldIssue? {
+        val primitive = value as? JsonPrimitive
+        when (type.kind) {
+            StructureKind.CLASS -> {
+                if (value !is JsonObject) return ManifestFieldIssue(path, "an object")
+                for (i in 0 until type.elementsCount) {
+                    val name = type.getElementName(i)
+                    val child = value[name] ?: continue
+                    val field = type.getElementDescriptor(i)
+                    // JsonInstant coerces null to a default for optional, non-null fields.
+                    if (child === JsonNull && (field.isNullable || type.isElementOptional(i))) continue
+                    val key = if (path.isEmpty()) name else "$path.$name"
+                    shapeIssue(child, field, key)?.let { return it }
+                }
+            }
+            StructureKind.LIST -> {
+                val element = type.getElementDescriptor(0)
+                if (value !is JsonArray) return ManifestFieldIssue(path,
+                    if (element.kind == PrimitiveKind.STRING) "an array of permission strings" else "an array of objects")
+                value.forEachIndexed { i, item ->
+                    shapeIssue(item, element, "$path[$i]")?.let { return it }
+                }
+            }
+            PrimitiveKind.STRING -> if (primitive?.isString != true) return ManifestFieldIssue(path, "a string")
+            PrimitiveKind.INT -> if (primitive?.intOrNull == null) return ManifestFieldIssue(path, "an integer")
+            PrimitiveKind.BOOLEAN -> if (primitive?.booleanOrNull == null) return ManifestFieldIssue(path, "a boolean")
+            else -> Unit // Arbitrary JsonElement schemas are checked by the package validator.
+        }
+        return null
+    }
+
+    private fun unsupported(permissions: List<String>) = permissions.withIndex().asSequence()
+        .filter { it.value !in ExtensionPermissions.KNOWN_PERMISSIONS }
+
+    /** Saving is allowed before referenced files exist. Diagnose permissions without checking a stale tree. */
+    internal fun permissionIssues(manifest: ExtensionManifest): Sequence<ManifestFieldIssue> = sequence {
+        val expected = "one of " + ExtensionPermissions.KNOWN_PERMISSIONS.joinToString(", ")
+        for ((i, _) in unsupported(manifest.permissions)) {
+            yield(ManifestFieldIssue("permissions[$i]", expected))
+        }
+        manifest.tools.forEachIndexed { index, tool ->
+            for ((i, _) in unsupported(tool.permissions)) {
+                yield(ManifestFieldIssue("tools[$index].permissions[$i]", expected))
+            }
+        }
+    }
+
+    /** Only in-memory schemas are adapted. Keep raw files and business schema fingerprints intact. */
+    internal fun installedManifest(manifest: ExtensionManifest): ExtensionManifest {
+        fun schema(value: kotlinx.serialization.json.JsonElement?) =
+            if (value is JsonObject) JsonSchemaValidator.installedSchema(value) else value
+        return manifest.copy(
+            tools = manifest.tools.map { it.copy(schema = schema(it.schema)) },
+            storage = manifest.storage?.let { storage ->
+                storage.copy(collections = storage.collections.map { it.copy(schema = schema(it.schema)) })
+            },
+        )
+    }
+
+    internal fun storageIssues(version: Int, names: List<String>) = buildList {
+        if (version < 1) add("storage.schema_version: POSITIVE_INTEGER_REQUIRED")
+        if (names.toSet().size != names.size) add("storage.collections: DUPLICATE_COLLECTION")
+    }
+
+    // Legacy packages may omit a schema or infer the type from properties. An explicit root
+    // must accept objects because the bridge always passes a record or named arguments.
+    private fun objectSchemaIssues(schema: JsonObject): List<String> = buildList {
+        addAll(JsonSchemaValidator.validateSchemaStructure(schema))
+        if ("type" in schema && schema["type"] != JsonPrimitive("object")) add("$.type: OBJECT_REQUIRED")
+    }
 
     /**
      * @param manifest 已解析的 Manifest
@@ -66,10 +160,8 @@ object ManifestValidator {
         }
 
         // 7. 权限声明
-        manifest.permissions.forEach { permission ->
-            if (permission !in ExtensionPermissions.KNOWN_PERMISSIONS) {
-                errors.add("不支持的权限声明「$permission」，当前支持：${ExtensionPermissions.KNOWN_PERMISSIONS.joinToString("、")}")
-            }
+        for ((_, permission) in unsupported(manifest.permissions)) {
+            errors.add("不支持的权限声明「$permission」，当前支持：${ExtensionPermissions.KNOWN_PERMISSIONS.joinToString("、")}")
         }
 
         // 8. Tool 定义
@@ -89,10 +181,8 @@ object ManifestValidator {
             } else if (!fileExists(tool.entry)) {
                 errors.add("Tool「${tool.toolId}」的执行入口不存在：${tool.entry}")
             }
-            tool.permissions.forEach { permission ->
-                if (permission !in ExtensionPermissions.KNOWN_PERMISSIONS) {
-                    errors.add("Tool「${tool.toolId}」声明了不支持的权限「$permission」")
-                }
+            for ((_, permission) in unsupported(tool.permissions)) {
+                errors.add("Tool「${tool.toolId}」声明了不支持的权限「$permission」")
             }
             // Tool Schema：文件路径或内联对象，二者取其一（允许为空 = 无参数校验）
             resolveSchemaElement(tool.schema, fileExists, parseSchemaFile)?.let { (resolved, error) ->
@@ -100,7 +190,7 @@ object ManifestValidator {
                     errors.add("Tool「${tool.toolId}」Schema 校验失败：$error")
                 } else if (resolved != null) {
                     errors.addAll(
-                        JsonSchemaValidator.validateSchemaStructure(resolved)
+                        objectSchemaIssues(resolved)
                             .map { "Tool「${tool.toolId}」Schema 不合法：$it" }
                     )
                 }
@@ -113,6 +203,9 @@ object ManifestValidator {
         }
 
         // 10. 数据集合定义
+        manifest.storage?.let { storage ->
+            errors.addAll(storageIssues(storage.schemaVersion, storage.collections.map { it.name }))
+        }
         manifest.storage?.collections?.forEach { collection ->
             if (!Regex(ExtensionConstants.COLLECTION_NAME_REGEX).matches(collection.name)) {
                 errors.add("数据集合「${collection.name}」命名不合法：需小写字母开头，仅含小写字母/数字/下划线")
@@ -124,7 +217,7 @@ object ManifestValidator {
             resolved?.first?.let { schema ->
                 if (schema != null) {
                     errors.addAll(
-                        JsonSchemaValidator.validateSchemaStructure(schema)
+                        objectSchemaIssues(schema)
                             .map { "数据集合「${collection.name}」Schema 不合法：$it" }
                     )
                 }

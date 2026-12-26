@@ -23,6 +23,10 @@ import me.rerere.ai.ui.UIMessagePart
  *    绕过「FORCE_FINAL 不提供工具」的约束。
  */
 object ToolLoopFinalizer {
+    const val WAIT_FOR_DECISION_NOTICE =
+        "The host is waiting for a user decision. Describe what is pending and where to review it. " +
+            "Do not claim approval, execution or installation. End this turn without calling tools."
+
 
     /**
      * FORCE_FINAL 阶段追加到 SYSTEM 消息的强制指令。
@@ -78,9 +82,26 @@ object ToolLoopFinalizer {
         if (lastIndex < 0) return messages
         val last = messages[lastIndex]
         if (last.role != MessageRole.ASSISTANT) return messages
-        if (last.parts.none { it is UIMessagePart.ToolCall }) return messages
-
-        val remainingParts = last.parts.filterNot { it is UIMessagePart.ToolCall }
+        val remainingParts = last.parts.filterNot { it is UIMessagePart.ToolCall }.map { part ->
+            if (part !is UIMessagePart.Text) return@map part
+            // Suppress a provider's unsolicited transport envelope only on a no-tools final response.
+            // Fenced examples, quoted fragments and normal text are not executable and must survive.
+            val marker = "<｜｜DSML｜｜ calls>"
+            val start = part.text.indexOf(marker).takeIf { it >= 0 } ?: run {
+                if (injectPlaceholderIfEmpty) return@map part
+                val possible = part.text.lastIndexOf('<')
+                if (possible < 0 || part.text.length - possible >= marker.length ||
+                    !marker.startsWith(part.text.substring(possible))) return@map part
+                possible
+            }
+            if (part.text.substring(0, start).trimEnd().endsWith("```") ||
+                part.text.take(start).split("```").size % 2 == 0 ||
+                (start > 0 && !part.text[start - 1].isWhitespace())) return@map part
+            val close = "</｜｜DSML｜｜ calls>"
+            val end = part.text.indexOf(close, start)
+            val suffix = if (end < 0) "" else part.text.substring(end + close.length)
+            part.copy(text = (part.text.take(start) + suffix).trim())
+        }
         val hasRenderableContent = remainingParts.any { part ->
             when (part) {
                 is UIMessagePart.Text -> part.text.isNotBlank()

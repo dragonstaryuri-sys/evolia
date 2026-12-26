@@ -1,6 +1,9 @@
 package me.rerere.rikkahub.data.sync
 
 import android.content.Context
+import me.rerere.rikkahub.data.extensions.ExtensionInstaller
+import me.rerere.rikkahub.data.extensions.ExtensionPackageBackup
+import me.rerere.rikkahub.data.extensions.ExtensionPackageExport
 import android.database.sqlite.SQLiteDatabase
 import android.util.Base64
 import me.rerere.rikkahub.common.utils.LogUtil
@@ -50,7 +53,7 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
+import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 
 private const val TAG = "DataSync"
@@ -65,6 +68,7 @@ class WebdavSync(
     private val callRecordRepository: CallRecordRepository,
     private val radioRepository: RadioRepository,
     private val diaryRepository: DiaryRepository,
+    private val extensionInstaller: ExtensionInstaller,
 ) {
     suspend fun testWebdav(webDavConfig: WebDavConfig) {
         val davCollection = webDavConfig.requireCollection()
@@ -118,29 +122,20 @@ class WebdavSync(
         }
     }
 
-    suspend fun backupToWebDav(webDavConfig: WebDavConfig): DiaryImageBackup.BackupStats = withContext(Dispatchers.IO) {
+    suspend fun backupToWebDav(webDavConfig: WebDavConfig): BackupStats = withContext(Dispatchers.IO) {
         val backup = prepareBackupFile(webDavConfig)
         val file = backup.file
         if (!file.exists() || file.length() == 0L) {
             LogUtil.e(TAG, "Backup file is empty or missing, skip upload.")
-            return@withContext backup.diaryStats
+            file.delete()
+            error("Empty backup")
         }
 
-        val fileSizeKb = file.length() / 1024
-        LogUtil.i(TAG, "Prepared backup file: ${file.name} (${fileSizeKb} KB)")
-
-        val collection = webDavConfig.requireCollection() // Folder
         try {
+            val fileSizeKb = file.length() / 1024
+            val collection = webDavConfig.requireCollection()
             collection.ensureCollectionExists(webDavConfig)
-        } catch (e: Exception) {
-            LogUtil.e(TAG, "Failed to ensure WebDAV collection exists: ${e.message}")
-            throw e
-        }
-
-        val target = webDavConfig.requireCollection(file.name) // Target File URL
-        LogUtil.i(TAG, "Uploading to: ${target.location}")
-
-        try {
+            val target = webDavConfig.requireCollection(file.name)
             val mediaType = "application/octet-stream".toMediaTypeOrNull()
             target.put(
                 body = file.asRequestBody(mediaType),
@@ -166,12 +161,9 @@ class WebdavSync(
             LogUtil.e(TAG, "Failed to upload backup to WebDAV: ${e.message}", e)
             throw e
         } finally {
-            if (file.exists()) {
-                file.delete()
-                LogUtil.i(TAG, "Cleaned up local backup file")
-            }
+            file.delete()
         }
-        return@withContext backup.diaryStats
+        return@withContext backup.stats
     }
 
     private suspend fun cleanupOldBackups(webDavConfig: WebDavConfig) {
@@ -248,8 +240,7 @@ class WebdavSync(
         withContext(Dispatchers.IO) {
             val httpClient = webDavConfig.requireClient()
             val collection = DavCollection(httpClient, item.href.toHttpUrl())
-            val backupFile = File(context.cacheDir, item.displayName)
-            if (backupFile.exists()) backupFile.delete()
+            val backupFile = File.createTempFile("webdav-", ".zip", context.cacheDir)
 
             try {
                 LogUtil.i(TAG, "Downloading backup from WebDAV: ${item.displayName}")
@@ -306,52 +297,68 @@ class WebdavSync(
      * 备份包产物：zip 文件 + 扫描日记图片打包统计。
      * 统计不完整（缺图/IO失败/路径异常）时备份照常产出，调用方按日期提示用户，不阻断备份。
      */
-    data class PreparedBackup(
-        val file: File,
-        val diaryStats: DiaryImageBackup.BackupStats,
-    )
+    data class PackageStats(val included: Int = 0, val skipped: Int = 0)
+    data class BackupStats(val diary: DiaryImageBackup.BackupStats, val extensions: PackageStats)
+    data class PreparedBackup(val file: File, val stats: BackupStats)
 
     suspend fun prepareBackupFile(webDavConfig: WebDavConfig): PreparedBackup = withContext(Dispatchers.IO) {
         val timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"))
-        val backupFile = File(context.cacheDir, "Evolia_backup_$timestamp.zip")
+        val backupFile = File.createTempFile("Evolia_backup_${timestamp}_", ".zip", context.cacheDir)
 
-        LogUtil.i(TAG, "Creating backup file: ${backupFile.name}")
-
-        // 【关键修复】：在备份前强制执行 CHECKPOINT，刷入所有 WAL 数据
-        if (webDavConfig.items.contains(WebDavConfig.BackupItem.DATABASE)) {
-            val dbPath = context.getDatabasePath("rikka_hub").absolutePath
-            try {
-                SQLiteDatabase.openDatabase(dbPath, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
-                    db.rawQuery("PRAGMA wal_checkpoint(FULL)", null).use { it.moveToFirst() }
-                    LogUtil.i(TAG, "Database checkpoint successful before backup")
-                }
-            } catch (e: Exception) {
-                LogUtil.w(TAG, "Failed to checkpoint database: ${e.message}")
-            }
+        try {
+            prepareArchive(backupFile, webDavConfig)
+        } catch (failure: Throwable) {
+            backupFile.delete()
+            throw failure
         }
+    }
+
+    private suspend fun prepareArchive(backupFile: File, webDavConfig: WebDavConfig): PreparedBackup {
+        LogUtil.i(TAG, "Creating backup file: ${backupFile.name}")
 
         // 扫描日记图片备份统计（FILES 项勾选时由 packDiaryImagesStrictly 填充；
         // 默认值 isComplete=true，未勾选 FILES 时不参与缺失提示）
         var diaryImageStats = DiaryImageBackup.BackupStats()
 
+        var packages = PackageStats()
         ZipOutputStream(FileOutputStream(backupFile)).use { zipOut ->
-            val settings = secretKeyManager.populateSecretsForExport(settingsStore.settingsFlow.value)
-            addVirtualFileToZip(zipOut, "settings.json", json.encodeToString(settings))
-            LogUtil.i(TAG, "Added settings.json to backup")
-
-            if (webDavConfig.items.contains(WebDavConfig.BackupItem.DATABASE)) {
-                val dbFile = context.getDatabasePath("rikka_hub")
-                if (dbFile.exists()) {
-                    addFileToZip(zipOut, dbFile, "rikka_hub")
-                    LogUtil.i(TAG, "Added rikka_hub to backup")
-                }
-                listOf("-wal", "-shm").forEach { suffix ->
-                    val extra = File(dbFile.parentFile, dbFile.name + suffix)
-                    if (extra.exists()) {
-                        addFileToZip(zipOut, extra, "rikka_hub" + suffix)
-                        LogUtil.i(TAG, "Added ${"rikka_hub" + suffix} to backup")
+            // Serialize the DB and the package inventory against install, uninstall and recovery.
+            val settings = extensionInstaller.withBackupSnapshot { rows, busy ->
+                // 【关键修复】：在备份前强制执行 CHECKPOINT，刷入所有 WAL 数据
+                if (webDavConfig.items.contains(WebDavConfig.BackupItem.DATABASE)) {
+                    val dbPath = context.getDatabasePath("rikka_hub").absolutePath
+                    try {
+                        SQLiteDatabase.openDatabase(dbPath, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+                            db.rawQuery("PRAGMA wal_checkpoint(FULL)", null).use { it.moveToFirst() }
+                            LogUtil.i(TAG, "Database checkpoint successful before backup")
+                        }
+                    } catch (e: Exception) {
+                        LogUtil.w(TAG, "Failed to checkpoint database: ${e.message}")
                     }
                 }
+
+                val settings = secretKeyManager.populateSecretsForExport(settingsStore.settingsFlow.value)
+                addVirtualFileToZip(zipOut, "settings.json", json.encodeToString(settings))
+                LogUtil.i(TAG, "Added settings.json to backup")
+
+                if (webDavConfig.items.contains(WebDavConfig.BackupItem.DATABASE)) {
+                    val dbFile = context.getDatabasePath("rikka_hub")
+                    writeRequiredFile(zipOut, dbFile, "rikka_hub")
+                    listOf("-wal", "-shm").forEach { suffix ->
+                        val extra = File(dbFile.parentFile, dbFile.name + suffix)
+                        if (extra.exists()) {
+                            writeRequiredFile(zipOut, extra, "rikka_hub" + suffix)
+                            LogUtil.i(TAG, "Added ${"rikka_hub" + suffix} to backup")
+                        }
+                    }
+                }
+
+                if (webDavConfig.items.contains(WebDavConfig.BackupItem.FILES)) {
+                    packages = ExtensionPackageBackup.write(
+                        context, zipOut, rows, busy, ExtensionPackageExport.sensitiveValues(settings)
+                    )
+                }
+                settings
             }
 
             if (webDavConfig.items.contains(WebDavConfig.BackupItem.FILES)) {
@@ -375,15 +382,10 @@ class WebdavSync(
                 // - images：Agent 生图产物（GenMedia 媒体库与消息 Markdown 引用 images/<uuid>）
                 // - widget：浮岛小组件的用户上传形象透明 PNG（2026-12；只备份本类生成的 PNG，跳过 .tmp 残留）
                 // - extensions/workspaces：拓展开发草稿（2026-11-20；元数据全在文件内，
-                //   恢复即完整可用，无需 DB 对账；已安装 extensions/installed 仍不备份）
+                //   恢复即完整可用，无需 DB 对账；已安装代码由 ExtensionPackageBackup 单独归档，恢复时不直接写入安装目录）
                 // zip 条目 = <folder>/<相对路径>；恢复侧通用分支按 FILES 项还原任意目录
                 // 注意：diary_images（扫描日记图片）不在此列，走下方专项打包（统计 + 按日期提示缺失，不阻断）
-                val foldersToBackup = listOf(
-                    "upload", "avatars", "lorebook_attachments", "app_locks",
-                    "python_sandbox", "images", "widget",
-                    "extensions/workspaces",
-                )
-                foldersToBackup.forEach { folderName ->
+                backupFolders.forEach { folderName ->
                     val folder = File(context.filesDir, folderName)
                     if (folder.exists() && folder.isDirectory) {
                         val files = folder.walkTopDown().filter { it.isFile }.toList()
@@ -461,12 +463,7 @@ class WebdavSync(
             }
         }
 
-        // ===== 扫描日记图片打包结果（AGENTS.md 12.7，容错模式）=====
-        // 缺失/失败/路径异常仅记录统计，备份正常产出；由调用方按日期提示用户，不阻断备份。
-        return@withContext PreparedBackup(
-            file = backupFile,
-            diaryStats = diaryImageStats,
-        )
+        return PreparedBackup(backupFile, BackupStats(diaryImageStats, packages))
     }
 
     /**
@@ -556,7 +553,10 @@ class WebdavSync(
             LogUtil.i(TAG, "Starting restore from backup file. Size: ${backupFile.length()} bytes")
             var unsupportedBytes: Long = 0
             var settingsCleanup = BackupCleanupResult()
-            val tempDir = File(context.cacheDir, "restore_${System.currentTimeMillis()}").apply { mkdirs() }
+            val tempDir = java.nio.file.Files.createTempDirectory(context.cacheDir.toPath(), "restore-").toFile()
+            val packages = ExtensionPackageBackup.Incoming(tempDir)
+            val restoreFiles = WebDavConfig.BackupItem.FILES in webDavConfig.items
+            var packageStats = PackageStats()
             var sanitization = DatabaseSanitizer.SanitizationResult()
             val restoredCallAudio = mutableSetOf<String>()
             // 恢复侧统计：zip 中实际还原的扫描日记图片文件数（历史备份无该目录时为 0，属正常兼容）
@@ -565,137 +565,92 @@ class WebdavSync(
             try {
                 var restoredSettings: Settings? = null
 
-                // 【方案 B：清空再恢复】按勾选项先清空对应目录，再解压旧快照，保证恢复后是旧快照的完整状态。
-                // 数据库走「解压到 tempDir → sanitize → copyTo(finalDb, overwrite=true)」天然覆盖，无需额外清空。
-                if (webDavConfig.items.contains(WebDavConfig.BackupItem.FILES)) {
-                    // 与打包侧 foldersToBackup 保持一致的目录集合
-                    listOf(
-                        "upload", "avatars", "lorebook_attachments", "app_locks",
-                        "python_sandbox", "images", "widget", "extensions/workspaces", "diary_images",
-                    ).forEach { folderName ->
-                        File(context.filesDir, folderName).takeIf { it.exists() }?.deleteRecursively()
-                    }
-                    LogUtil.i(TAG, "Cleared existing FILES dirs before restore.")
-                }
-                if (webDavConfig.items.contains(WebDavConfig.BackupItem.TTS_CACHE)) {
-                    File(context.cacheDir, "tts_cache").takeIf { it.exists() }?.deleteRecursively()
-                }
-                if (webDavConfig.items.contains(WebDavConfig.BackupItem.CALL_RECORDINGS)) {
-                    File(context.filesDir, "call_recordings").takeIf { it.exists() }?.deleteRecursively()
-                }
-                if (webDavConfig.items.contains(WebDavConfig.BackupItem.RADIO_AUDIO)) {
-                    File(context.filesDir, "radio_audio").takeIf { it.exists() }?.deleteRecursively()
-                }
-
-                ZipInputStream(FileInputStream(backupFile)).use { zipIn ->
-                    var entry: ZipEntry?
-                    while (zipIn.nextEntry.also { entry = it } != null) {
-                        entry?.let { ze ->
-                            when {
-                                // 跳过目录条目（如 "upload/"）：否则 substringAfter("/") 为空，
-                                // 会把已存在的目录当作文件打开，触发 EISDIR (Is a directory)
-                                ze.isDirectory || ze.name.endsWith("/") -> {
-                                    LogUtil.d(TAG, "Skipping directory entry: ${ze.name}")
-                                }
-                                ze.name == "settings.json" -> {
-                                    val content = zipIn.readBytes().toString(Charsets.UTF_8)
-                                    val (cleaned, res) = json.decodeFromString<Settings>(content).sanitize()
-                                    settingsCleanup = res
-                                    restoredSettings = cleaned
-                                    settingsStore.update(cleaned)
-                                    LogUtil.i(TAG, "Settings restored.")
-                                }
-                                ze.name.startsWith("rikka_hub") -> {
-                                    if (webDavConfig.items.contains(WebDavConfig.BackupItem.DATABASE)) {
-                                        val targetFile = File(tempDir, ze.name)
-                                        FileOutputStream(targetFile).use { zipIn.copyTo(it) }
+                // Stage all selected files first. In particular a conflicting installation must
+                // stop the restore before settings, the existing workspaces or Room are replaced.
+                val folders = restoreFolders(context, webDavConfig)
+                val staged = File(tempDir, "files")
+                ZipFile(backupFile).use { archive ->
+                    val names = mutableSetOf<String>()
+                    for (entry in archive.entries().asSequence()) {
+                        val path = entry.name
+                        if (entry.isDirectory) continue
+                        if (!safeBackupPath(path)) {
+                            unsupportedBytes += entry.size.coerceAtLeast(0L)
+                            continue
+                        }
+                        if (path.startsWith(ExtensionPackageBackup.PREFIX)) {
+                            if (restoreFiles) archive.getInputStream(entry).use { packages.read(path, it) }
+                            continue
+                        }
+                        check(names.add(path))
+                        when {
+                            path == "settings.json" -> {
+                                val content = archive.getInputStream(entry).bufferedReader().use { it.readText() }
+                                val (cleaned, result) = json.decodeFromString<Settings>(content).sanitize()
+                                settingsCleanup = result
+                                restoredSettings = cleaned
+                            }
+                            path in databaseEntries -> {
+                                if (WebDavConfig.BackupItem.DATABASE in webDavConfig.items) {
+                                    archive.getInputStream(entry).use { input ->
+                                        File(tempDir, path).outputStream().use { input.copyTo(it) }
                                     }
-                                }
-                                ze.name.startsWith("tts_cache/") -> {
-                                    if (webDavConfig.items.contains(WebDavConfig.BackupItem.TTS_CACHE)) {
-                                        val fileName = ze.name.substringAfter("/")
-                                        val targetFolder = File(context.cacheDir, "tts_cache").apply { mkdirs() }
-                                        val targetFile = File(targetFolder, fileName)
-                                        FileOutputStream(targetFile).use { zipIn.copyTo(it) }
-                                    }
-                                }
-                                ze.name.startsWith("call_recordings/") -> {
-                                    // 媒体资产：通话录音（含公共导出件，恢复为私有相对路径副本）
-                                    if (webDavConfig.items.contains(WebDavConfig.BackupItem.CALL_RECORDINGS)) {
-                                        val fileName = ze.name.substringAfter("/")
-                                        val targetFolder = File(context.filesDir, "call_recordings").apply { mkdirs() }
-                                        val targetFile = File(targetFolder, fileName)
-                                        FileOutputStream(targetFile).use { zipIn.copyTo(it) }
-                                        restoredCallAudio.add("call_recordings/$fileName")
-                                    }
-                                }
-                                ze.name.startsWith("radio_audio/") -> {
-                                    // 媒体资产：电台音频
-                                    if (webDavConfig.items.contains(WebDavConfig.BackupItem.RADIO_AUDIO)) {
-                                        val fileName = ze.name.substringAfter("/")
-                                        val targetFolder = File(context.filesDir, "radio_audio").apply { mkdirs() }
-                                        val targetFile = File(targetFolder, fileName)
-                                        FileOutputStream(targetFile).use { zipIn.copyTo(it) }
-                                    }
-                                }
-                                ze.name.contains("/") -> {
-                                    if (webDavConfig.items.contains(WebDavConfig.BackupItem.FILES)) {
-                                        val folderName = ze.name.substringBefore("/")
-                                        val fileName = ze.name.substringAfter("/")
-                                        val targetFolder = File(context.filesDir, folderName).apply { mkdirs() }
-                                        val targetFile = File(targetFolder, fileName)
-                                        // 兼容嵌套目录条目（如 python_sandbox/<会话ID>/<文件>、diary_images/<日记ID>/<图片>.webp），
-                                        // 父目录存在才能写入
-                                        targetFile.parentFile?.mkdirs()
-                                        // 防 Zip Slip：条目名不得上跳目录（完整 canonical 校验为遗留加固项）
-                                        if (!fileName.contains("..")) {
-                                            FileOutputStream(targetFile).use { zipIn.copyTo(it) }
-                                            if (folderName == DiaryImageBackup.ZIP_DIR) {
-                                                restoredDiaryImageCount++
-                                            }
-                                        } else {
-                                            LogUtil.w(TAG, "Skipped suspicious zip entry: ${ze.name}")
-                                        }
-                                    }
-                                }
-                                else -> {
-                                    unsupportedBytes += ze.size
                                 }
                             }
-                            zipIn.closeEntry()
+                            isRestorableFile(path) || mediaFolders.keys.any { path.startsWith("$it/") } -> {
+                                if (folders.keys.none { path.startsWith("$it/") }) continue
+                                val target = File(staged, path)
+                                check(target.canonicalFile == File(staged.canonicalFile, path))
+                                target.parentFile?.mkdirs()
+                                archive.getInputStream(entry).use { input ->
+                                    target.outputStream().use { input.copyTo(it) }
+                                }
+                                if (path.startsWith(DiaryImageBackup.ZIP_DIR + "/")) restoredDiaryImageCount++
+                                if (path.startsWith("call_recordings/")) restoredCallAudio.add(path)
+                            }
+                            else -> unsupportedBytes += entry.size.coerceAtLeast(0L)
                         }
                     }
                 }
 
-                val tempDb = File(tempDir, "rikka_hub").let { if (it.exists()) it else File(tempDir, "rikka_hub.db") }
-
-                if (tempDb.exists()) {
-                    LogUtil.i(TAG, "Temporary database found at ${tempDb.name}, starting sanitization")
-
-                    // 关键：确保同目录下的日志文件名与 tempDb 匹配，这样 SQLite 才能正确打开
-                    val baseName = tempDb.name
-                    listOf("-wal", "-shm").forEach { suffix ->
-                        val logFile = File(tempDir, "rikka_hub$suffix")
-                        if (logFile.exists() && logFile.name != baseName + suffix) {
-                            logFile.renameTo(File(tempDir, baseName + suffix))
+                val tempDb = File(tempDir, "rikka_hub").takeIf { it.isFile } ?: File(tempDir, "rikka_hub.db")
+                if (tempDb.isFile && tempDb.name == "rikka_hub.db") {
+                    for (suffix in listOf("-wal", "-shm")) {
+                        val source = File(tempDir, "rikka_hub$suffix")
+                        if (source.exists()) check(source.renameTo(File(tempDir, tempDb.name + suffix)))
+                    }
+                }
+                extensionInstaller.withBackupSnapshot { local, busy ->
+                    val cleanDb = if (tempDb.isFile) {
+                        val (clean, report) = DatabaseSanitizer.sanitize(context, tempDb, restoredSettings)
+                        sanitization = report
+                        clean
+                    } else null
+                    try {
+                        suspend fun applySnapshot() {
+                            val targets = folders.toMutableMap()
+                            if (cleanDb != null) {
+                                // Keep the previous database and its sidecars together for rollback.
+                                val main = context.getDatabasePath("rikka_hub")
+                                val database = File(staged, main.name)
+                                staged.mkdirs()
+                                check(cleanDb.renameTo(database))
+                                for (suffix in listOf("-wal", "-shm", "")) {
+                                    targets[main.name + suffix] = File(main.path + suffix)
+                                }
+                            }
+                            replaceRestoreFiles(tempDir, staged, targets) {
+                                (sanitization.modifiedSettings ?: restoredSettings)?.let { settingsStore.update(it) }
+                            }
                         }
-                    }
-
-                    // 还原备份时，将解出的 Settings 传给 sanitizer 提取 L3 待办
-                    val (cleanDb, res) = DatabaseSanitizer.sanitize(context, tempDb, restoredSettings)
-                    sanitization = res
-
-                    // 【新逻辑】：如果 Sanitizer 清理了设置中的旧待办内容，将其持久化
-                    res.modifiedSettings?.let {
-                        LogUtil.i(TAG, "Sanitizer modified settings, updating...")
-                        settingsStore.update(it)
-                    }
-
-                    val finalDb = context.getDatabasePath("rikka_hub")
-                    cleanDb.copyTo(finalDb, true)
-                    listOf("-wal", "-shm").forEach { s ->
-                        val dest = File(finalDb.path + s)
-                        if (dest.exists()) dest.delete()
+                        if (cleanDb != null || restoreFiles) {
+                            val rows = cleanDb?.let(ExtensionPackageBackup::identities)
+                                ?: local.filterNot { it.isBuiltin }.map { ExtensionPackageBackup.Identity(it) }
+                            if (cleanDb != null) packages.verifyLocal(context, rows, local, busy)
+                            packageStats = packages.stage(context, rows, ::applySnapshot)
+                        } else applySnapshot()
+                    } finally {
+                        if (cleanDb != null) context.deleteDatabase(cleanDb.name)
                     }
                 }
 
@@ -720,7 +675,7 @@ class WebdavSync(
                     }
                 }.onFailure { LogUtil.w(TAG, "Restore migration failed: ${it.message}") }
 
-                RestoreResult(sanitization, settingsCleanup.copy(unsupportedZipEntriesBytes = unsupportedBytes))
+                RestoreResult(sanitization, settingsCleanup.copy(unsupportedZipEntriesBytes = unsupportedBytes), packageStats)
             } catch (e: Exception) {
                 LogUtil.e(TAG, "Error during restore process", e)
                 throw e
@@ -920,17 +875,81 @@ class WebdavSync(
 
     data class RestoreResult(
         val sanitization: DatabaseSanitizer.SanitizationResult,
-        val settingsCleanup: BackupCleanupResult
+        val settingsCleanup: BackupCleanupResult,
+        val extensions: PackageStats = PackageStats(),
     )
+}
+
+private val databaseEntries = setOf(
+    "rikka_hub", "rikka_hub.db", "rikka_hub-wal", "rikka_hub-shm", "rikka_hub.db-wal", "rikka_hub.db-shm",
+)
+
+private val backupFolders = listOf(
+    "upload", "avatars", "lorebook_attachments", "app_locks", "python_sandbox", "images", "widget",
+    "extensions/workspaces",
+)
+private val mediaFolders = mapOf(
+    "tts_cache" to WebDavConfig.BackupItem.TTS_CACHE,
+    "call_recordings" to WebDavConfig.BackupItem.CALL_RECORDINGS,
+    "radio_audio" to WebDavConfig.BackupItem.RADIO_AUDIO,
+)
+
+private fun safeBackupPath(path: String) = '\\' !in path && '\u0000' !in path &&
+    path.split('/').none { it.isEmpty() || it == "." || it == ".." }
+
+/** Only workspaces can be restored directly. Installed code must pass through package review. */
+internal fun isRestorableFile(name: String): Boolean = safeBackupPath(name) &&
+    (backupFolders.any { name.startsWith("$it/") } || name.startsWith(DiaryImageBackup.ZIP_DIR + "/"))
+
+private fun restoreFolders(context: Context, config: WebDavConfig) = buildMap {
+    if (WebDavConfig.BackupItem.FILES in config.items) {
+        (backupFolders + DiaryImageBackup.ZIP_DIR).forEach { put(it, File(context.filesDir, it)) }
+    }
+    mediaFolders.filterValues { it in config.items }.keys.forEach {
+        put(it, File(if (it == "tts_cache") context.cacheDir else context.filesDir, it))
+    }
+}
+
+/** All paths are app-private. Preserve the previous folders until every staged rename succeeds. */
+internal suspend fun replaceRestoreFiles(
+    temp: File, staged: File, folders: Map<String, File>, applySnapshot: suspend () -> Unit,
+) {
+    val switched = mutableListOf<Pair<File, File>>()
+    try {
+        for ((path, target) in folders) {
+            val original = File(temp, "previous/$path")
+            val next = File(staged, path)
+            if (target.exists()) {
+                original.parentFile?.mkdirs()
+                check(target.renameTo(original))
+            }
+            switched.add(target to original)
+            if (next.exists()) {
+                target.parentFile?.mkdirs()
+                check(next.renameTo(target))
+            }
+        }
+        applySnapshot()
+    } catch (failure: Throwable) {
+        for ((target, original) in switched.asReversed()) {
+            if (target.exists()) target.deleteRecursively()
+            if (original.exists()) check(original.renameTo(target))
+        }
+        throw failure
+    }
+}
+
+private fun writeRequiredFile(zipOut: ZipOutputStream, file: File, name: String) {
+    FileInputStream(file).use { input ->
+        zipOut.putNextEntry(ZipEntry(name))
+        input.copyTo(zipOut)
+        zipOut.closeEntry()
+    }
 }
 
 private fun addFileToZip(zipOut: ZipOutputStream, file: File, name: String) {
     try {
-        FileInputStream(file).use { fis ->
-            zipOut.putNextEntry(ZipEntry(name))
-            fis.copyTo(zipOut)
-            zipOut.closeEntry()
-        }
+        writeRequiredFile(zipOut, file, name)
     } catch (e: Exception) {
         LogUtil.e("DataSync", "Zip fail: $name", e)
     }

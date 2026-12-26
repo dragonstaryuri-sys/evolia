@@ -76,11 +76,18 @@
     version: 'phase1',
     mode: 'mini_app',
 
+    network: {
+      request: function (options) { return call('network.request', options || {}); }
+    },
+
     /** Mini App 私有数据 CRUD（自动绑定当前 app_id） */
     storage: {
       get: function (collection, id) { return call('storage.get', { collection: collection, id: id }); },
       list: function (collection, page, pageSize) {
         return call('storage.list', { collection: collection, page: page || 1, pageSize: pageSize || 20 });
+      },
+      listEntries: function (collection, page, pageSize) {
+        return call('storage.listEntries', { collection: collection, page: page || 1, pageSize: pageSize || 20 });
       },
       insert: function (collection, data) { return call('storage.insert', { collection: collection, data: data }); },
       update: function (collection, id, data) {
@@ -117,6 +124,7 @@
     }
   };
 
+  Object.freeze(Evolia.network);
   Object.freeze(Evolia.storage);
   Object.freeze(Evolia.ui);
   Object.freeze(Evolia.navigation);

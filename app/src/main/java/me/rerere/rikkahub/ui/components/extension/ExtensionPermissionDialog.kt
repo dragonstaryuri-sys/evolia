@@ -1,14 +1,30 @@
 package me.rerere.rikkahub.ui.components.extension
 
 import android.content.Context
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.common.ui.components.ConfirmDialog
-import me.rerere.rikkahub.data.extensions.ExtensionManifest
+import me.rerere.rikkahub.data.extensions.ExtensionInstallReview
+import me.rerere.rikkahub.data.extensions.ExtensionRules
+import me.rerere.rikkahub.data.extensions.PermissionUse
 import me.rerere.rikkahub.data.extensions.ExtensionPermissions
-import java.io.File
 
 /**
  * 扩展权限显示名（安装确认弹窗 / Mini App 运行时授权弹窗共用）。
@@ -24,52 +40,66 @@ fun permissionDisplayName(context: Context, permission: String): String = when (
     else -> permission
 }
 
-/**
- * 待用户确认权限的安装/更新请求（2026-11-19 需求：安装时请求权限，
- * 被拒则不安装）。二选一提供来源：[tempZipFile]（.evolia 导入）或
- * [sourceDir]（本地创建工作区）。
- */
-data class PendingExtensionPermissionRequest(
-    val manifest: ExtensionManifest,
-    /** 本次需要新授权的权限清单（更新时仅含新增权限） */
-    val permissions: List<String>,
-    val isUpdate: Boolean,
-    val tempZipFile: File? = null,
-    val sourceDir: File? = null,
-) {
-    val extensionName: String
-        get() = manifest.name.ifBlank { manifest.appId }
+internal fun permissionUsesText(context: Context, uses: Collection<PermissionUse>): String =
+    uses.groupBy { it.toolId }.entries.joinToString("\n") { (tool, permissions) ->
+        val label = if (tool == null) context.getString(R.string.extension_scope_page)
+            else context.getString(R.string.extension_scope_tool, tool)
+        context.getString(R.string.extension_scope_row, label, permissions.joinToString { permissionDisplayName(context, it.permission) })
+    }
+
+// Keep untrusted display names from adding fake rows or changing the direction of review labels.
+private val reviewControlChars = Regex("""[\p{Cc}\p{Zl}\p{Zp}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]""")
+
+internal fun packageReviewName(name: String): String {
+    val display = if (name.length > 96) name.take(96).dropLastWhile { it.isHighSurrogate() } + "…" else name
+    return display.replace(reviewControlChars, " ")
 }
 
-/**
- * 安装/更新扩展前的权限确认弹窗：列出本次需要新授权的权限，
- * 确认后随安装直接授权；拒绝则调用方放弃本次安装/更新。
- */
+/** Installing and granting access are independent decisions, even for a permission-free update. */
 @Composable
-fun ExtensionPermissionDialog(
-    request: PendingExtensionPermissionRequest,
-    onConfirm: (PendingExtensionPermissionRequest) -> Unit,
-    onDismiss: (PendingExtensionPermissionRequest) -> Unit,
+internal fun ExtensionPermissionDialog(
+    request: ExtensionInstallReview,
+    onConfirm: (Boolean) -> Unit,
+    onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    val action = stringResource(
-        if (request.isUpdate) R.string.extension_action_update
-        else R.string.extension_action_install
-    )
-    val confirmText = stringResource(
-        if (request.isUpdate) R.string.extension_permission_dialog_grant_update
-        else R.string.extension_permission_dialog_grant_install
-    )
-    val listText = request.permissions.joinToString(separator = "\n") {
-        // joinToString 的 lambda 非 Composable 作用域，用 context.getString
-        context.getString(R.string.extension_perm_item, permissionDisplayName(context, it), it)
-    }
+    val missing = request.missing
+    val action = stringResource(when {
+        missing != null -> R.string.extension_reimport_action
+        request.target != null -> R.string.extension_action_update
+        else -> R.string.extension_action_install
+    })
+    var grant by remember(request) { mutableStateOf(false) }
+    val declared = ExtensionRules.uses(request.manifest)
     ConfirmDialog(
-        onDismissRequest = { onDismiss(request) },
-        onConfirm = { onConfirm(request) },
-        title = stringResource(R.string.extension_permission_dialog_title),
-        confirmText = confirmText,
+        onDismissRequest = onDismiss,
+        onConfirm = { onConfirm(grant && request.addedUses.isNotEmpty()) },
+        title = action,
+        confirmText = action,
         dismissText = stringResource(R.string.cancel),
-        text = stringResource(R.string.extension_permission_dialog_text, request.extensionName, action, listText),
+        content = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (missing != null) {
+                    Text(stringResource(R.string.extension_reimport_source), color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.extension_reimport_compare, packageReviewName(missing.name),
+                        missing.version, packageReviewName(request.manifest.name), request.manifest.version,
+                        request.manifest.appId, request.manifest.storage?.schemaVersion ?: 1))
+                    Text(stringResource(R.string.extension_reimport_impact))
+                } else {
+                    Text(stringResource(R.string.extension_zip_review, packageReviewName(request.manifest.name), request.manifest.appId,
+                        request.target?.version ?: "—", request.manifest.version,
+                        request.target?.storageSchemaVersion?.toString() ?: "—", request.manifest.storage?.schemaVersion ?: 1))
+                }
+                Text(stringResource(R.string.extension_info_permissions))
+                Text(if (declared.isEmpty()) stringResource(R.string.extension_none) else permissionUsesText(context, declared))
+                if (request.addedUses.isNotEmpty()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = grant, onCheckedChange = { grant = it })
+                        Text(if (missing != null) stringResource(R.string.extension_reimport_grant)
+                            else stringResource(R.string.extension_scope_grant, permissionUsesText(context, request.addedUses)))
+                    }
+                }
+            }
+        },
     )
 }

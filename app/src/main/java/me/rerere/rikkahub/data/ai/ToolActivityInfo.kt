@@ -4,6 +4,9 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import me.rerere.rikkahub.common.JsonInstant
+import me.rerere.rikkahub.data.extensions.development.DevOperationCatalog
+import me.rerere.rikkahub.data.extensions.development.ExtensionDevTools
+import me.rerere.rikkahub.data.extensions.development.parseDevArguments
 
 /**
  * 工具执行活动的结构化展示信息（纯数据，不含文案）。
@@ -20,7 +23,7 @@ data class ToolActivityInfo(
 )
 
 /** 需要从参数里提取内层工具名的网关类工具。 */
-private val GATEWAY_TOOL_NAMES = setOf("call_mcp_tool", "call_extension_tool")
+private val GATEWAY_TOOL_NAMES = setOf("call_mcp_tool", "call_extension_tool", ExtensionDevTools.NAME)
 
 /**
  * 从工具参数中提取活动展示信息（纯函数，不依赖 Android API，可 JVM 单测）。
@@ -31,6 +34,7 @@ private val GATEWAY_TOOL_NAMES = setOf("call_mcp_tool", "call_extension_tool")
 fun extractToolActivityInfo(toolName: String, args: JsonElement?): ToolActivityInfo {
     val obj = args as? JsonObject ?: return ToolActivityInfo()
     return when (toolName) {
+        ExtensionDevTools.NAME -> ToolActivityInfo(param = DevOperationCatalog.activityOperation(obj["op"]))
         // MCP / 扩展网关：展示模型实际调用的内层工具名
         "call_mcp_tool" -> ToolActivityInfo(param = obj.readTruncatedString("tool_name", 60))
         // 扩展 Tool ID 统一 `app_id:tool_id`；模型可能传 fullId 或拆开的 tool_id，
@@ -66,6 +70,7 @@ fun extractToolActivityInfo(toolName: String, args: JsonElement?): ToolActivityI
  */
 fun extractToolActivityInfoFromRaw(toolName: String, rawArguments: String): ToolActivityInfo {
     if (toolName !in GATEWAY_TOOL_NAMES) return ToolActivityInfo()
+    if (toolName == ExtensionDevTools.NAME) return extractToolActivityInfo(toolName, parseDevArguments(rawArguments))
     val args = runCatching {
         JsonInstant.parseToJsonElement(rawArguments.ifBlank { "{}" })
     }.getOrNull()

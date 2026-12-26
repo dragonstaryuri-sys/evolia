@@ -1,6 +1,7 @@
 package me.rerere.rikkahub.data.extensions
 
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import me.rerere.rikkahub.common.JsonInstant
@@ -13,6 +14,35 @@ import org.junit.Test
  * 轻量级 JSON Schema 校验器单测（详设 4.5 支持范围）。
  */
 class JsonSchemaValidatorTest {
+
+    @Test fun closedObjectsRejectUndeclaredKeysEvenWithMissingOrEmptyProperties() {
+        for (props in listOf("", ""","properties":{}""")) {
+            val schema = JsonInstant.parseToJsonElement("""{"type":"object","additionalProperties":false$props}""") as JsonObject
+            assertTrue(JsonSchemaValidator.validate(buildJsonObject { }, schema).isEmpty())
+            val invalid = buildJsonObject { put("x", 1) }
+            assertTrue(JsonSchemaValidator.validate(invalid, schema).any { "x" in it })
+        }
+    }
+
+    @Test fun malformedConstraintsReturnErrorsInsteadOfCrashingOrBeingIgnored() {
+        val invalid = listOf(
+            """{"type":["string","boolean"]}""", """{"properties":[]}""", """{"items":false}""",
+            """{"required":"x"}""", """{"required":["x","x"]}""", """{"additionalProperties":"false"}""",
+            """{"enum":[]}""", """{"minimum":"10"}""", """{"maxLength":-1}""",
+            """{"properties":{"optional":{"maxItems":false}}}""",
+        )
+        for (raw in invalid) {
+            val schema = JsonInstant.parseToJsonElement(raw) as JsonObject
+            assertTrue(raw, JsonSchemaValidator.validateSchemaStructure(schema).isNotEmpty())
+            assertTrue(raw, JsonSchemaValidator.validate(buildJsonObject {}, schema).isNotEmpty())
+        }
+    }
+
+    @Test fun stringLengthUsesCodePointsAndNumericBoundsDoNotCoerceText() {
+        val schema = buildJsonObject { put("type", "string"); put("maxLength", 1); put("minimum", 2) }
+        assertTrue(JsonSchemaValidator.validate(JsonPrimitive("🌱"), schema).isEmpty())
+        assertTrue(JsonSchemaValidator.validate(JsonPrimitive("0"), schema).isEmpty())
+    }
 
     @Test
     fun `valid object passes`() {

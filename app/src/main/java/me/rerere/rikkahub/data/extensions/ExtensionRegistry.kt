@@ -6,13 +6,16 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import me.rerere.rikkahub.core.data.db.entity.ExtensionEntity
+import me.rerere.rikkahub.core.data.db.entity.ExtensionPermissionEntity
 import me.rerere.rikkahub.core.data.db.entity.ExtensionToolEntity
 import me.rerere.rikkahub.core.data.repository.ExtensionRepository
+import me.rerere.rikkahub.core.data.model.Assistant
 import java.io.File
 
 /**
@@ -43,9 +46,11 @@ data class ToolConfigSnapshot(
 enum class ToolCallCheck {
     OK,
     EXTENSION_NOT_FOUND,
+    EXTENSION_CHANGED,
     TOOL_NOT_FOUND,
     EXTENSION_DISABLED,
     TOOL_DISABLED,
+    ASSISTANT_NOT_ENABLED,
     ASSISTANT_NOT_AUTHORIZED,
     PERMISSION_DENIED,
 }
@@ -62,30 +67,24 @@ class ExtensionRegistry(
     private val context: Context,
     private val repository: ExtensionRepository,
     appScope: CoroutineScope,
+    private val assistantLookup: (Assistant) -> Assistant? = { it },
 ) {
     companion object {
         const val TAG = "ExtensionRegistry"
     }
+
+    internal val resources get() = context.resources
 
     /**
      * 安装态扩展快照。Manifest 解析在 IO 线程；manifest 缺失（文件被异常
      * 删除且孤儿清理尚未运行）时跳过该扩展并记日志。
      */
     val installedExtensions: StateFlow<List<InstalledExtension>> =
-        combine(
-            repository.observeAllExtensions(),
-            repository.observeAllToolConfigs(),
-            repository.observeAllPermissions(),
-        ) { extensions, toolConfigs, permissions ->
-            Triple(extensions, toolConfigs, permissions)
-        }
-            .map { (extensions, toolConfigs, permissions) ->
+        repository.observeRegistry()
+            .map { rows ->
                 withContext(Dispatchers.IO) {
-                    val grantedByApp = permissions.filter { it.granted }
-                        .groupBy { it.appId }
-                        .mapValues { (_, list) -> list.map { it.permission }.toSet() }
-                    extensions.mapNotNull { entity ->
-                        buildInstalledExtension(entity, toolConfigs, grantedByApp[entity.appId] ?: emptySet())
+                    rows.mapNotNull { row ->
+                        buildInstalledExtension(row.extension, row.toolConfigs, row.permissions)
                     }
                 }
             }
@@ -94,9 +93,14 @@ class ExtensionRegistry(
     private fun buildInstalledExtension(
         entity: ExtensionEntity,
         toolConfigs: List<ExtensionToolEntity>,
-        grantedPermissions: Set<String>,
+        permissions: List<ExtensionPermissionEntity>,
     ): InstalledExtension? {
+        // A restored registration must never point into workspaces, backup folders or unrelated files.
+        if (!entity.appId.matches(Regex(ExtensionConstants.APP_ID_REGEX)) ||
+            entity.installPath != ExtensionInstaller.installPathOf(entity.appId)) return null
         val dir = File(context.filesDir, entity.installPath)
+        if (runCatching { dir.canonicalFile != File(context.filesDir.canonicalFile, entity.installPath) }
+                .getOrDefault(true)) return null
         val manifestFile = File(dir, "manifest.json")
         if (!manifestFile.isFile) {
             Log.w(TAG, "扩展 ${entity.appId} 的 manifest 缺失（install_path=${entity.installPath}），跳过")
@@ -108,12 +112,22 @@ class ExtensionRegistry(
             Log.e(TAG, "扩展 ${entity.appId} manifest 解析失败", e)
             return null
         }
+        if (manifest.appId != entity.appId || manifest.version != entity.version ||
+            manifest.extensionType != entity.extensionType
+        ) {
+            Log.w(TAG, "Skipping inconsistent extension ${entity.appId}")
+            return null
+        }
         val readSchema = { relative: String ->
             val f = File(dir, relative)
-            if (f.isFile) runCatching {
+            if (ManifestValidator.isSafeRelativePath(relative) && f.isFile && f.canonicalFile == File(dir.canonicalFile, relative)) runCatching {
                 me.rerere.rikkahub.common.JsonInstant.parseToJsonElement(f.readText()) as? kotlinx.serialization.json.JsonObject
-            }.getOrNull() else null
+            }.getOrNull()?.let(JsonSchemaValidator::installedSchema) else null
         }
+        val compatible = ManifestValidator.installedManifest(manifest)
+        val grants = ExtensionRules.scopedRows(manifest, permissions).filter { it.granted }.map { it.permission }.toSet()
+        val allGranted = ExtensionRules.uses(manifest).groupBy { it.permission }
+            .filterValues { uses -> uses.all { it.key in grants } }.keys
         // 权限 granted 状态随快照内聚，避免目录构建链路查库
         val configMap = toolConfigs.filter { it.appId == entity.appId }
             .associate { it.toolId to ToolConfigSnapshot(it.enable, it.customDescription) }
@@ -131,24 +145,46 @@ class ExtensionRegistry(
             installPath = entity.installPath,
             packageHash = entity.packageHash,
             manifest = manifest,
-            tools = ManifestValidator.resolveTools(manifest, readSchema),
-            collections = ManifestValidator.resolveCollections(manifest, readSchema),
+            tools = ManifestValidator.resolveTools(compatible, readSchema),
+            collections = ManifestValidator.resolveCollections(compatible, readSchema),
             storageSchemaVersion = manifest.storage?.schemaVersion ?: 1,
             toolConfigs = configMap,
-            grantedPermissions = grantedPermissions,
+            grantedPermissions = allGranted,
+            grantedKeys = grants,
             createdAt = entity.createdAt,
             updatedAt = entity.updatedAt,
             installedAt = entity.installedAt,
         )
     }
 
+    /** The caller must hold a read lease. A Room flow can still contain the previous installation. */
+    internal suspend fun currentCheck(item: InstalledExtension, tool: ResolvedTool? = null) = withContext(Dispatchers.IO) {
+        val row = repository.getExtension(item.appId) ?: return@withContext ToolCallCheck.EXTENSION_NOT_FOUND
+        if (row.version != item.version || row.installedAt != item.installedAt ||
+            row.packageHash != item.packageHash || row.installPath != item.installPath ||
+            repository.getPendingInstallOperations().any { it.appId == item.appId }) return@withContext ToolCallCheck.EXTENSION_CHANGED
+        if (!row.isEnabled) return@withContext ToolCallCheck.EXTENSION_DISABLED
+        if (tool == null) return@withContext ToolCallCheck.OK
+        if (repository.getToolConfig(item.appId, tool.toolId)?.enable != true) return@withContext ToolCallCheck.TOOL_DISABLED
+        val grants = ExtensionRules.scopedRows(item.manifest, repository.getPermissions(item.appId))
+            .filter { it.granted }.map { it.permission }.toSet()
+        if (tool.permissions.any { PermissionUse(it, tool.toolId).key !in grants }) return@withContext ToolCallCheck.PERMISSION_DENIED
+        if (grants != item.grantedKeys) ToolCallCheck.EXTENSION_CHANGED else ToolCallCheck.OK
+    }
+
+    internal suspend fun isCurrent(item: InstalledExtension) = currentCheck(item) == ToolCallCheck.OK
+
     fun getInstalled(appId: String): InstalledExtension? =
         installedExtensions.value.firstOrNull { it.appId == appId }
 
-    fun getResolvedTool(appId: String, toolId: String): Pair<InstalledExtension, ResolvedTool>? {
-        val extension = getInstalled(appId) ?: return null
-        val tool = extension.tools.firstOrNull { it.toolId == toolId } ?: return null
-        return extension to tool
+    /** Deletion or a stale conversation identity must never fall back to another assistant. */
+    internal fun currentAssistant(owner: Assistant) = assistantLookup(owner)?.takeIf { it.id == owner.id }
+
+    internal fun assistantCheck(owner: Assistant, item: InstalledExtension, tool: ResolvedTool): ToolCallCheck {
+        val current = currentAssistant(owner) ?: return ToolCallCheck.ASSISTANT_NOT_AUTHORIZED
+        val installed = getInstalled(item.appId) ?: return ToolCallCheck.EXTENSION_NOT_FOUND
+        if (installed != item) return ToolCallCheck.EXTENSION_CHANGED
+        return checkToolCallable(item.appId, tool.toolId, current.enabledMiniAppIds, current.enabledToolExtensionIds)
     }
 
     /** Tool 执行入口文件（安装目录内绝对路径，供 Runtime 读取源码） */
@@ -166,17 +202,41 @@ class ExtensionRegistry(
         getInstalled(appId)?.grantedPermissions ?: emptySet()
 
     fun isPermissionGranted(appId: String, permission: String): Boolean =
-        permission in getGrantedPermissions(appId)
+        permission in getInstalled(appId)?.grantsFor().orEmpty()
+
+    private val grantLock = Mutex()
+
+    internal suspend fun grantPermission(expected: InstalledExtension, use: PermissionUse, granted: Boolean): Boolean =
+        withContext(Dispatchers.IO) {
+            grantLock.withLock {
+                val appId = expected.appId
+                val lease = ExtensionUse.read(appId) ?: return@withLock false
+                lease.use {
+                    val row = repository.getExtension(appId)
+                    if (row == null || row.version != expected.version || row.installedAt != expected.installedAt ||
+                        row.packageHash != expected.packageHash || use !in ExtensionRules.uses(expected.manifest) ||
+                        repository.getPendingInstallOperations().any { it.appId == appId }) return@withLock false
+                    // A legacy aggregate grant must be split atomically before changing just one consumer.
+                    val now = System.currentTimeMillis()
+                    val scoped = ExtensionRules.mergeScopedPermissions(expected.manifest, expected.manifest,
+                        repository.getPermissions(appId), now, false)
+                    repository.upsertPermissions(scoped.map {
+                        if (it.permission == use.key) it.copy(granted = granted) else it
+                    })
+                    true
+                }
+            }
+        }
 
     suspend fun grantPermission(appId: String, permission: String, granted: Boolean) {
-        repository.setPermissionGranted(appId, permission, granted, System.currentTimeMillis())
+        getInstalled(appId)?.let { grantPermission(it, PermissionUse(permission), granted) }
     }
 
     // ---------- Tool 可用性与目录（三层权限，13.3） ----------
 
     /**
      * 判定某个 Tool 是否可被某助手调用（执行期完整复查）。
-     * 状态与权限均取自快照（Room Flow 实时驱动，等同最新库态）。
+     * 状态与权限取自同一事务快照。Flow 异步刷新，实际执行前仍需复核库态。
      *
      * @param assistantEnabledMiniAppIds 该助手已启用的 Mini App 集合
      * @param assistantEnabledToolExtensionIds 该助手已启用的 Tool 类扩展集合（2026-11-18 需求升级）
@@ -202,10 +262,10 @@ class ExtensionRegistry(
             appId in assistantEnabledToolExtensionIds
         }
         if (!assistantEnabled) {
-            return ToolCallCheck.ASSISTANT_NOT_AUTHORIZED
+            return ToolCallCheck.ASSISTANT_NOT_ENABLED
         }
 
-        val missing = tool.permissions.filter { it !in installed.grantedPermissions }
+        val missing = tool.permissions - installed.grantsFor(tool.toolId)
         if (missing.isNotEmpty()) return ToolCallCheck.PERMISSION_DENIED
 
         return ToolCallCheck.OK
@@ -230,7 +290,7 @@ class ExtensionRegistry(
                     extensionInstalled = true,
                     extensionEnabled = installed.isEnabled,
                     toolConfigEnable = config?.enable,
-                    permissionsGranted = tool.permissions.all { it in installed.grantedPermissions },
+                    permissionsGranted = installed.grantsFor(tool.toolId).containsAll(tool.permissions),
                     isMiniAppTool = isMiniApp,
                     assistantEnabled = installed.appId in assistantEnabledIds,
                 )
