@@ -8,6 +8,7 @@ import me.rerere.rikkahub.data.extensions.WorkspaceError
 import me.rerere.rikkahub.data.extensions.WorkspaceException
 import me.rerere.rikkahub.data.extensions.WorkspaceRequest
 import me.rerere.rikkahub.data.extensions.WorkspaceService
+import me.rerere.rikkahub.data.extensions.runtime.CaseResult
 import me.rerere.rikkahub.data.extensions.runtime.ToolRun
 import me.rerere.rikkahub.data.extensions.testSummary
 import me.rerere.rikkahub.data.extensions.workspaceCheck
@@ -71,6 +72,14 @@ internal suspend fun runTestPlan(
 }
 
 private const val CASES_PER_PAGE = 8
+
+private fun JsonObjectBuilder.expectedDetails(item: CaseResult) {
+    item.expected?.let { put("expected", it) }
+    item.expectedShape?.let { shape ->
+        put("expected_type", shape.type)
+        shape.length?.let { put("expected_length", it) }
+    }
+}
 
 internal fun JsonObjectBuilder.testReceipt(
     report: ToolRun, details: Boolean = false, cursor: String? = null, compact: Boolean = false,
@@ -148,7 +157,7 @@ internal fun JsonObjectBuilder.testReceipt(
             if (!item.passed || details) {
                 put("assertion", item.assertion)
                 put("action", item.action)
-                item.expected?.let { put("expected", it) }
+                expectedDetails(item)
                 item.actual?.let { put("actual", it) }
                 put("truncated", item.truncated)
             }
@@ -167,7 +176,7 @@ private fun JsonObjectBuilder.includeLateMismatch(report: ToolRun) {
         put("action", item.action)
         put("executed", item.executed)
         item.error?.let { put("code", it) }
-        item.expected?.let { put("expected", it) }
+        expectedDetails(item)
         testSummary(item.actual)?.let { put("actual", it) }
         if (item.truncated) put("truncated", true)
     })

@@ -33,13 +33,14 @@ internal class PendingDataUpgrade(
 /** The first authorization can only run a read-only preview. Destructive replacement is a separate choice. */
 @Composable
 internal fun ExtensionDataUpgradeDialog(
-    pending: PendingDataUpgrade, installer: ExtensionInstaller, dismiss: () -> Unit,
+    pending: PendingDataUpgrade, installer: ExtensionInstaller, onCancel: (() -> Unit)? = null, dismiss: () -> Unit,
 ) = key(pending) {
     val scope = rememberCoroutineScope()
     val review = pending.review
     val info = review.identity
     var preview by remember { mutableStateOf<DataUpgradeApproval?>(null) }
     var clearing by remember { mutableStateOf(false) }
+    var advanced by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var failure by remember { mutableIntStateOf(0) }
     var expired by remember { mutableStateOf(review.remainingMs(pending.permitted) == 0L) }
@@ -79,7 +80,7 @@ internal fun ExtensionDataUpgradeDialog(
         pending.install(approval)
     }
     AlertDialog(
-        onDismissRequest = dismiss,
+        onDismissRequest = onCancel ?: dismiss,
         title = { Text(stringResource(if (clearing) R.string.extension_clear_title else R.string.extension_migration_title)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -111,8 +112,19 @@ internal fun ExtensionDataUpgradeDialog(
                         else if (info.installedAt == null && !review.reimport) Text(stringResource(R.string.extension_restore_unknown))
                         else if (review.missingReader) Text(stringResource(R.string.extension_migration_reader_required))
                         else Text(stringResource(R.string.extension_data_migration_required))
-                        if (!review.restoreOnly) TextButton(onClick = { if (active()) clearing = true }) {
-                            Text(stringResource(R.string.extension_reinstall_choose), color = MaterialTheme.colorScheme.error)
+                        if (!review.restoreOnly) {
+                            TextButton(onClick = { advanced = !advanced }) {
+                                Text(stringResource(if (advanced) R.string.extension_hide_advanced
+                                    else R.string.extension_show_advanced))
+                            }
+                            if (advanced) TextButton(onClick = {
+                                if (active()) {
+                                    advanced = false
+                                    clearing = true
+                                }
+                            }) {
+                                Text(stringResource(R.string.extension_reinstall_choose), color = MaterialTheme.colorScheme.error)
+                            }
                         }
                     }
                 }
@@ -163,6 +175,6 @@ internal fun ExtensionDataUpgradeDialog(
                 else -> Unit
             }
         },
-        dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.cancel)) } },
+        dismissButton = { TextButton(onClick = onCancel ?: dismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }

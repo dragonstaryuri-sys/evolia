@@ -1310,4 +1310,23 @@
   <string name="extension_backup_unavailable">バックアップの検証に失敗しました。信頼できる ZIP ファイルを選択してください。</string>
   <string name="extension_migration_expired">確認の有効期限が切れたか、許可が取り消されました。元のデータは変更されていません。キャンセルしてインストールの確認画面を開き直してください。</string>
   <string name="extension_backup_collision">端末の拡張機能がバックアップと競合しているか、インストールが未完了です。復旧を完了するか、競合する拡張機能をエクスポートして削除してから再試行してください。</string>
+  <string name="extension_show_advanced">詳細オプション</string>
+  <string name="extension_hide_advanced">詳細オプションを閉じる</string>
+  <string name="extension_preview_chat">チャットに戻る</string>
+  <string name="extension_preview_resume">プレビューに戻る</string>
+  <string name="extension_preview_running">リビジョン %1$d をプレビュー中</string>
+  <string name="extension_obsolete_tool">このツールが削除されたため、テストが古い可能性があります。</string>
+  <string name="extension_obsolete_frontend">ページが削除されたため、テストが古い可能性があります。</string>
+  <string name="extension_obsolete_schema">入力スキーマが変更されたため、テストが古い可能性があります。</string>
+  <string name="extension_obsolete_assertion">同じ入力と対象で別の期待値のテストが成功しました。古いテストか確認してください。</string>
+  <string name="extension_decision_auto">結果を送信して会話を続ける（モデルの利用枠を消費します）</string>
+  <string name="extension_decision_send">送信して続ける</string>
+  <string name="extension_decision_installed">拡張機能をインストールしました</string>
+  <string name="extension_decision_viewed">プレビューが終了しました</string>
+  <string name="extension_decision_approved">リクエストを承認しました</string>
+  <string name="extension_decision_declined">リクエストを取り消しました</string>
+  <string name="extension_decision_unknown">結果は不明です。再試行の前に確認してください。</string>
+  <string name="extension_decision_incomplete">操作は完了していません</string>
+  <string name="extension_decision_summary">%1$s · %2$s</string>
+  <string name="extension_decision_message">拡張機能の確認結果は「%1$s」です。\n%2$s\n結果に沿って続けてください。取り消された操作や結果が不明な操作は再試行しないでください。</string>
 </resources>

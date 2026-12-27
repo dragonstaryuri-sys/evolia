@@ -17,6 +17,7 @@ internal data class ToolRun(
     val comparison: SuiteComparison? = null,
     val replayKey: String? = null,
     val replayOrigin: String? = null,
+    val inputSchemaKey: String? = null,
     @kotlinx.serialization.Transient val delta: CoverageDelta? = null,
 ) {
     // A matched rejection is useful regression evidence, but does not prove normal execution.
@@ -50,10 +51,27 @@ internal data class CaseResult(
     val action: String = "", val expected: String? = null, val scenario: String? = null,
     val sharedRead: Boolean = false,
     val readOnlyPage: Boolean? = null,
+    val expectedShape: ExpectedShape? = null,
     @kotlinx.serialization.Transient val observedSdk: String? = null,
     @kotlinx.serialization.Transient val observedCode: String? = null,
     @kotlinx.serialization.Transient val collections: Set<String> = emptySet(),
 )
+
+/** Metadata for diagnostics only. Never keep keys, paths or the assertion text. */
+@Serializable
+internal data class ExpectedShape(val type: String, val length: Int? = null)
+
+internal fun expectedShape(value: JsonElement?): ExpectedShape? = when (value) {
+    null -> null
+    JsonNull -> ExpectedShape("null")
+    is JsonArray -> ExpectedShape("array", value.size)
+    is JsonObject -> ExpectedShape("object", value.size)
+    is JsonPrimitive -> when {
+        value.isString -> ExpectedShape("string", value.content.codePointCount(0, value.content.length))
+        value.booleanOrNull != null -> ExpectedShape("boolean")
+        else -> ExpectedShape("number")
+    }
+}
 
 internal object DraftToolTests {
     val errorCodes = setOf("INVALID_ARGUMENTS", "EXECUTION_FAILED", "PERMISSION_DENIED",
@@ -163,10 +181,12 @@ internal object DraftToolTests {
                 (snippet?.length ?: 0) > 384, expectedCode ?: path.orEmpty(),
                 workspaceKey(input.toString(), expect.toString()), action = "invoke",
                 expected = expectedCode ?: testSummary(expect["equals"]?.toString()),
+                expectedShape = if (passed || privateTest != null) null else expectedShape(expect["equals"]),
                 scenario = scenario, sharedRead = readPageData, collections = reads,
                 observedSdk = sdk.failedMethod.takeIf { privateTest == null },
                 observedCode = sdk.failure.takeIf { privateTest == null })
         }
-        return ToolRun(candidate.index.id, toolId, results, simulated = synthetic != null)
+        return ToolRun(candidate.index.id, toolId, results, simulated = synthetic != null,
+            inputSchemaKey = if (privateTest == null && results.any { !it.passed }) tool.schemaKey() else null)
     }
 }

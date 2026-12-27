@@ -40,6 +40,7 @@ class DraftPageActivity : Activity() {
     private lateinit var token: String
     private var started = false
     private var preview = false
+    private var returningToChat = false
     private var reloadEntry: (() -> Unit)? = null
     private var reloadPending = false
     private var previewDialog: AlertDialog? = null
@@ -87,7 +88,7 @@ class DraftPageActivity : Activity() {
             host = checkNotNull(intent.getParcelableExtra<Messenger>("host"))
             token = UUID.fromString(intent.getStringExtra("run")).toString()
             host.binder.linkToDeath({ main.post { end() } }, 0)
-            PageWire.send(host, PageWire.READY, reply = inbox)
+            PageWire.send(host, PageWire.READY, id = taskId, reply = inbox)
             main.postDelayed({ if (!started) end("WORKER_STALE") }, 5000)
             main.postDelayed({ if (!preview) end("EXECUTION_TIMEOUT") }, 40_000)
             main.postDelayed({ end("EXECUTION_TIMEOUT") }, 185_000)
@@ -175,6 +176,16 @@ class DraftPageActivity : Activity() {
                 }
             }
         }
+        val chat = if (preview) Button(this).apply {
+            setText(R.string.extension_preview_chat)
+            isEnabled = false
+            setOnClickListener {
+                if (!ended.get() && isTaskRoot && previewDialog == null) {
+                    returningToChat = true
+                    if (!moveTaskToBack(true)) returningToChat = false
+                }
+            }
+        } else null
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             if (!preview) {
@@ -185,7 +196,14 @@ class DraftPageActivity : Activity() {
                     gravity = android.view.Gravity.CENTER
                 }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             }
-            addView(stop)
+            if (chat == null) addView(stop) else {
+                addView(LinearLayout(this@DraftPageActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    for (button in listOf(chat, stop)) {
+                        addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    }
+                })
+            }
             addView(page, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         }
         // Android 15+ draws this plain Activity edge to edge. Keep the host controls and
@@ -259,7 +277,10 @@ class DraftPageActivity : Activity() {
                 if (navigated && !loaded && url == target) {
                     loaded = true
                     send(PageWire.LOADED)
-                    if (preview && !ended.get()) stop.isEnabled = true
+                    if (preview && !ended.get()) {
+                        stop.isEnabled = true
+                        chat?.isEnabled = true
+                    }
                 }
             }
 
@@ -292,7 +313,17 @@ class DraftPageActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
-        end("CANCELLED")
+        // Only the native button can park a loaded manual preview. Leaving a recorded
+        // test, switching apps or backing out still cancels the worker.
+        if (preview && returningToChat) browser?.onPause() else end("CANCELLED")
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (returningToChat) {
+            returningToChat = false
+            browser?.onResume()
+        }
     }
 
     private fun end(error: String? = null) {
@@ -310,7 +341,7 @@ class DraftPageActivity : Activity() {
                     web.destroy()
                 }
             }
-            finish()
+            if (preview && isTaskRoot) finishAndRemoveTask() else finish()
             if (Application.getProcessName() == "$packageName:draft_web") {
                 main.postDelayed({ Process.killProcess(Process.myPid()) }, 120)
             }

@@ -110,11 +110,38 @@ internal class DeliveryChatUi {
         val label = host.getString(R.string.extension_dev_review_enable, owner)
         perform("enable for fixture assistant") { nodes ->
             if (nodes.none { it.text?.toString() == label }) return@perform false
-            val box = nodes.singleOrNull { it.isCheckable && it.isEnabled } ?: return@perform false
-            !box.isChecked && box.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            val boxes = nodes.filter { it.isCheckable && it.isEnabled }
+            if (boxes.size != 2 || boxes.any { it.isChecked }) return@perform false
+            boxes.first().performAction(AccessibilityNodeInfo.ACTION_CLICK)
         }
-        perform("verify assistant selection") { nodes -> nodes.singleOrNull { it.isCheckable }?.isChecked == true }
+        perform("opt into a single receipt") { nodes ->
+            val labelAuto = host.getString(R.string.extension_decision_auto)
+            if (nodes.none { it.text?.toString() == labelAuto }) return@perform false
+            val boxes = nodes.filter { it.isCheckable && it.isEnabled }
+            boxes.size == 2 && boxes.first().isChecked && !boxes.last().isChecked &&
+                boxes.last().performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        }
+        perform("verify assistant and receipt selection") { nodes -> nodes.count { it.isCheckable && it.isChecked } == 2 }
         clickReviewAction(host.getString(R.string.extension_action_install))
+    }
+
+    suspend fun parkPreview() {
+        clickReviewAction(host.getString(R.string.extension_cd_preview))
+        clickReviewAction(host.getString(R.string.extension_preview_chat))
+        perform("return to an editable chat with the same preview") { nodes ->
+            nodes.any { it.isEditable && it.isEnabled } &&
+                nodes.any { it.text?.toString() == host.getString(R.string.extension_preview_resume) }
+        }
+    }
+
+    suspend fun finishPreview() {
+        clickReviewAction(host.getString(R.string.extension_preview_resume))
+        clickReviewAction(host.getString(R.string.extension_dev_end_preview))
+        perform("show the preview receipt in its requesting chat") { nodes ->
+            val summary = host.getString(R.string.extension_decision_viewed)
+            val send = host.getString(R.string.extension_decision_send)
+            nodes.any { it.text?.toString()?.contains(summary) == true } && nodes.any { it.text?.toString() == send }
+        }
     }
 
     suspend fun declineExport() = clickReviewAction(host.getString(R.string.cancel))

@@ -77,11 +77,11 @@ internal object DevSdkHelp {
         "preview" to "Request offline user preview of checked page. No test credit. On pending end the turn and await feedback.",
         "discover" to "Find installed apps and drafts before creating. Use name to filter. Confirm ambiguous targets with the user. For exports set scope=export to see installations only, including those that disallow edits.",
         "check" to "Static check. PASS/WARN freezes a candidate. NOT_RUN is incomplete. Page issues with cursor, same draft and rev.",
-        "request_install" to "After check inspect status.tests. ${exemptions}If no proposal, use only exemptible IDs. Only propose retire_suites for obsolete failures, never replacements. Both need individual user review. For lists over 64 items page through status first and use its review_ref instead of both lists only if every item is inapplicable. On pending end the turn. Read status.review next turn. Only installed confirms delivery. Never supply approval or permissions.",
+        "request_install" to "After check inspect status.tests. ${exemptions}If no proposal, use only exemptible IDs. Check suspected_obsolete reasons before using proposal_if_obsolete. Only propose retire_suites for obsolete failures, never replacements. Both need individual user review. For lists over 64 items page through status first and use its review_ref instead of both lists only if every item is inapplicable. End the turn on pending. Do not poll. The user can send a host receipt or you can check status.review next turn. Only installed confirms delivery. Never supply approval or permissions.",
         "test" to "After PASS/WARN check. ${caseIsolation}For mini_app chains use page steps to save + assert, then ONE summary case in that suite. " +
             "Offline: test(draft,rev,suites) groups 1-6 independent {tool_id,cases,steps?,suite_id?}, {steps,suite_id?} or {rerun_id}. " +
             "Max 48 steps and 24 cases total. No network permissions, synthetic fixture or access in a batch or rerun. " +
-            "Set rerun_id to the original rerunnable run_id to execute its plan from this chat on current code. If absent, supply fresh tests. 1-8 cases {input,expect}. Use {path?,equals} or {code}. " +
+            "After edits check status.tests.reused_suites for unchanged independent offline tools. Set rerun_id to the original rerunnable run_id to execute its plan from this chat on current code. If absent, supply fresh tests. 1-8 cases {input,expect}. Use {path?,equals} or {code}. " +
             "${sharedRead}${invalidInput}exception: expect {code:EXECUTION_FAILED} on real script failure. Do not add throws for coverage. Matched negative-only cases count toward coverage even if NOT_RUN; also prove normal success. Page: perform a core action and assert its effect. " +
             "Omit suite_id for new tests. To retry a failure use its exact missing suite_id from status(draft). With synthetic={url,method?,status,body:{}} run offline using only a matched fixture (no steps/access). After a passing tool test, one case without steps may request " +
             "access={purpose,collection?,fields?,url?,response_fields?}. Use collection+fields for a local copy of up to 10 rows, " +
@@ -91,7 +91,7 @@ internal object DevSdkHelp {
             "assert adds equals (string, required at least once). Check saved rows with {action:'count',collection,equals:number}. " +
             "Follow the trigger with {action:'dialog',title,message,confirm:boolean} or a final {action:'close',equals:true} only for host navigation.close, never a DOM modal. " +
             "Add tool_id and one case to run a tool on the same storage after the page.",
-        "report" to "Read redacted evidence by run_id. Repeat with cursor to page. Only the current candidate counts for release.",
+        "report" to "Read evidence by run_id. Redacted failed assertions retain expected_type and expected_length (Unicode code points or item count). Repeat with cursor to page.",
         "open" to "For a page with custom tools use type=mini_app without template. Add tools[] and write your own entries. " +
             "mixed_miniapp includes a sample tools/my_tool.js. Reuse it with any tool_id or move it before writing. " +
             "Use type=tool for standalone tools. Open a current draft by draft ID. For a stale draft confirm the installed target, then use app_id and its installed version to keep the old copy and continue on that base.",

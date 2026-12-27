@@ -1449,4 +1449,23 @@ Agent 保存的未發佈節目會出現在這裡</string>
   <string name="extension_backup_unavailable">無法驗證備份中的擴充套件，請選擇可信任的 ZIP 檔案。</string>
   <string name="extension_migration_expired">審閱已過期或授權已撤銷，原資料未變更。請取消並重新開啟安裝審閱。</string>
   <string name="extension_backup_collision">本機擴充套件與備份衝突，或有安裝尚未完成。請先完成安裝復原，或匯出衝突的擴充套件並解除安裝後再試。</string>
+  <string name="extension_show_advanced">進階選項</string>
+  <string name="extension_hide_advanced">收合進階選項</string>
+  <string name="extension_preview_chat">返回聊天</string>
+  <string name="extension_preview_resume">繼續預覽</string>
+  <string name="extension_preview_running">正在預覽修訂 %1$d</string>
+  <string name="extension_obsolete_tool">可能已過時。目前版本已移除此工具。</string>
+  <string name="extension_obsolete_frontend">可能已過時。目前版本已移除頁面。</string>
+  <string name="extension_obsolete_schema">可能已過時。工具的輸入結構已變更。</string>
+  <string name="extension_obsolete_assertion">可能已過時。相同輸入和目標的另一組測試變更了預期值，現已通過。</string>
+  <string name="extension_decision_auto">操作結束後傳送結果並繼續對話（會消耗模型額度）</string>
+  <string name="extension_decision_send">傳送並繼續</string>
+  <string name="extension_decision_installed">擴充功能已安裝</string>
+  <string name="extension_decision_viewed">預覽已結束</string>
+  <string name="extension_decision_approved">已同意請求</string>
+  <string name="extension_decision_declined">已取消請求</string>
+  <string name="extension_decision_unknown">結果未知，請先核實。</string>
+  <string name="extension_decision_incomplete">操作未完成</string>
+  <string name="extension_decision_summary">%1$s · %2$s</string>
+  <string name="extension_decision_message">擴充功能審閱結果為「%1$s」。\n%2$s\n請依結果繼續，已取消或結果未知的操作請勿重試。</string>
 </resources>

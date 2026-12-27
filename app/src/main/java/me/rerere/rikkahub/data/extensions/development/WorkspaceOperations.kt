@@ -99,6 +99,10 @@ private fun TestCoverage.failureSummary(suite: String) = buildJsonObject {
     history[suite]?.let { put("run_id", it) }
     val original = failures[suite] ?: return@buildJsonObject
     val report = original.report
+    obsoleteHints[suite]?.let {
+        put("suspected_obsolete", true)
+        put("reason", it)
+    }
     put("rev", original.rev)
     if (report.frontend) put("frontend", true)
     if (report.tool.isNotEmpty()) put("tool_id", report.tool)
@@ -134,6 +138,7 @@ internal fun WorkspaceStatus.progress(receipt: ReviewReceipt?, runtime: Boolean)
     if (tests != null && runtime) {
         put("missing_count", tests.missingSuites.size + tests.missingScenarios.size)
         if (tests.reviewChanges.isNotEmpty()) put("replacements_for_user", tests.reviewChanges.size)
+        if (tests.reused.isNotEmpty()) put("reused_suite_count", tests.reused.size)
         if (tests.pendingTrials) put("trials_for_user", true)
         if (state == "testing" || state == "missing_evidence") {
             tests.missingSuites.firstOrNull()?.let { suite ->
@@ -158,6 +163,20 @@ internal fun WorkspaceStatus.progress(receipt: ReviewReceipt?, runtime: Boolean)
         if (state == "missing_evidence" && checked != null) {
             val missing = tests.missingScenarios
             when {
+                tests.missingSuites.isNotEmpty() && tests.obsoleteHints.keys == tests.missingSuites &&
+                    tests.missingSuites.size <= 8 && missing.size <= 8 -> {
+                    put("hint", "Inspect suspected_obsolete reasons. Only if every failure is obsolete and every gap inapplicable, propose this list for individual user review. Otherwise fix and rerun.")
+                    put("proposal_if_obsolete", buildJsonObject {
+                        put("op", Ops.INSTALL)
+                        put("args", buildJsonObject {
+                            put("draft", snapshot.id)
+                            put("rev", snapshot.rev)
+                            put("candidate_id", checked.index.id)
+                            put("retire_suites", JsonArray(tests.missingSuites.sorted().map(::JsonPrimitive)))
+                            if (missing.isNotEmpty()) put("exemptions", JsonArray(missing.sorted().map(::JsonPrimitive)))
+                        })
+                    })
+                }
                 tests.missingSuites.isNotEmpty() -> {
                     put("hint", "Fix first_failed_suite. Inspect report(draft,run_id), then test with its exact suite_id, same tool and page mode. " +
                         "New suites and scenario exemptions cannot replace failures. See status(draft).tests.failed_suites. " +
@@ -262,7 +281,7 @@ internal suspend fun executeWorkspaceOp(
             put("candidate_id", request.index.id)
             put("next", "wait_for_user")
             put("resume", "status(draft)")
-            put("hint", "End the turn. After user feedback check review.state via status(draft), not request_id.")
+            put("hint", "End the turn. The user may send a host receipt. Do not poll. Use status(draft) to verify current state if needed.")
         }
     }
     val outcome = if (op == Ops.STATUS) service.lastReview(draft, agent) else null
@@ -273,6 +292,7 @@ internal suspend fun executeWorkspaceOp(
             put("rev", r.rev)
             put("candidate_id", r.candidate)
             put("state", r.state)
+            r.completedAtMs?.let { put("completed_at_ms", it) }
             r.availability?.let {
                 put("availability_at_install", it)
                 if (it == "NOT_SELECTED") put("hint", DevSdkHelp.notSelected)
@@ -320,6 +340,7 @@ internal suspend fun executeWorkspaceOp(
                 val page = "frontend" in result.requiredTests
                 val tools = result.requiredTests.any { it.startsWith("tool:") }
                 put("hint", buildString {
+                    if (tools && result.index.rev > 1) append("Check status(draft).tests.reused_suites before retesting. Only rerun missing scenarios and failures. ")
                     if (page) append("steps: click/input then assert(selector,equals:string). count(collection,equals:number) verifies writes. ")
                     if (tools) append("tool_id + cases[{input,expect:{path?,equals}}]. " + DevSdkHelp.caseIsolation +
                         DevSdkHelp.invalidInput + "exception: expect {code:EXECUTION_FAILED} only for real thrown exceptions. Do not add throws for coverage. ")
@@ -436,16 +457,19 @@ internal suspend fun executeWorkspaceOp(
             status?.checked?.let { put("check", buildJsonObject { evidence(it, false) }) }
             status?.tests?.let { tests ->
                 val total = maxOf(tests.missingScenarios.size, tests.exemptible.size, tests.reviewChanges.size,
-                    tests.history.size, tests.sections.size, tests.missingSuites.size, status.trials.size)
+                    tests.history.size, tests.sections.size, tests.missingSuites.size, status.trials.size, tests.reused.size)
                 val key = workspaceKey(snapshot.id, snapshot.rev.toString(), status.checked?.index?.id.orEmpty(),
                     tests.history.toString(), tests.sections.toString(), tests.missingSuites.toString(),
                     tests.reviewChanges.toString(), tests.exemptible.toString(), tests.missingScenarios.toString(),
-                    status.trials.toString())
+                    status.trials.toString(), tests.reused.toString(), tests.obsoleteHints.toString())
                 val offset = pageStart(optional("cursor"), key, total)
                 fun <T> Iterable<T>.page() = drop(offset).take(8)
                 if (offset + 8 < total) put("cursor", nextPage(offset + 8, key))
                 put("tests", buildJsonObject {
                     put("complete", tests.complete)
+                    if (tests.reused.isNotEmpty()) {
+                        put("reused_suites", JsonObject(tests.reused.entries.page().associate { it.key to JsonPrimitive(it.value) }))
+                    }
                     if (options.isNotEmpty()) {
                         put("rerun_options", buildJsonArray {
                             for (run in options) add(buildJsonObject {
@@ -453,7 +477,7 @@ internal suspend fun executeWorkspaceOp(
                                 put("sections", JsonObject(run.sections.mapValues { JsonPrimitive(it.value) }))
                             })
                         })
-                        put("rerun_hint", "After check, use test(draft,rev,suites:[{rerun_id},...]) to run applicable old plans on current code. Old results never count.")
+                        put("rerun_hint", "After check, use test(draft,rev,suites:[{rerun_id},...]) to run applicable old plans on current code. Unchanged isolated tool suites in reused_suites already count. Archived reports alone never count.")
                     }
                     put("can_propose_review", tests.canProposeReview && status.trials.none { it.state == "assertion_failed" })
                     if (tests.reviewChanges.isNotEmpty()) put("hint", "Replacements are included automatically. Do not retire them.")

@@ -1310,4 +1310,23 @@
   <string name="extension_backup_unavailable">Не удалось проверить расширение из резервной копии. Выберите ZIP-файл из надёжного источника.</string>
   <string name="extension_migration_expired">Срок проверки истёк или разрешение отозвано. Исходные данные не изменены. Отмените действие и снова откройте окно проверки установки.</string>
   <string name="extension_backup_collision">Локальные расширения конфликтуют с резервной копией или установка не завершена. Завершите восстановление или экспортируйте и удалите конфликтующие расширения, затем повторите попытку.</string>
+  <string name="extension_show_advanced">Дополнительные параметры</string>
+  <string name="extension_hide_advanced">Скрыть дополнительные параметры</string>
+  <string name="extension_preview_chat">К чату</string>
+  <string name="extension_preview_resume">К просмотру</string>
+  <string name="extension_preview_running">Просмотр редакции %1$d</string>
+  <string name="extension_obsolete_tool">Тест мог устареть. Инструмент удалён.</string>
+  <string name="extension_obsolete_frontend">Тест мог устареть. Страница удалена.</string>
+  <string name="extension_obsolete_schema">Тест мог устареть. Схема ввода инструмента изменилась.</string>
+  <string name="extension_obsolete_assertion">Тест мог устареть. При тех же входных данных и цели прошёл тест с другим ожидаемым значением.</string>
+  <string name="extension_decision_auto">Отправить результат и продолжить диалог (расходует лимит модели)</string>
+  <string name="extension_decision_send">Отправить и продолжить</string>
+  <string name="extension_decision_installed">Расширение установлено</string>
+  <string name="extension_decision_viewed">Просмотр завершён</string>
+  <string name="extension_decision_approved">Запрос одобрен</string>
+  <string name="extension_decision_declined">Запрос отклонён</string>
+  <string name="extension_decision_unknown">Результат неизвестен. Проверьте перед повтором.</string>
+  <string name="extension_decision_incomplete">Операция не завершена</string>
+  <string name="extension_decision_summary">%1$s · %2$s</string>
+  <string name="extension_decision_message">Результат проверки расширения — %1$s.\n%2$s\nПродолжи с учётом результата. Не повторяй отменённые операции или операции с неизвестным результатом.</string>
 </resources>

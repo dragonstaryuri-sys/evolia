@@ -171,7 +171,7 @@ class ExtensionDeliveryLoopTest {
         }
         val ui = if (useUi) DeliveryChatUi() else null
         val sent = mutableListOf<String>()
-        suspend fun turn(prompt: String, expectedStep: Int) = coroutineScope {
+        suspend fun turn(prompt: String?, expectedStep: Int) = coroutineScope {
             val jobs = mutableSetOf<Job>()
             val observeJobs = if (ui == null) null else launch(start = CoroutineStart.UNDISPATCHED) {
                 chat.getGenerationJobStateFlow(conversation).collect { job ->
@@ -180,7 +180,11 @@ class ExtensionDeliveryLoopTest {
             }
             val end = async(start = CoroutineStart.UNDISPATCHED) { chat.generationDoneFlow.first { it == conversation } }
             val errors = launch(start = CoroutineStart.UNDISPATCHED) { throw chat.errorFlow.first() }
-            if (ui != null) ui.send(prompt)
+            if (prompt == null) {
+                checkNotNull(ui).enableAndInstall(assistant.name.ifBlank { main.toString() })
+                withTimeout(10_000) { ws.reviews.first { draft !in it } }
+                assertNotNull(registry.getInstalled(target))
+            } else if (ui != null) ui.send(prompt)
             else chat.sendMessage(conversation, listOf(UIMessagePart.Text(prompt)), devOrigin = DevOrigin.USER_CHAT)
             withTimeout(60_000) { end.await() }
             errors.cancelAndJoin()
@@ -191,9 +195,13 @@ class ExtensionDeliveryLoopTest {
                 assertFalse("Unexpected job cancellation", jobs.single().isCancelled)
                 val messages = chat.getConversationFlow(conversation).value.currentMessages
                 assertFalse("Unexpected interrupted message after step $expectedStep", messages.any { it.interrupted })
-                sent += prompt
                 val userTexts = messages.filter { it.role == me.rerere.ai.core.MessageRole.USER }
                     .map { it.parts.filterIsInstance<UIMessagePart.Text>().single().text }
+                sent += prompt ?: userTexts.last().also {
+                    assertTrue(it.contains("completed_at_ms"))
+                    assertTrue(it.contains("installed"))
+                    assertTrue(it.contains("request_install"))
+                }
                 assertEquals(sent, userTexts)
                 InstrumentationRegistry.getInstrumentation().sendStatus(2, Bundle().apply {
                     putInt("chatUiTurn", expectedStep)
@@ -248,15 +256,13 @@ class ExtensionDeliveryLoopTest {
             if (ui != null) {
                 assertTrue(review.addedUses.isEmpty())
                 assertEquals(CheckLevel.PASS, review.checked.level)
-                ui.enableAndInstall(assistant.name.ifBlank { main.toString() })
-                withTimeout(10_000) { ws.reviews.first { draft !in it } }
-                assertNotNull(registry.getInstalled(target))
             } else {
                 assertEquals("READY", ws.deliver(review, installer, registry, store, false, false, false, true, null, emptySet()) {
                     access.grant.value.enabled && access.grant.value.epoch == review.epoch
                 })
             }
-            turn("Convert 12.34 degrees and export this version.",17)
+            // In the UI path the opted-in installation receipt must start exactly one new turn.
+            turn(if (ui == null) "Convert 12.34 degrees and export this version." else null, 17)
             assertEquals(JsonPrimitive("installed"),wire.getValue(15).getValue("review").jsonObject["state"])
             assertEquals(JsonPrimitive(54.2),wire.getValue(16).getValue("data").jsonObject["f"])
             val export = ws.exports.value.getValue(review.task.owner)
@@ -269,6 +275,34 @@ class ExtensionDeliveryLoopTest {
                 withTimeout(10_000) { ws.exports.first { review.task.owner !in it } }
                 turn("Check whether the archive was saved.", 19)
                 assertEquals(JsonPrimitive("declined"), wire.values.last()["state"])
+
+                // Exercise a real chat send and reply with the manual WebView still alive.
+                fun actor(owner: WorkspaceOwner = review.requester) = WorkspaceRequest(owner, "park", Uuid.random().toString(), review.epoch) {
+                    access.grant.value.enabled && access.grant.value.epoch == review.epoch
+                }
+                // The draft belongs to the same assistant but was created in a different chat.
+                val author = review.requester.copy(conversation = Uuid.random().toString())
+                val page = ws.create("Preview", "mini_app", agent = actor(author))
+                try {
+                    ws.checkCandidate(page.id, page.rev, actor())
+                    val preview = ws.requestReview(page.id, page.rev, null, actor())
+                    assertEquals(author, preview.task.owner)
+                    assertEquals(conversation.toString(), preview.requester.conversation)
+                    ui.parkPreview()
+                    turn("What should I check on this screen?", 20)
+                    assertEquals(preview.id, ws.reviews.value[page.id]?.id)
+                    assertEquals("pending", ws.lastReview(page.id, actor())?.state)
+                    ui.finishPreview()
+                    withTimeout(10_000) { ws.reviews.first { page.id !in it } }
+                    val receipt = withTimeout(10_000) {
+                        ws.notices.first { list -> list.any { it.request == preview.id } }.single { it.request == preview.id }
+                    }
+                    assertEquals(preview.requester, receipt.owner)
+                    assertEquals("viewed", ws.lastReview(page.id, actor(author))?.state)
+                    assertFalse(ws.status(page.id, actor()).tests?.complete == true)
+                } finally {
+                    ws.deleteDraft(page.id, page.rev)
+                }
             } else {
                 val archive = File(root, "converter.evolia")
                 installer.export(installed, false, ExtensionPackageExport.sensitiveValues(store.settingsFlow.value), inventory) {

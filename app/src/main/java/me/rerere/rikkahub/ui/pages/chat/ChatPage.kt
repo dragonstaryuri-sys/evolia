@@ -787,6 +787,7 @@ private fun ChatPageContent(
                             isSearchResultWindow = isSearchResultWindow,
                         )
                         if (isConversationLoaded && currentChatModel != null) {
+                            val reviewLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
                             fun canInsert() = !inputState.isEditing() && inputState.textContent.text.isEmpty() &&
                                 inputState.messageContent.isEmpty() && inputState.quotedMessages.isEmpty() &&
                                 !isCurrentAssistantInCall && loadingJob == null && !isBrowsingHistory
@@ -798,6 +799,14 @@ private fun ChatPageContent(
                                         true
                                     }
                                 } else null,
+                                userAnchor = conversation.messageNodes.lastOrNull { it.role == MessageRole.USER }?.id,
+                                canContinue = canInsert(),
+                                onContinue = { notice, text, claim ->
+                                    vm.sendDevelopmentNotice(notice, text) {
+                                        reviewLifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
+                                            canInsert() && claim()
+                                    }
+                                },
                                 permitted = vm::canReviewDevelopment,
                             )
                             me.rerere.rikkahub.ui.pages.extension.WorkspaceAgentRequestDialogs(

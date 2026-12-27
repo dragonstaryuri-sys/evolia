@@ -364,6 +364,8 @@ internal class WorkspaceService(
         pending.value -= request.id
         if (!accept) {
             request.recordState("declined")
+            notifyDecision(DevelopmentNotice(request.owner, request.epoch, request.requestId, "takeover", "declined",
+                nowMs(), request.rev))
             return@locked true
         }
         if (request.expires <= nowMs() || request.epoch != currentEpoch()) return@locked false
@@ -375,6 +377,8 @@ internal class WorkspaceService(
         invalidate(request.id)
         disk.bind(WorkspaceTask(request.owner, request.id, request.rev, checkNotNull(snapshot.meta.fileDigest)))
         request.recordState("approved")
+        notifyDecision(DevelopmentNotice(request.owner, request.epoch, request.requestId, "takeover", "approved",
+            nowMs(), request.rev))
         true
     }
 
@@ -402,7 +406,7 @@ internal class WorkspaceService(
                 clean(id)
             }
         }
-        invalidate(id)
+        invalidate(id, keepOfflineTests = agent != null && before != null)
         if (agent != null && before != null) writtenByAgent.value += id to next.rev
     }
 
@@ -737,12 +741,31 @@ internal class WorkspaceService(
             val key = exportKey(request.owner, request.appId, request.version)
             try {
                 disk.recordDecision(key, HostDecisionReceipt(request.id, result, request.expires))
+                notifyDecision(DevelopmentNotice(request.owner, request.epoch, request.id, "request_export", result, nowMs()))
             } catch (_: IOException) {
                 // Android may already have written the document. Leave the prior outcome_unknown receipt.
             } catch (_: WorkspaceException) {
                 // Missing evidence must never turn into an export success.
             }
         }
+    }
+
+    private val noticeQueue = MutableStateFlow<List<DevelopmentNotice>>(emptyList())
+    val notices = noticeQueue.asStateFlow()
+
+    @Synchronized
+    private fun notifyDecision(notice: DevelopmentNotice) {
+        noticeQueue.value = (noticeQueue.value.filter {
+            it.request != notice.request && it.atMs + DECISION_TTL_MS > notice.atMs
+        } + notice).takeLast(32)
+    }
+
+    /** Atomic UI claim, including competing compositions during navigation. Never replay after restart. */
+    @Synchronized
+    fun takeNotice(notice: DevelopmentNotice, recipient: WorkspaceOwner, epoch: Long): Boolean {
+        if (notice.owner != recipient || notice.epoch != epoch || noticeQueue.value.none { it === notice }) return false
+        noticeQueue.value = noticeQueue.value.filterNot { it === notice }
+        return nowMs() < notice.atMs + DECISION_TTL_MS
     }
 
     private val reviewQueue = MutableStateFlow<Map<String, WorkspaceReview>>(emptyMap())
@@ -753,8 +776,13 @@ internal class WorkspaceService(
         review.install && reviewQueue.value[review.draft] === review && review.expires > nowMs() &&
             !dirty.containsValue(review.draft) && permitted()
 
-    private fun testIds(index: CandidateIndex) = runs.values.map { it.report }
-        .filter { it.candidate == index.id }.map { it.runId }
+    private val offlineTests = OfflineToolEvidence()
+
+    private fun reportsFor(index: CandidateIndex, epoch: Long): List<ToolRun> =
+        offlineTests.applicable(index, task(index.draft), epoch) +
+            runs.values.map { it.report }.filter { it.candidate == index.id }
+
+    private fun testIds(index: CandidateIndex, epoch: Long) = reportsFor(index, epoch).map { it.runId }
 
     suspend fun requestReview(
         id: String, rev: Long, candidate: String?, agent: WorkspaceRequest,
@@ -773,7 +801,7 @@ internal class WorkspaceService(
         if (privateTest != null) {
             workspaceCheck(candidate == null && privateTest.cases.size == 1 && DraftToolTests.valid(privateTest.cases),
                 WorkspaceError.INVALID_MANIFEST)
-            workspaceCheck(coverage(check).sections["tool:${privateTest.tool}"] == "PASS", WorkspaceError.TEST_REQUIRED)
+            workspaceCheck(coverage(check, agent.epoch).sections["tool:${privateTest.tool}"] == "PASS", WorkspaceError.TEST_REQUIRED)
         } else if (candidate == null) workspaceCheck(manifest.frontend != null, WorkspaceError.INVALID_MANIFEST)
         else {
             workspaceCheck(candidate == check.index.id, WorkspaceError.CONTENT_CHANGED)
@@ -783,7 +811,7 @@ internal class WorkspaceService(
             installed(base)?.dir?.let(disk::manifest) ?: throw WorkspaceException(WorkspaceError.BASE_CHANGED)
         }
         privateTest?.let { it.access.check(manifest, it.tool, previous) }
-        val installCoverage = if (candidate != null) coverage(check) else null
+        val installCoverage = if (candidate != null) coverage(check, agent.epoch) else null
         if (reviewRef != null) {
             workspaceCheck(installCoverage?.reviewRef(check.index.id) == reviewRef &&
                 retireSuites.isEmpty() && exemptions.isEmpty(), WorkspaceError.TEST_REQUIRED)
@@ -791,19 +819,21 @@ internal class WorkspaceService(
         val retired = if (reviewRef == null) retireSuites else checkNotNull(installCoverage).missingSuites
         val exempt = if (reviewRef == null) exemptions else checkNotNull(installCoverage).missingScenarios
         val request = WorkspaceReview(task(id), agent.epoch, nowMs() + DECISION_TTL_MS,
-            candidate != null, check, manifest, previous,
+            candidate != null, check, manifest, previous, requester = agent.owner,
             changes = installCoverage?.forInstall(retired, exempt).orEmpty(),
             retireSuites = retired.toSet(), exemptions = exempt.toSet(),
             evidence = installCoverage?.evidence.orEmpty(),
             differences = installCoverage?.differences.orEmpty(),
+            obsoleteHints = installCoverage?.obsoleteHints.orEmpty(),
             trials = trials, simulated = runs.values.map { it.report }
                 .filter { it.candidate == check.index.id && it.simulated }
                 .map { if (it.frontend) "frontend" else it.tool }.toSet(),
-            runs = testIds(check.index), privateTest = privateTest)
+            runs = testIds(check.index, agent.epoch), privateTest = privateTest)
         if (privateTest != null) disk.checkTrialCapacity(request)
         val old = reviewQueue.value[id]
         if (old != null && old.epoch == agent.epoch && old.expires > nowMs() && old.task == request.task) {
-            workspaceCheck(request.copy(id = old.id, expires = old.expires) == old,
+            // An identical request from a second chat may observe the pending review, never retarget it.
+            workspaceCheck(request.copy(id = old.id, expires = old.expires, requester = old.requester) == old,
                 WorkspaceError.REVIEW_REQUIRED)
             return@locked old
         }
@@ -828,7 +858,10 @@ internal class WorkspaceService(
     private fun finishReview(review: WorkspaceReview, state: String, availability: String? = null) {
         if (reviewQueue.value[review.draft] == review) {
             reviewQueue.value -= review.draft
-            disk.record(review.receipt(state, availability))
+            val now = nowMs()
+            disk.record(review.receipt(state, availability).copy(completedAtMs = now))
+            notifyDecision(DevelopmentNotice(review.requester, review.epoch, review.id, review.operation, state,
+                now, review.index.rev, availability))
         }
     }
 
@@ -845,7 +878,7 @@ internal class WorkspaceService(
         val agent = WorkspaceRequest(review.task.owner, "review", review.id, review.epoch, permitted)
         val snapshot = authorized(id, agent)
         workspaceCheck(task(id) == review.task && candidates.current(snapshot) == review.checked &&
-            testIds(review.index) == review.runs, WorkspaceError.CONTENT_CHANGED)
+            testIds(review.index, review.epoch) == review.runs, WorkspaceError.CONTENT_CHANGED)
         workspaceCheck(id !in testing, WorkspaceError.RUN_IN_PROGRESS)
         return snapshot
     }
@@ -861,6 +894,10 @@ internal class WorkspaceService(
         val current = authorized(id, WorkspaceRequest(review.task.owner, "feedback", review.id, review.epoch, permitted))
         candidates.current(current)?.index == review.index && permitted()
     }
+
+    fun resumePreview(review: WorkspaceReview, permitted: () -> Boolean): Boolean =
+        !review.install && review.privateTest == null && reviewQueue.value[review.draft] === review &&
+            review.expires > nowMs() && permitted() && pageEngine?.resumePreview(review.index.id) == true
 
     /** User gestures only. Keep the checked copy alive during preview, without holding the writer lock. */
     suspend fun preview(review: WorkspaceReview, permitted: () -> Boolean) = withContext(Dispatchers.IO) {
@@ -955,8 +992,9 @@ internal class WorkspaceService(
         var attempted = false
         try {
             val snapshot = verifyReview(review, permitted)
-            val currentTests = coverage(review.checked)
+            val currentTests = coverage(review.checked, review.epoch)
             workspaceCheck(currentTests.evidence == review.evidence && currentTests.differences == review.differences &&
+                currentTests.obsoleteHints == review.obsoleteHints &&
                 disk.trials(review.index) == review.trials &&
                 review.trials.none { it.state == "assertion_failed" } &&
                 currentTests.forInstall(review.retireSuites, review.exemptions) == review.changes, WorkspaceError.TEST_REQUIRED)
@@ -1035,9 +1073,8 @@ internal class WorkspaceService(
         val current = authorized(id, agent)
         current.expect(rev)
         if (!current.offlineOnly()) return@locked emptyList()
-        val candidate = candidates.current(current)?.index?.id
-        val live = runs.values.filter { it.draft == id && it.report.candidate == candidate }
-            .map { it.report.suite }.toSet()
+        val candidate = candidates.current(current)?.takeIf { it.level == CheckLevel.PASS || it.level == CheckLevel.WARN }
+        val live = candidate?.let { reportsFor(it.index, agent.epoch).map { run -> run.suite }.toSet() }.orEmpty()
         val archive = disk.testArchive(id)
         archive.recent.asReversed().map { it.report }.distinctBy { it.suite }
             .filterNot { it.suite in live }
@@ -1128,6 +1165,7 @@ internal class WorkspaceService(
                             pending.task != task(id), WorkspaceError.REVIEW_REQUIRED)
                     }
                     lease = candidates.acquire(snapshot)
+                    offlineTests.start(id, suite)
                     reviewQueue.value -= id
                     testing.add(id)
                     task(id)
@@ -1156,18 +1194,23 @@ internal class WorkspaceService(
                     current.expect(rev)
                     val checked = candidates.current(current)
                     workspaceCheck(task(id) == target && checked?.index == held.index, WorkspaceError.CONTENT_CHANGED)
-                    val before = coverage(checkNotNull(checked))
+                    val before = coverage(checkNotNull(checked), agent.epoch)
+                    val manifest = checkNotNull(current.manifest)
                     val report = outcome.copy(suite = suite, fingerprint = fingerprint,
                         replayKey = if (synthetic == null && current.offlineOnly() && rerunId == null)
                             replayKey(id, agent, outcome.runId, suite, fingerprint) else null,
                         replayOrigin = rerunId,
                         comparison = compareInputs(cases, steps, synthetic, disk.comparison(id)))
-                    disk.saveTestArchive(id, disk.testArchive(id).append(rev, report))
+                    val archive = disk.testArchive(id).append(rev, report)
+                    disk.saveTestArchive(id, archive)
+                    if (suite !in archive.required) {
+                        offlineTests.remember(held.index, target, agent.epoch, manifest, report)
+                    }
                     runs[agent.invocation] = RecordedRun(id, input, report)
                     // Keep memory bounded even when an agent repeatedly exercises one candidate.
                     // Archived records are for inspection only. Eviction can never turn a failure into PASS.
                     if (runs.size > 512) runs.remove(runs.keys.first())
-                    val after = coverage(checked)
+                    val after = coverage(checked, agent.epoch)
                     val feedback = report.copy(delta = CoverageDelta(
                         before.missingScenarios - after.missingScenarios, after.missingScenarios, after.missingSuites.size,
                     ))
@@ -1195,7 +1238,8 @@ internal class WorkspaceService(
     private val sources = mutableMapOf<String, AssetSource>()
 
     private fun task(id: String) = disk.task(id) ?: throw WorkspaceException(WorkspaceError.DENIED)
-    private fun invalidate(id: String) {
+    private fun invalidate(id: String, keepOfflineTests: Boolean = false) {
+        if (!keepOfflineTests) offlineTests.forget(id)
         pending.value -= id
         reviewQueue.value -= id
         runs.values.removeAll { it.draft == id }
@@ -1310,14 +1354,14 @@ internal class WorkspaceService(
         val current = authorized(id, agent)
         val checked = candidates.current(current)
         val runnable = checked?.takeIf { it.level == CheckLevel.PASS || it.level == CheckLevel.WARN }
-        val tests = runnable?.let { coverage(it) } ?: disk.testArchive(id).pending()
+        val tests = runnable?.let { coverage(it, agent.epoch) } ?: disk.testArchive(id).pending()
         val trials = checked?.let { disk.trials(it.index) }.orEmpty()
         WorkspaceStatus(current, available(id, agent), checked,
             tests?.copy(pendingTrials = trials.any { it.needsReview }), trials)
     }
 
-    private fun coverage(checked: CandidateResult): TestCoverage {
-        val reports = runs.values.map { it.report }.filter { it.candidate == checked.index.id }
+    private fun coverage(checked: CandidateResult, epoch: Long): TestCoverage {
+        val reports = reportsFor(checked.index, epoch)
         val dir = disk.dir(checked.index.draft)
         val manifest = disk.manifest(dir) ?: throw WorkspaceException(WorkspaceError.INVALID_MANIFEST)
         val tools = ManifestValidator.resolveTools(manifest) { path ->
@@ -1384,7 +1428,7 @@ internal class WorkspaceService(
     }
 
     companion object {
-        private const val DECISION_TTL_MS = 10 * 60 * 1000L
+        const val DECISION_TTL_MS = 10 * 60 * 1000L
         const val AGENT_TEXT_BYTES = 8192
     }
 }
