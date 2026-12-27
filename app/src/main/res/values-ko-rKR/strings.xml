@@ -1134,7 +1134,7 @@
   <string name="extension_delete_draft_title">드래프트 삭제</string>
   <string name="extension_delete_draft_text">드래프트 \"%1$s\"(v%2$s)을(를) 삭제할까요? 설치되지 않은 개발 내용은 사라집니다.</string>
   <string name="extension_uninstall_title">확장 제거</string>
-  <string name="extension_uninstall_text">"%1$s"을(를) 제거할까요?</string>
+  <string name="extension_uninstall_text">"%1$s"을(를) 제거할까요? 제거하면 확장 패키지가 삭제되어 코드를 더 이상 보거나 복구할 수 없습니다. 보관하려면 먼저 확장 패키지를 내보내거나 "새 버전 개발"을 선택해 볼 수 있는 초안 사본을 남기세요.</string>
   <string name="extension_missing_uninstall">%1$s(%2$s)을(를) 제거하시겠습니까? 설치 패키지가 없습니다. 원본 패키지를 확인해야 보관된 데이터를 다시 사용할 수 있습니다. 확인할 수 없으면 기록은 분리된 상태로 유지됩니다.</string>
   <string name="extension_retained_title">제거된 확장 프로그램의 보관 데이터</string>
   <string name="extension_retained_row">%1$s · 기록 %2$d개</string>

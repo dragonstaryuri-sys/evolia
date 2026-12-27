@@ -896,7 +896,7 @@
   <string name="extension_delete_draft_title">下書きを削除</string>
   <string name="extension_delete_draft_text">下書き「%1$s」（v%2$s）を削除しますか？未インストールの開発内容は失われます。</string>
   <string name="extension_uninstall_title">拡張をアンインストール</string>
-  <string name="extension_uninstall_text">「%1$s」をアンインストールしますか？</string>
+  <string name="extension_uninstall_text">「%1$s」をアンインストールしますか？アンインストールすると拡張パッケージが削除され、コードは表示・復元できなくなります。保持するには、先に拡張パッケージをエクスポートするか、「新バージョンを開発」を選んで閲覧可能な下書きコピーを残してください。</string>
   <string name="extension_missing_uninstall">「%1$s」（%2$s）をアンインストールしますか？ パッケージが見つかりません。元のパッケージを検証できるまで、保存したデータは切り離されたままになります。</string>
   <string name="extension_retained_title">アンインストールした拡張機能の保存データ</string>
   <string name="extension_retained_row">%1$s · %2$d 件</string>

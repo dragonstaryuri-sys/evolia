@@ -2610,7 +2610,7 @@ It will show here once you play an episode</string>
   <string name="extension_delete_draft_title">Delete draft</string>
   <string name="extension_delete_draft_text">Delete draft \"%1$s\" (v%2$s)? Draft content not installed will be lost.</string>
   <string name="extension_uninstall_title">Uninstall extension</string>
-  <string name="extension_uninstall_text">Uninstall \"%1$s\"?</string>
+  <string name="extension_uninstall_text">Uninstall \"%1$s\"? The extension package will be deleted, and its code will no longer be viewable or recoverable. To keep it, export the extension package first or choose \"Develop new version\" to keep a viewable draft copy.</string>
   <string name="extension_missing_uninstall">Uninstall %1$s (%2$s)? The package is missing. Saved data can only be reconnected after verifying the original package. If it cannot be verified, the records will remain separate.</string>
   <string name="extension_retained_title">Data from uninstalled extensions</string>
   <string name="extension_retained_row">%1$s · Records (%2$d)</string>

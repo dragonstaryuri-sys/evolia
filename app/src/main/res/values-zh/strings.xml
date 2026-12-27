@@ -2594,7 +2594,7 @@ Agent 保存的未发布节目会出现在这里</string>
   <string name="extension_delete_draft_title">删除草稿</string>
   <string name="extension_delete_draft_text">确定删除草稿「%1$s」（v%2$s）吗？未安装的开发内容将丢失。</string>
   <string name="extension_uninstall_title">卸载扩展</string>
-  <string name="extension_uninstall_text">是否卸载「%1$s」？</string>
+  <string name="extension_uninstall_text">是否卸载「%1$s」？卸载后扩展包会被删除，代码将无法查看或恢复；如需保留请先导出扩展包，或选择「开发新版本」保留可查看的草稿副本。</string>
   <string name="extension_missing_uninstall">卸载「%1$s」（%2$s）？安装包缺失，保留的数据只有在核实原包后才能恢复使用。无法核实时，记录会保持隔离。</string>
   <string name="extension_retained_title">已卸载扩展保留的数据</string>
   <string name="extension_retained_row">%1$s · %2$d 条记录</string>

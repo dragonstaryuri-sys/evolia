@@ -884,7 +884,7 @@
   <string name="extension_delete_draft_title">Удалить черновик</string>
   <string name="extension_delete_draft_text">Удалить черновик «%1$s» (v%2$s)? Содержимое, не установленное из черновика, будет потеряно.</string>
   <string name="extension_uninstall_title">Удалить расширение</string>
-  <string name="extension_uninstall_text">Удалить «%1$s»?</string>
+  <string name="extension_uninstall_text">Удалить «%1$s»? После удаления пакет расширения будет удалён, а его код больше нельзя будет просмотреть или восстановить. Чтобы сохранить его, сначала экспортируйте пакет расширения или выберите «Новая версия», чтобы сохранить доступную для просмотра копию черновика.</string>
   <string name="extension_missing_uninstall">Удалить %1$s (%2$s)? Пакет отсутствует. Сохранённые данные останутся изолированными, пока не удастся проверить исходный пакет.</string>
   <string name="extension_retained_title">Данные удалённых расширений</string>
   <string name="extension_retained_row">%1$s · записей %2$d</string>

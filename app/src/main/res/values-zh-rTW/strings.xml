@@ -1035,7 +1035,7 @@ Agent 保存的未發佈節目會出現在這裡</string>
   <string name="extension_delete_draft_title">刪除草稿</string>
   <string name="extension_delete_draft_text">確定刪除草稿「%1$s」（v%2$s）嗎？未安裝的開發內容將遺失。</string>
   <string name="extension_uninstall_title">解除安裝擴充</string>
-  <string name="extension_uninstall_text">是否解除安裝「%1$s」？</string>
+  <string name="extension_uninstall_text">是否解除安裝「%1$s」？解除安裝後擴充套件會被刪除，程式碼將無法查看或恢復；如需保留請先匯出擴充套件，或選擇「開發新版本」保留可查看的草稿副本。</string>
   <string name="extension_missing_uninstall">解除安裝「%1$s」（%2$s）？安裝套件遺失，保留的資料須驗證原套件後才能恢復使用。無法驗證時，記錄會保持隔離。</string>
   <string name="extension_retained_title">已解除安裝的擴充功能所保留的資料</string>
   <string name="extension_retained_row">%1$s · %2$d 筆記錄</string>
