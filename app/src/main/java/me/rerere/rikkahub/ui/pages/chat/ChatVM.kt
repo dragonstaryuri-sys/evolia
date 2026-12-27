@@ -533,7 +533,9 @@ class ChatVM(
 
     internal fun canReviewDevelopment(owner: me.rerere.rikkahub.data.extensions.WorkspaceOwner, epoch: Long): Boolean {
         val id = _currentActiveId.value
-        return id.toString() == owner.conversation && isConversationLoaded.value &&
+        // 归属已提升到主助手级（2026-12-26 仓库决定）：审阅弹窗跟随当前会话，
+        // 不再要求与草稿最初绑定的会话一致。
+        return isConversationLoaded.value &&
             currentChatModel.value?.abilities?.contains(me.rerere.ai.provider.ModelAbility.TOOL) == true &&
             chatService.canReviewDevelopment(id, owner.assistant, epoch)
     }

@@ -7,12 +7,6 @@ import java.util.UUID
 
 internal enum class FileAction { COPY, MOVE, DELETE, ASSET }
 
-internal data class FileDecision(
-    val draft: String, val task: WorkspaceTask, val epoch: Long, val action: FileAction, val path: String,
-    val input: String, val expires: Long, val id: String = UUID.randomUUID().toString(),
-    val sourceAlias: String? = null,
-)
-
 /** The host label is entered explicitly, never inferred from a URI, sandbox path or document name. */
 internal fun validAssetLabel(label: String) = label.length <= 24 &&
     label.all { it.isLetterOrDigit() || it in " -_" }

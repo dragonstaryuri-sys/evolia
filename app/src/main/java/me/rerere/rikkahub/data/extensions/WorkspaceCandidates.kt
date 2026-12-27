@@ -15,7 +15,7 @@ import java.util.UUID
 
 internal data class WorkspaceStatus(
     val snapshot: WorkspaceSnapshot, val assets: List<AssetSource>,
-    val checked: CandidateResult?, val decision: FileDecision?, val decisionState: String?,
+    val checked: CandidateResult?,
     val tests: TestCoverage?, val trials: List<TrialEvidence> = emptyList(),
 )
 

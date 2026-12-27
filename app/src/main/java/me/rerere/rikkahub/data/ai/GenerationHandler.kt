@@ -943,8 +943,7 @@ class GenerationHandler(
                     results += result
                     val receipt = result.content as? JsonObject
                     if (receipt?.get("status") == JsonPrimitive("pending") ||
-                        (receipt?.get("progress") as? JsonObject)?.get("next") in
-                            setOf(JsonPrimitive("wait_for_editor"), JsonPrimitive("wait_for_user"))) {
+                        (receipt?.get("progress") as? JsonObject)?.get("next") == JsonPrimitive("wait_for_user")) {
                         waitingForDecision = true
                         toolPhase = ToolPhase.FORCE_FINAL
                     }

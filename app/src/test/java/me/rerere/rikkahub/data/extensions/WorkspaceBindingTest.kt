@@ -18,8 +18,8 @@ class WorkspaceBindingTest {
     @get:Rule val temp = TemporaryFolder()
     private val chat = Uuid.random()
     private fun service() = WorkspaceService(File(temp.root, "drafts"), File(temp.root, "private"), { null })
-    private fun actor(conversation: Uuid = chat) =
-        WorkspaceRequest(WorkspaceOwner("main", conversation.toString()), "turn", Uuid.random().toString(), 1) { true }
+    private fun actor(conversation: Uuid = chat, assistant: String = "main") =
+        WorkspaceRequest(WorkspaceOwner(assistant, conversation.toString()), "turn", Uuid.random().toString(), 1) { true }
 
     private suspend fun fails(code: WorkspaceError, action: suspend () -> Any?) {
         val failure = runCatching { action() }.exceptionOrNull()
@@ -62,13 +62,14 @@ class WorkspaceBindingTest {
         val ws = service()
         val id = ws.create("Bound", "tool", agent = actor()).id
         val original = checkNotNull(ws.observeBinding(id).first())
-        val recipient = Uuid.random()
-        fails(WorkspaceError.TAKEOVER_REQUIRED) { ws.open(id, actor(recipient), true) }
+        // 不同主助手需要接管；同一主助手的其他会话直接共享（2026-12-26 仓库决定）。
+        val recipient = actor(Uuid.random(), assistant = "second")
+        fails(WorkspaceError.TAKEOVER_REQUIRED) { ws.open(id, recipient, true) }
         assertTrue(ws.decide(ws.requests.value.getValue(id), true) { 1L })
         val transferred = checkNotNull(ws.observeBinding(id).first())
         assertEquals(original.rev, transferred.rev)
         assertFalse(ws.releaseDeletedConversation(original) { null })
-        ws.write(id, "notes.txt", "agent", 1, actor(recipient))
+        ws.write(id, "notes.txt", "agent", 1, recipient)
         assertFalse(ws.releaseDeletedConversation(transferred) { null })
         val current = checkNotNull(ws.observeBinding(id).first())
         val editor = ws.editor(id)
@@ -77,7 +78,11 @@ class WorkspaceBindingTest {
         assertEquals(current, ws.observeBinding(id).first())
         editor.close()
         ws.write(id, "notes.txt", "manual", 2)
-        assertEquals(DraftBinding.Manual, ws.draftBinding(id) { error("no lookup") }.first())
+        // 人工保存不再解除助手绑定，任务跟随新修订与摘要。
+        val afterManual = checkNotNull(ws.observeBinding(id).first())
+        assertEquals(3L, afterManual.rev)
+        assertEquals(transferred.owner, afterManual.owner)
+        assertEquals(DraftBinding.Bound(afterManual, "Chat"), ws.draftBinding(id) { flowOf("Chat") }.first())
         assertFalse(ws.releaseDeletedConversation(current) { null })
     }
 }

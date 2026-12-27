@@ -71,7 +71,7 @@ internal object DevSdkHelp {
             "asset(draft,rev,path,source_ref)"),
     )
     val limits = mapOf(
-        "status" to "Use status(draft) for preview, install, tests and file decisions. Only takeover uses status(request_id). status(app_id,version) only checks export. Read review.state. " +
+        "status" to "Use status(draft) for preview, install and tests. Only takeover uses status(request_id). status(app_id,version) only checks export. Read review.state. " +
             "review.availability_at_install=NOT_SELECTED: $notSelected Never retry outcome_unknown. Page tests with the returned cursor for the same draft. history maps suite IDs to report run IDs, preserving the first failure.",
         "request_export" to "Use discover(scope=export) and the installed version only. End turn on pending. User chooses modification policy and destination. Later check status(app_id,version). Never retry outcome_unknown.",
         "preview" to "Request offline user preview of checked page. No test credit. On pending end the turn and await feedback.",
@@ -101,9 +101,9 @@ internal object DevSdkHelp {
         "write" to "Max 8192 UTF-8 bytes per write. Escape newlines inside content as \\n in JSON. A literal newline inside the string is rejected. " +
             "For long files write the first part, then use append:true with only the next fragment (no implicit newline, no manifest append). Split HTML, CSS and JS. Serialize edits using the returned rev, then check again. Never change app_id or extension_type.",
         "patch" to "old must match exactly once, including overlapping matches. Empty new removes the match.",
-        "asset" to "Use status.assets. Replacing nonempty files requires a user decision.",
+        "asset" to "Use status.assets. Replacing an existing file applies directly at the current revision.",
         "copy" to "Single file only. Destination must not exist.",
         "move" to "Single file only. Destination must not exist.",
-        "delete" to "No manifest or directory. Nonempty files need confirmation. Retry only after user approval.",
+        "delete" to "No manifest or directory. Delete applies directly on a draft owned by this assistant; keep rev current.",
     )
 }

@@ -14,7 +14,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
-import me.rerere.rikkahub.BuildConfig
 import me.rerere.rikkahub.data.ai.tools.python.PythonWorkerClient
 import java.io.IOException
 import kotlin.uuid.Uuid
@@ -25,7 +24,9 @@ class DevAccessStore internal constructor(store: DataStore<Preferences>?) : Loca
         private const val FILE = "extension_development.preferences_pb"
 
         fun forApp(context: Context): DevAccessStore {
-            val verified = BuildConfig.DEBUG && runCatching { PythonWorkerClient(context).available() }.getOrDefault(false)
+            // Release 同样注册扩展开发入口（2026-12-26 仓库决定）：保留 Python 服务可用性检查，
+            // 检查不过仍返回空 store（runtimeReady=false），下游设置入口/工具/按钮全部不出现。
+            val verified = runCatching { PythonWorkerClient(context).available() }.getOrDefault(false)
             if (!verified) return DevAccessStore(null)
             return DevAccessStore(PreferenceDataStoreFactory.create { File(context.noBackupFilesDir, FILE) })
         }

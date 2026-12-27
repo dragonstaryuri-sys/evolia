@@ -21,9 +21,9 @@ import java.util.UUID
 internal enum class WorkspaceError {
     DENIED, NOT_FOUND, INVALID_PATH, INVALID_MANIFEST, BASE_CHANGED, REV_CONFLICT, EDITOR_BUSY,
     TAKEOVER_REQUIRED, RECOVERY_REQUIRED, QUOTA_EXCEEDED, INVOCATION_CONFLICT, NOT_TEXT, IO_ERROR,
-    TAKEOVER_BUSY, AMBIGUOUS_TARGET, CONFIRMATION_BUSY,
+    TAKEOVER_BUSY, AMBIGUOUS_TARGET,
     CHECK_REQUIRED, TEST_REQUIRED, REVIEW_REQUIRED, RUNTIME_UNAVAILABLE, RUN_IN_PROGRESS,
-    INVALID_CURSOR, NO_UNIQUE_MATCH, INVALID_SOURCE, CONFIRMATION_REQUIRED, CONTENT_CHANGED,
+    INVALID_CURSOR, NO_UNIQUE_MATCH, INVALID_SOURCE, CONTENT_CHANGED,
 }
 
 internal class WorkspaceException(
@@ -280,7 +280,7 @@ internal class WorkspaceDisk(
     fun forgetSuites(id: String) = remove(regressions(id))
     private fun receiptFile(invocation: String) = File(local, "receipts/$invocation.json")
     private fun pointer(owner: WorkspaceOwner) =
-        File(local, "active/${workspaceKey(owner.assistant, owner.conversation)}.json")
+        File(local, "active/${workspaceKey(owner.assistant)}.json")
 
     // Changes of ownership (including takeover and journal recovery) need not change the file revision.
     val bindingChanges = MutableStateFlow(0L)
@@ -426,7 +426,13 @@ internal class WorkspaceDisk(
         val dir = dir(change.draft)
         saveMeta(dir, change.next)
         checkpoint("metadata")
-        if (change.task == null) unbind(change.draft) else bind(change.task)
+        if (change.task != null) bind(change.task) else {
+            // 人工编辑器写入不解除助手信任绑定（2026-12-26 仓库决定），而是推进绑定到新修订与摘要，
+            // 保证 agent 后续按新 rev 继续工作；未绑定草稿保持未绑定。
+            task(change.draft)?.let {
+                bind(it.copy(rev = change.next.rev, digest = checkNotNull(change.next.fileDigest)))
+            }
+        }
         change.receipt?.let { record(it) }
         remove(intent(change.draft))
     }

@@ -42,9 +42,10 @@ class ExtensionDevWorkspaceTest {
         val ref = """"draft":${created.getValue("draft")}"""
         assertEquals(JsonPrimitive(1), created["rev"])
         val other = session(Uuid.random())
-        assertEquals(JsonPrimitive("DENIED"), call(other, "x", "status", ref)["code"])
-        assertEquals(JsonPrimitive("TAKEOVER_REQUIRED"), call(other, "y", "open", ref)["code"])
-        assertEquals(JsonPrimitive("DENIED"), call(other, "z", "read", """$ref,"path":"manifest.json"""")["code"])
+        // 同一主助手的其他会话可直接继续该草稿（归属助手级，2026-12-26 仓库决定）。
+        assertEquals(JsonPrimitive(1), call(other, "x", "status", ref)["rev"])
+        assertEquals(JsonPrimitive(1), call(other, "y", "open", ref)["rev"])
+        assertNull(call(other, "z", "read", """$ref,"path":"manifest.json"""")["code"])
         val fields = """$ref,"path":"README.md","content":"safe","rev":1"""
         val saved = call(dev, "save", "write", fields)
         assertEquals(JsonPrimitive(2), saved["rev"])
@@ -358,13 +359,12 @@ class ExtensionDevWorkspaceTest {
         assertNull(read["content"])
         assertEquals(JsonPrimitive(3), call(dev, "c", "copy", """$ref,"rev":2,"path":"a.png","to":"b.png"""")["rev"])
         assertEquals(JsonPrimitive(4), call(dev, "m", "move", """$ref,"rev":3,"path":"b.png","to":"c.png"""")["rev"])
-        val pending = call(dev, "d", "delete", """$ref,"rev":4,"path":"c.png"""")
-        assertEquals(JsonPrimitive("pending"), pending["status"])
-        assertEquals(JsonPrimitive(workspace.decisions.value.getValue(id).id), pending["request_id"])
-        val result = call(dev, "check", "check", """$ref,"rev":4""")
+        val deleted = call(dev, "d", "delete", """$ref,"rev":4,"path":"c.png"""")
+        assertEquals(JsonPrimitive(5), deleted["rev"])
+        val result = call(dev, "check", "check", """$ref,"rev":5""")
         assertEquals(JsonPrimitive("NOT_RUN"), result["level"])
         assertEquals(2, result.getValue("required_tests").jsonArray.size)
-        assertTrue(call(dev, "ls", "list", ref).getValue("files").jsonArray.size >= 6)
+        assertEquals(5, call(dev, "ls", "list", ref).getValue("files").jsonArray.size)
         val matches = call(dev, "find", "search", """$ref,"query":"my_tool"""")
         assertTrue(matches.getValue("matches").jsonArray.isNotEmpty())
     }

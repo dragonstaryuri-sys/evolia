@@ -116,7 +116,6 @@ internal fun WorkspaceStatus.progress(receipt: ReviewReceipt?, runtime: Boolean)
     val tests = this@progress.tests
     val hardFailure = trials.any { it.state == "assertion_failed" }
     val (state, next) = when {
-        decisionState == "pending" -> "file_pending" to "wait_for_editor"
         decision?.state in setOf("pending", "awaiting_data_decision") -> "review_pending" to "wait_for_user"
         receipt?.state == "outcome_unknown" -> "outcome_unknown" to "verify_manually_do_not_retry"
         decision?.state in setOf("declined", "expired", "interrupted", "revoked") ->
@@ -132,14 +131,6 @@ internal fun WorkspaceStatus.progress(receipt: ReviewReceipt?, runtime: Boolean)
     }
     put("state", state)
     put("next", next)
-    // A refusal concerns only this file operation. It cannot replace test gaps or an
-    // installation decision for the unchanged candidate. Keep the refusal explicit.
-    if (decisionState == "declined") {
-        put("file_decision", "declined")
-        put("file_next", "do_not_retry_without_new_consent")
-    } else if (decisionState == "pending") {
-        put("hint", "File decision pending. Ask the user to confirm or decline in Extension Center > Drafts > editor. Chat text alone cannot resolve it.")
-    }
     if (tests != null && runtime) {
         put("missing_count", tests.missingSuites.size + tests.missingScenarios.size)
         if (tests.reviewChanges.isNotEmpty()) put("replacements_for_user", tests.reviewChanges.size)
@@ -488,15 +479,6 @@ internal suspend fun executeWorkspaceOp(
                     put("missing_suites", JsonArray(gaps.map { JsonPrimitive(it) }))
                     if (gaps.isNotEmpty()) put("failed_suites", JsonArray(gaps.map(tests::failureSummary)))
                     put("truncated", offset + 8 < total)
-                })
-            }
-            status?.decision?.let { request ->
-                put("decision", buildJsonObject {
-                    put("request_id", request.id)
-                    put("state", status.decisionState)
-                    put("op", request.action.name.lowercase())
-                    put("path", request.path)
-                    request.sourceAlias?.let { put("source_alias", it) }
                 })
             }
             if (status != null) put("assets", buildJsonArray {

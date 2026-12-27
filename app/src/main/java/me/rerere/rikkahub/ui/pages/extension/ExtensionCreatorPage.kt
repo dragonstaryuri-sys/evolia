@@ -272,9 +272,8 @@ private fun DraftEditorScreen(
     }
 
     val requests by creator.workspace.requests.collectAsStateWithLifecycle()
-    val changes by creator.workspace.decisions.collectAsStateWithLifecycle()
     val revisions by creator.workspace.agentRevisions.collectAsStateWithLifecycle()
-    val targetRev = maxOf(revisions[draftId] ?: 0L, requests[draftId]?.rev ?: 0L, changes[draftId]?.task?.rev ?: 0L)
+    val targetRev = maxOf(revisions[draftId] ?: 0L, requests[draftId]?.rev ?: 0L)
     LaunchedEffect(targetRev, draftMeta?.rev, dirty, editor.busy, editor.failure) {
         if (draftMeta != null && targetRev > draftMeta.rev) editor.refreshIfClean()
     }
@@ -306,33 +305,6 @@ private fun DraftEditorScreen(
             text = { Text(stringResource(R.string.workspace_takeover_info, request.owner.conversation, request.rev)) },
             confirmButton = { TextButton(onClick = { decide(true) }) { Text(stringResource(R.string.workspace_allow)) } },
             dismissButton = { TextButton(onClick = { decide(false) }) { Text(stringResource(R.string.workspace_keep)) } },
-        )
-    }
-
-    changes[draftId]?.takeIf { request ->
-        takeover == null && !dirty && !editor.busy && grant.enabled &&
-            grant.mainId?.toString() == request.task.owner.assistant && grant.epoch == request.epoch &&
-            request.task.rev == draftMeta?.rev
-    }?.let { request ->
-        fun decideFile(accept: Boolean) = submit {
-            val decided = creator.workspace.decideFile(request, accept) {
-                access.grant.value.takeIf { it.enabled && it.mainId?.toString() == request.task.owner.assistant }?.epoch
-            }
-            if (!decided) editor.failure = R.string.workspace_conflict
-        }
-        AlertDialog(
-            onDismissRequest = { decideFile(false) },
-            title = { Text(stringResource(if (request.action == FileAction.DELETE)
-                R.string.workspace_delete_request else R.string.workspace_replace_request)) },
-            text = {
-                Column {
-                    Text(stringResource(R.string.workspace_change_info,
-                        request.task.owner.conversation, request.path, request.task.rev))
-                    request.sourceAlias?.let { Text(stringResource(R.string.workspace_asset_source, it)) }
-                }
-            },
-            confirmButton = { TextButton(onClick = { decideFile(true) }) { Text(stringResource(R.string.confirm)) } },
-            dismissButton = { TextButton(onClick = { decideFile(false) }) { Text(stringResource(R.string.workspace_reject)) } },
         )
     }
 

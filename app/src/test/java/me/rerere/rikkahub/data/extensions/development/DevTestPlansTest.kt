@@ -232,7 +232,8 @@ class DevTestPlansTest {
             assertEquals(JsonPrimitive("NOT_FOUND"), restarted.call("test", replay, wrong).body["code"])
         }
         assertEquals(JsonPrimitive("NOT_FOUND"), session(2).call("test", replay, history).body["code"])
-        assertEquals(JsonPrimitive("DENIED"), session(conversation = Uuid.random()).call("test", replay, history).body["code"])
+        // 归属已是主助手级，但历史回执证明仍绑定原会话的消息范围：另一会话没有该历史，只能 NOT_FOUND。
+        assertEquals(JsonPrimitive("NOT_FOUND"), session(conversation = Uuid.random()).call("test", replay, history).body["code"])
         assertEquals(2, calls.get())
         val fresh = restarted.call("test", replay, history).body
         assertEquals(JsonPrimitive("PASS"), fresh["result"])
@@ -356,33 +357,23 @@ class DevTestPlansTest {
         assertEquals(0, pageCalls.get())
     }
 
-    @Test fun decliningFileDeletionDoesNotHideMissingInstallEvidence() = runBlocking {
+    @Test fun trustedDraftDeletionAppliesDirectlyAndMissingInstallEvidenceStillReports() = runBlocking {
         val dev = session()
         val ref = dev.setup()
         val workspace = checkNotNull(dev.workspace)
-        val deletion = dev.call("delete", """$ref,"rev":1,"path":"tools/my_tool.js"""").body
-        assertEquals(JsonPrimitive("CONFIRMATION_REQUIRED"), deletion["code"])
-        val pending = dev.call("status", ref).body.getValue("progress").jsonObject
-        assertEquals(JsonPrimitive("wait_for_editor"), pending["next"])
-        val file = workspace.decisions.value.values.single()
-        assertTrue(workspace.decideFile(file, false) { 1L })
-        val state = dev.call("status", ref).body
-        assertEquals(JsonPrimitive("declined"), state.getValue("decision").jsonObject["state"])
-        val progress = state.getValue("progress").jsonObject
-        assertEquals(JsonPrimitive("testing"), progress["state"])
-        assertEquals(JsonPrimitive("declined"), progress["file_decision"])
-        assertEquals(JsonPrimitive("do_not_retry_without_new_consent"), progress["file_next"])
-        val candidate = state.getValue("check").jsonObject.getValue("candidate_id")
-        dev.call("test", """$ref,"rev":1,${group(42).drop(1).dropLast(1)}""")
-        val denied = dev.call("request_install", """$ref,"rev":1,"candidate_id":$candidate""").body
+        val deletion = dev.call("delete", """$ref,"rev":1,"path":"README.md"""").body
+        assertEquals(JsonPrimitive(2), deletion["rev"])
+        val checked = dev.call("check", """$ref,"rev":2""").body
+        assertEquals(JsonPrimitive("PASS"), checked["level"])
+        val candidate = checked.getValue("candidate_id")
+        dev.call("test", """$ref,"rev":2,${group(42).drop(1).dropLast(1)}""")
+        val denied = dev.call("request_install", """$ref,"rev":2,"candidate_id":$candidate""").body
         assertEquals(JsonPrimitive("TEST_REQUIRED"), denied["code"])
         val evidence = denied.getValue("progress").jsonObject
-        assertEquals(JsonPrimitive("declined"), evidence["file_decision"])
         assertEquals(JsonPrimitive("missing_evidence"), evidence["state"])
         assertTrue("proposal_if_inapplicable" in evidence)
-        assertEquals(JsonPrimitive(1), dev.call("status", ref).body["rev"])
+        assertEquals(JsonPrimitive(2), dev.call("status", ref).body["rev"])
         assertTrue(workspace.reviews.value.isEmpty())
-        assertTrue(workspace.decisions.value.isEmpty())
     }
 
     @Test fun newPassingSuiteCannotHideOriginalFailureOrReplaceItWithoutReview() = runBlocking {

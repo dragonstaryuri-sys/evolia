@@ -98,7 +98,8 @@ class WorkspaceReviewTest {
         })
         fails(WorkspaceError.DENIED) { ws.publish(r, true, { true }) { _, _ -> error("replay") } }
         val restart = service()
-        assertNull(restart.lastReview(r.draft, actor(chat = "two")))
+        assertEquals("installed", restart.lastReview(r.draft, actor(chat = "two"))?.state)
+        assertNull(restart.lastReview(r.draft, WorkspaceRequest(WorkspaceOwner("other", "two"), "turn", "call", 7) { true }))
         val status = executeWorkspaceOp(restart, actor(), "status", buildJsonObject { put("draft", r.draft) })
         assertEquals(JsonPrimitive("installed"), status.getValue("review").jsonObject["state"])
     }

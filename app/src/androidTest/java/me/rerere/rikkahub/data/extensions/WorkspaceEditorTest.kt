@@ -337,42 +337,40 @@ class WorkspaceEditorTest {
         }
     }
 
-    @Test fun cleanRefreshTracksAgentWritesAndPendingRequestsButKeepsConcurrentTyping() = fixture {
+    @Test fun cleanRefreshTracksAgentWritesAndPendingTakeoverButKeepsConcurrentTyping() = fixture {
         val ws = creator.workspace
-        fun actor(call: String, conversation: String = id) =
-            WorkspaceRequest(WorkspaceOwner("main", conversation), "turn", call, 3L) { true }
+        fun actor(call: String, conversation: String = id, assistant: String = "main") =
+            WorkspaceRequest(WorkspaceOwner(assistant, conversation), "turn", call, 3L) { true }
         val draft = ws.create("Ledger", ExtensionType.MINI_APP, agent = actor("create")).id
         withContext(Dispatchers.Main) {
             val editor = DraftEditorState(creator, draft)
             editor.load("README.md")
             ws.write(draft, "README.md", "revised", 1, actor("write"))
-            val pending = runCatching {
-                ws.changeFile(draft, FileAction.DELETE, "README.md", 2, actor("delete"))
-            }.exceptionOrNull()
-            assertEquals(WorkspaceError.CONFIRMATION_REQUIRED, (pending as? WorkspaceException)?.code)
-            val decision = ws.decisions.value.getValue(draft)
             assertTrue(editor.refreshIfClean())
-            assertEquals(decision.task.rev, editor.rev)
+            assertEquals(2L, editor.rev)
             assertEquals("README.md", editor.document?.path)
             assertEquals("revised", editor.text)
-            assertEquals(decision.task, ws.assetTarget(draft, "main", editor.rev))
-            assertTrue(ws.decideFile(decision, false) { 3L })
-            ws.changeFile(draft, FileAction.MOVE, "README.md", 2, actor("move"), to = "notes.md")
-            val takeover = runCatching { ws.open(draft, actor("switch", "other"), true) }.exceptionOrNull()
+            // 同一主助手跨会话删除直接生效，刷新跟进修订与文件回退。
+            ws.changeFile(draft, FileAction.DELETE, "README.md", 2, actor("delete", "other"))
+            assertTrue(editor.refreshIfClean())
+            assertEquals(3L, editor.rev)
+            assertEquals("manifest.json", editor.document?.path)
+            // 不同主助手仍需接管，待决请求进入编辑器刷新跟踪。
+            val takeover = runCatching { ws.open(draft, actor("switch", "other", "other"), true) }.exceptionOrNull()
             assertEquals(WorkspaceError.TAKEOVER_REQUIRED, (takeover as? WorkspaceException)?.code)
             val request = ws.requests.value.getValue(draft)
             assertTrue(editor.refreshIfClean())
             assertEquals(request.rev, editor.rev)
-            assertEquals("manifest.json", editor.document?.path)
             assertTrue(ws.decide(request, false) { 3L })
+            ws.write(draft, "notes.md", "initial", 3, actor("setup"))
             editor.load("notes.md")
-            ws.write(draft, "notes.md", "another update", 3, actor("update"))
+            ws.write(draft, "notes.md", "another update", 4, actor("update"))
             // Start on Main and suspend on IO. The user types before the read can resume on Main.
             val refresh = async(start = CoroutineStart.UNDISPATCHED) { editor.refreshIfClean() }
             editor.edit("local edit")
             assertFalse(refresh.await())
             assertFalse(editor.refreshIfClean())
-            assertEquals(3L, editor.rev)
+            assertEquals(4L, editor.rev)
             assertEquals("local edit", editor.text)
             assertTrue(editor.dirty)
             assertFalse(editor.save())

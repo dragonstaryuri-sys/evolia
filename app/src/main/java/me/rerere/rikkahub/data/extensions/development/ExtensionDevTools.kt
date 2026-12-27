@@ -283,8 +283,7 @@ internal suspend fun handleDevCall(
         if (!dev.permitted()) return reply(devError(DevError.DENIED))
         val conflict = code == WorkspaceError.REV_CONFLICT || code == WorkspaceError.BASE_CHANGED ||
             code == WorkspaceError.TAKEOVER_REQUIRED || code == WorkspaceError.EDITOR_BUSY ||
-            code == WorkspaceError.AMBIGUOUS_TARGET || code == WorkspaceError.TAKEOVER_BUSY ||
-            code == WorkspaceError.CONFIRMATION_BUSY
+            code == WorkspaceError.AMBIGUOUS_TARGET || code == WorkspaceError.TAKEOVER_BUSY
         reply(buildJsonObject {
             put("status", when {
                 failure.requestId != null -> "pending"
@@ -311,16 +310,11 @@ internal suspend fun handleDevCall(
                     else -> "Omit suite_id for new tests. To correct a failure use its exact suite_id with the same tool and page scope."
                 })
             }
-            if (failure.requestId != null && code in setOf(WorkspaceError.TAKEOVER_REQUIRED, WorkspaceError.CONFIRMATION_REQUIRED)) {
-                put("next", "wait_for_editor")
-                put("resume", if (code == WorkspaceError.TAKEOVER_REQUIRED) "status(request_id)" else "status(draft)")
-                put("hint", "End turn. Ask user to open Extensions > Drafts > target editor. " +
-                    (if (code == WorkspaceError.TAKEOVER_REQUIRED) "Check status(request_id). " else "Check status(draft). ") +
-                    "Retry the same operation only after approval. Stop on refusal.")
-            }
-            if (code == WorkspaceError.CONFIRMATION_BUSY) {
-                put("next", "status")
-                put("hint", "Check status(draft). Resolve the first file decision before requesting another.")
+            if (failure.requestId != null && code == WorkspaceError.TAKEOVER_REQUIRED) {
+                put("next", "wait_for_user")
+                put("resume", "status(request_id)")
+                put("hint", "End turn. The takeover dialog opens in the current conversation; the user approves there. " +
+                    "Check status(request_id). Retry the same operation only after approval. Stop on refusal.")
             }
             if (code == WorkspaceError.BASE_CHANGED && args["op"] == JsonPrimitive(DevOperationCatalog.OPEN)) {
                 put("next", "discover")

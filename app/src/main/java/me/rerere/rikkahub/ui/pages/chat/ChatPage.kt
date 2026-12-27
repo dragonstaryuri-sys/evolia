@@ -800,6 +800,9 @@ private fun ChatPageContent(
                                 } else null,
                                 permitted = vm::canReviewDevelopment,
                             )
+                            me.rerere.rikkahub.ui.pages.extension.WorkspaceAgentRequestDialogs(
+                                permitted = vm::canReviewDevelopment,
+                            )
                         }
                     }
                 },

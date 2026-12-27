@@ -65,7 +65,8 @@ class WorkspaceServiceTest {
         fails(WorkspaceError.TAKEOVER_REQUIRED) { ws.fromInstalled(first.meta.appId!!, actor("pick")) }
         assertTrue(ws.decide(ws.requests.value.getValue(first.id), true) { 5L })
         assertEquals(first.id, ws.discover("budget", null, actor()).items.single { it.owned }.draft)
-        assertTrue(ws.discover(null, null, actor(chat = "other")).items.none { it.owned })
+        assertTrue(ws.discover(null, null, actor(chat = "other")).items.any { it.owned })
+        assertTrue(ws.discover(null, null, actor(assistant = "other")).items.none { it.owned })
         fails(WorkspaceError.DENIED) { ws.read(second.id, null, actor()) }
         allowed = false
         fails(WorkspaceError.DENIED) { ws.discover(null, null, actor()) }
@@ -151,8 +152,10 @@ class WorkspaceServiceTest {
         assertEquals(current.id, fresh().fromInstalled(target.appId, actor("again")).id)
         assertEquals("local changes", ws.read(copy.id, "README.md", review = true).text)
         fails(WorkspaceError.BASE_CHANGED) { ws.open(copy.id, actor(), true) }
+        // 同一主助手的其他会话可直接续用已绑定草稿；不同主助手才需要接管。
+        assertEquals(current.id, ws.fromInstalled(target.appId, actor("other", "other"), target.version).id)
         fails(WorkspaceError.TAKEOVER_REQUIRED) {
-            ws.fromInstalled(target.appId, actor("other", "other"), target.version)
+            ws.fromInstalled(target.appId, actor("other", "other", assistant = "other"), target.version)
         }
         assertEquals(2, ws.list().size)
         base = base.copy(stamp = "same-version-reinstall")
@@ -171,7 +174,7 @@ class WorkspaceServiceTest {
         assertTrue(ws.decide(request, false) { 5L })
         val reopened = service()
         assertEquals("declined", reopened.takeoverState(request.requestId, actor()))
-        fails(WorkspaceError.NOT_FOUND) { reopened.takeoverState(request.requestId, actor(chat = "other")) }
+        fails(WorkspaceError.NOT_FOUND) { reopened.takeoverState(request.requestId, actor(assistant = "other")) }
         fails(WorkspaceError.DENIED) { reopened.read(draft.id, null, actor()) }
         fails(WorkspaceError.TAKEOVER_REQUIRED) { reopened.open(draft.id, actor(), true) }
         val next = reopened.requests.value.getValue(draft.id)
@@ -226,7 +229,8 @@ class WorkspaceServiceTest {
         fails(WorkspaceError.TAKEOVER_REQUIRED) { ws.open(id, actor(), true) }
         val original = ws.requests.value.getValue(id)
         fails(WorkspaceError.TAKEOVER_REQUIRED) { ws.open(id, actor("retry"), true) }
-        fails(WorkspaceError.TAKEOVER_BUSY) { ws.open(id, actor(chat = "second"), true) }
+        // 同一主助手的其他会话共享同一个待决接管请求，不另开请求也不冲突。
+        fails(WorkspaceError.TAKEOVER_REQUIRED) { ws.open(id, actor(chat = "second"), true) }
         fails(WorkspaceError.TAKEOVER_BUSY) { ws.open(id, actor(assistant = "other"), true) }
         assertEquals(original, ws.requests.value.getValue(id))
         now = original.expires
@@ -243,7 +247,8 @@ class WorkspaceServiceTest {
         ws.expireTakeover(fresh)
         assertTrue(ws.decide(fresh, true) { 5L })
         assertEquals(id, ws.open(id, actor(chat = "second")).id)
-        fails(WorkspaceError.DENIED) { ws.open(id, actor()) }
+        // 信任跟随主助手：同一主助手的另一会话无需再次接管。
+        assertEquals(id, ws.open(id, actor()).id)
     }
 
     @Test fun oldFieldsAndUnknownKeysSurviveUpgradeAndEditInvalidatesValidation() = runBlocking {
@@ -276,7 +281,9 @@ class WorkspaceServiceTest {
         assertTrue(ws.decide(request, true) { 5L })
         assertFalse(ws.decide(request, true) { 5L })
         assertEquals("demo.app", service().open("legacy", actor()).meta.appId)
-        fails(WorkspaceError.DENIED) { ws.read("legacy", "README.md", actor(chat = "other")) }
+        // 同一主助手跨会话共享信任；不同主助手仍被拒绝。
+        assertEquals("demo.app", ws.read("legacy", "README.md", actor(chat = "other")).snapshot.meta.appId)
+        fails(WorkspaceError.DENIED) { ws.read("legacy", "README.md", actor(assistant = "other")) }
         fails(WorkspaceError.DENIED) { ws.open("legacy", actor(assistant = "other")) }
         assertFalse(meta.readText().contains("chat"))
     }
@@ -294,7 +301,7 @@ class WorkspaceServiceTest {
         }
     }
 
-    @Test fun inFlightEditsPreventAgentReadsWritesDeletionAndStaleDecisions() = runBlocking {
+    @Test fun inFlightEditsBlockAgentAndManualSaveKeepsTheAssistantBinding() = runBlocking {
         val ws = service()
         val draft = ws.create("Book", "mini_app", agent = actor())
         val id = draft.id
@@ -305,11 +312,11 @@ class WorkspaceServiceTest {
         fails(WorkspaceError.EDITOR_BUSY) { ws.deleteDraft(id, 1) }
         ws.write(id, "README.md", "manual", 1)
         editor.close()
-        fails(WorkspaceError.DENIED) { ws.read(id, "README.md", actor()) }
-        fails(WorkspaceError.TAKEOVER_REQUIRED) { ws.open(id, actor(), true) }
-        val pending = ws.requests.value.getValue(id)
-        ws.write(id, "README.md", "manual2", 2)
-        assertFalse(ws.decide(pending, true) { 5L })
+        // 人工保存保留助手绑定并推进修订（2026-12-26 仓库决定），agent 可直接续写，无需重新接管。
+        assertEquals("manual", ws.read(id, "README.md", actor()).text)
+        ws.write(id, "README.md", "manual2", 2, actor("2"))
+        fails(WorkspaceError.REV_CONFLICT) { ws.write(id, "README.md", "stale", 1, actor("3")) }
+        assertTrue(ws.requests.value.isEmpty())
         assertEquals("manual2", ws.read(id, "README.md").text)
     }
 

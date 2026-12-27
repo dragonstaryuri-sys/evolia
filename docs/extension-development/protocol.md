@@ -52,11 +52,11 @@ eligible = currentMainId == requestingAssistantId
 | `discover` | `name?,cursor?,scope?` | 默认按 `kind` 区分安装版和草稿。`scope=export` 只列已安装版本，禁改版仅显示身份和 `editable=false`，不能取得源码。名称重合时先确认目标，再用 `app_id` 或 `draft` 打开。 |
 | `open` | `type,name,template?`、`app_id,version?`、`draft` 三组互斥 | 新建、从可修改的安装版创建副本、恢复。返回身份、修订、文件名摘要及本阶段用法。旧稿显示 `stale=true` 时可保留旧稿并显式指定安装版本创建新副本。已有检查和测试结果由 `status` 查询。模板必须匹配类型。 |
 | `help` | `topic` 或 `topics[]`，可带 `api_version` | 提供指定操作或 SDK 章节的参数、一个最小示例及限制。仅返回当前可用项。 |
-| `status` | `draft,cursor?`、`app_id,version` 或 `request_id` | 依次读取草稿及安装回执、会话导出进度或本会话接管决定。测试各项每页最多 8 条，沿用顶层游标。不得用它等待轮询。 |
+| `status` | `draft,cursor?`、`app_id,version` 或 `request_id` | 依次读取草稿及安装回执、会话导出进度或同一主助手的接管决定。测试各项每页最多 8 条，沿用顶层游标。不得用它等待轮询。 |
 | `list`、`read`、`search` | `draft,path?,cursor?`，读取另有 `range?`，搜索需 `query` | 分页列表、按行读文本、返回匹配行及少量上下文。`read` 行号从 1 开始，`range={start:1,end:20}` 包含第 1 行和第 20 行。二进制默认只返回媒体类型、大小和引用。 |
 | `write`、`patch` | `draft,rev,path` 加 `content` 或 `old,new` | 新增或覆盖 UTF-8 文件。JSON 字符串 `content` 内用 `\n` 表示换行，直接插入换行符会触发 `INVALID_JSON_OBJECT`。patch 仅允许唯一匹配。返回修订和变化摘要，不回显源码。 |
 | `asset` | `draft,rev,path,source_ref` | 从用户在编辑器授权的文件流导入或替换，返回大小和摘要。不发送任意 URI 或大段 Base64。 |
-| `copy`、`move`、`delete` | `draft,rev,path`，复制和移动加 `to` | 限草稿内文件，禁止隐式覆盖和递归删目录。失去已有重要内容时进入用户确认。 |
+| `copy`、`move`、`delete` | `draft,rev,path`，复制和移动加 `to` | 限草稿内文件，禁止隐式覆盖和递归删目录。信任草稿内删除/覆盖直接放行，仍核对归属与修订。 |
 | `check` | `draft,rev,cursor?` | 返回 `candidate_id,level,issues,issue_count,required_tests`。诊断每页最多 12 条，使用游标读取已有结果。过多诊断按失败处理，禁止截断后放行。 |
 | `test` | `draft,rev` 加 `steps[]`、`tool_id,cases[]` 或二者。普通测试可附 `suite_id?`，单独执行工具可带 `synthetic?` 或申请 `access?` | 针对当前候选运行，返回本次测试的结果、`suite_id` 和 `run_id`。敏感试跑先返回待授权，不能同时传 `steps`、`synthetic` 或 `suite_id`。 |
 | `preview` | `draft,rev` | 向当前会话提供体验入口，显示版本、数据环境和反馈入口。仅打开页面不生成通过记录。 |
@@ -66,9 +66,9 @@ eligible = currentMainId == requestingAssistantId
 
 `help` 的主题包括 `manifest`、`mini_app.sdk`、`tool.sdk`、`storage`、`network`、`migration`、`assets` 和具体动作。示例与内置模板同源校验。文件夹由父路径按需创建。二进制通过生成或导入新内容替换，复制、移动和删除均按文件处理。`source_ref` 由用户在编辑器选择文件后签发，绑定任务、内容和有效期。通过 `status(draft).assets` 读取。`alias` 对应用户看到的临时标识，不能作为来源路径或替代 `source_ref`。生成图片仍须用户选择文件才可作为资产导入。多项变更首版顺序执行，每项返回新修订，不能把相同旧修订的并发请求合并成最后一次写入。
 
-**用户审阅**　`request_export` 返回 `pending` 后通过 `status(app_id,version)` 读取进度。`preview`、`request_install` 和带 `access` 的 `test` 返回 `pending`。结束本轮，用户操作后在下一轮读取 `status.review`。请求由主会话审阅，十分钟后失效。该会话的 `installed` 回执只代表当时成功，当前可用性由正式目录重新判断。`viewed` 仅表示用户已体验。反馈沿用原会话输入，修改后重测。没有模型可调用的批准参数。
+**用户审阅**　`request_export` 返回 `pending` 后通过 `status(app_id,version)` 读取进度。`preview`、`request_install` 和带 `access` 的 `test` 返回 `pending`。结束本轮，用户操作后在下一轮读取 `status.review`。请求由同一主助手的会话审阅，十分钟后失效。该会话的 `installed` 回执只代表当时成功，当前可用性由正式目录重新判断。`viewed` 仅表示用户已体验。反馈沿用原会话输入，修改后重测。没有模型可调用的批准参数。
 
-接管、删除或覆盖等文件操作返回 `next=wait_for_editor` 时，请用户进入扩展中心的草稿编辑器核对。获准后重试原操作。接管完成前没有查看草稿状态的权限。用 `status(request_id)` 仅查询该请求。若另一个文件操作返回 `CONFIRMATION_BUSY`，先完成原操作并重新读取修订。接管和导出在本机共用最近 128 条结果。服务重建后，未完成的导出会显示 `outcome_unknown`，不得凭回执自动重试。不要将这类确认与聊天内的安装审阅混用。
+接管请求返回 `next=wait_for_user`，待确认弹窗在当前聊天会话与草稿编辑器展示。获准后重试原操作；接管完成前没有查看草稿状态的权限。用 `status(request_id)` 查询该请求，同一主助手的会话均可读取。文件删除/覆盖不再逐次确认，也不返回 `CONFIRMATION_REQUIRED`/`CONFIRMATION_BUSY`。接管和导出在本机共用最近 128 条结果。服务重建后，未完成的导出会显示 `outcome_unknown`，不得凭回执自动重试。不要将这类确认与聊天内的安装审阅混用。
 
 安装回执会区分 `pending`、`awaiting_data_decision`、`expired`、`declined`、`revoked`、`failed`、`interrupted`、`outcome_unknown` 以及 `installed`。若旧草稿的基础版本已变化，原会话仍可读取历史回执和 `draft_state`。结果未知时先核对正式版本和恢复日志，不自动重发。
 

@@ -53,7 +53,9 @@ class DraftToolTestsTest {
         assertEquals(setOf(first.suite), tests.missingSuites)
         assertFalse(tests.complete)
         assertEquals(ok, service.report(id, ok.runId, actor()).second)
-        denied(WorkspaceError.DENIED) { service.report(id, ok.runId, actor(chat = "foreign")) }
+        denied(WorkspaceError.DENIED) {
+            service.report(id, ok.runId, WorkspaceRequest(WorkspaceOwner("other", "foreign"), "turn", "report", 8) { true })
+        }
         service.write(id, "README.md", "next", 1, actor("edit"))
         assertEquals(first.runId, service.status(id, actor()).tests!!.history[first.suite])
         val past = service.report(id, ok.runId, actor())

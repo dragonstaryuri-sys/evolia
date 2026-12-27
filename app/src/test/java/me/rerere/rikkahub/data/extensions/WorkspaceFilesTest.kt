@@ -103,7 +103,7 @@ class WorkspaceFilesTest {
         fails(WorkspaceError.REV_CONFLICT) { ws.patch(id, "big.txt", 2, "last", "", actor("other")) }
     }
 
-    @Test fun binaryCopyMoveAndDeleteNeedOneBoundConfirmationAndPreserveBytes() = runBlocking {
+    @Test fun binaryCopyMoveAndDeletePreserveBytesAndReplayExactlyOnce() = runBlocking {
         val id = create()
         val body = byteArrayOf(0, -1, 13, 10, 55)
         val ref = offer(id, 1, body)
@@ -117,38 +117,25 @@ class WorkspaceFilesTest {
         assertArrayEquals(body, File(drafts, "$id/c.png").readBytes())
         assertFalse(File(drafts, "$id/img/b.png").exists())
         suspend fun delete() = ws.changeFile(id, FileAction.DELETE, "img/a.png", 4, actor("del"))
-        fails(WorkspaceError.CONFIRMATION_REQUIRED) { delete() }
-        val pending = ws.decisions.value.getValue(id)
-        assertEquals("pending", ws.status(id, actor()).decisionState)
-        assertTrue(ws.decideFile(pending, false) { epoch })
-        assertEquals("declined", ws.status(id, actor()).decisionState)
-        assertFalse(ws.decideFile(pending, true) { epoch })
-        fails(WorkspaceError.CONFIRMATION_REQUIRED) { delete() }
-        assertTrue(ws.decideFile(ws.decisions.value.getValue(id), true) { epoch })
-        assertEquals("approved", ws.status(id, actor()).decisionState)
+        // 信任草稿的删除直接放行，同一调用重放仍只消费一次。
         repeat(2) { assertEquals(5L, delete().rev) }
-        assertNull(ws.status(id, actor()).decisionState)
         assertFalse(File(drafts, "$id/img/a.png").exists())
         assertArrayEquals(body, File(drafts, "$id/c.png").readBytes())
     }
 
-    @Test fun aSecondRemovalCannotReplaceAPendingOrApprovedFirstRequest() = runBlocking {
+    @Test fun deletionsApplySequentiallyAndStaleRevisionsAreRejected() = runBlocking {
         val id = create()
-        suspend fun remove(path: String) = ws.changeFile(id, FileAction.DELETE, path, 1, actor("remove:$path"))
-        fails(WorkspaceError.CONFIRMATION_REQUIRED) { remove("README.md") }
-        val first = ws.decisions.value.getValue(id)
-        fails(WorkspaceError.CONFIRMATION_BUSY) { remove("web/index.html") }
-        fails(WorkspaceError.CONFIRMATION_REQUIRED) { remove("README.md") }
-        assertEquals(first, ws.status(id, actor()).decision)
-        assertTrue(ws.decideFile(first, true) { epoch })
-        fails(WorkspaceError.CONFIRMATION_BUSY) { remove("web/index.html") }
-        assertEquals(first, ws.status(id, actor()).decision)
-        assertEquals(2L, remove("README.md").rev)
-        fails(WorkspaceError.REV_CONFLICT) { remove("web/index.html") }
-        assertTrue(File(drafts, "$id/web/index.html").isFile)
+        suspend fun remove(path: String, rev: Long, call: String) =
+            ws.changeFile(id, FileAction.DELETE, path, rev, actor(call))
+        assertEquals(2L, remove("README.md", 1, "remove:README.md").rev)
+        assertEquals(2L, remove("README.md", 1, "remove:README.md").rev)
+        fails(WorkspaceError.REV_CONFLICT) { remove("web/index.html", 1, "remove:web/index.html") }
+        assertEquals(3L, remove("web/index.html", 2, "remove:web/index.html").rev)
+        assertFalse(File(drafts, "$id/README.md").exists())
+        assertFalse(File(drafts, "$id/web/index.html").exists())
     }
 
-    @Test fun aliasesAreDistinctAndCannotBePathsOrReplaceAnApproval() = runBlocking {
+    @Test fun aliasesAreDistinctAndCannotBePathsAndAssetReplacementAppliesDirectly() = runBlocking {
         val id = create()
         val target = ws.assetTarget(id, owner.assistant, 1)
         suspend fun share(label: String) = ws.offerAsset(target, epoch, { epoch }, label = label) {
@@ -162,10 +149,8 @@ class WorkspaceFilesTest {
         assertEquals(3, sources.values.toSet().size)
         assertEquals(assetAlias(logo, "图标"), sources[logo])
         assertNotEquals(sources[background], sources[duplicate])
-        fails(WorkspaceError.CONFIRMATION_REQUIRED) {
-            ws.changeFile(id, FileAction.ASSET, "README.md", 1, actor("replace"), sourceRef = logo)
-        }
-        assertEquals(sources[logo], ws.status(id, actor()).decision?.sourceAlias)
+        assertEquals(2L, ws.changeFile(id, FileAction.ASSET, "README.md", 1, actor("replace"), sourceRef = logo).rev)
+        assertArrayEquals(byteArrayOf(1, 2, 3), File(drafts, "$id/README.md").readBytes())
     }
 
     @Test fun revokedOrChangedSourcesCannotReplaceFilesOrLeakAcrossTasks() = runBlocking {
@@ -189,24 +174,21 @@ class WorkspaceFilesTest {
         fails(WorkspaceError.DENIED) { ws.offerAsset(target, 9, { epoch }) { error("must not open") } }
     }
 
-    @Test fun replacingAnAssetBindsTheConfirmationToTheSourceAndRevision() = runBlocking {
+    @Test fun replacingAnAssetConsumesTheSourceAtItsBoundRevision() = runBlocking {
         val id = create()
         val a = offer(id, 1, byteArrayOf(1))
         val b = offer(id, 1, byteArrayOf(2))
-        suspend fun overwrite(ref: String) = ws.changeFile(id, FileAction.ASSET, "README.md", 1, actor("replace"), sourceRef = ref)
-        fails(WorkspaceError.CONFIRMATION_REQUIRED) { overwrite(a) }
-        assertTrue(ws.decideFile(ws.decisions.value.getValue(id), true) { epoch })
-        fails(WorkspaceError.CONFIRMATION_BUSY) { overwrite(b) }
-        assertEquals("approved", ws.status(id, actor()).decisionState)
+        suspend fun overwrite(ref: String, rev: Long, call: String = "replace") =
+            ws.changeFile(id, FileAction.ASSET, "README.md", rev, actor(call), sourceRef = ref)
+        assertEquals(2L, overwrite(a, 1).rev)
+        assertArrayEquals(byteArrayOf(1), File(drafts, "$id/README.md").readBytes())
+        fails(WorkspaceError.REV_CONFLICT) { overwrite(b, 1, "replace2") }
         now += 600_001
-        val fresh = offer(id, 1, byteArrayOf(2))
-        fails(WorkspaceError.CONFIRMATION_REQUIRED) { overwrite(fresh) }
-        val request = ws.decisions.value.getValue(id)
-        assertFalse(ws.decideFile(request, true) { epoch + 1 })
-        fails(WorkspaceError.CONFIRMATION_REQUIRED) { overwrite(fresh) }
-        assertTrue(ws.decideFile(ws.decisions.value.getValue(id), true) { epoch })
-        assertEquals(2L, overwrite(fresh).rev)
-        assertArrayEquals(byteArrayOf(2), File(drafts, "$id/README.md").readBytes())
+        val fresh = offer(id, 2, byteArrayOf(3))
+        assertTrue(ws.status(id, actor()).assets.none { it.ref == a || it.ref == b })
+        fails(WorkspaceError.INVALID_SOURCE) { overwrite(a, 2, "replace3") }
+        assertEquals(3L, overwrite(fresh, 2, "replace4").rev)
+        assertArrayEquals(byteArrayOf(3), File(drafts, "$id/README.md").readBytes())
     }
 
     @Test fun noOverwriteTraversalReservedDirectoryOrRecursiveDeletion() = runBlocking {
@@ -257,16 +239,11 @@ class WorkspaceFilesTest {
         }
     }
 
-    @Test fun expiredFilePermissionsAndStalePickerDoNotOpenOrChangeAnything() = runBlocking {
+    @Test fun expiredAssetSourcesAndStalePickerDoNotOpenOrChangeAnything() = runBlocking {
         val id = create()
         val ref = offer(id, 1, byteArrayOf(1))
         val target = ws.assetTarget(id, owner.assistant, 1)
-        fails(WorkspaceError.CONFIRMATION_REQUIRED) {
-            ws.changeFile(id, FileAction.DELETE, "README.md", 1, actor("delete"))
-        }
-        val request = ws.decisions.value.getValue(id)
         now += 10 * 60_000
-        assertFalse(ws.decideFile(request, true) { epoch })
         assertTrue(ws.status(id, actor()).assets.isEmpty())
         fails(WorkspaceError.INVALID_SOURCE) {
             ws.changeFile(id, FileAction.ASSET, "tmp.png", 1, actor("a"), sourceRef = ref)

@@ -334,8 +334,10 @@ class WorkspacePublicationTest {
         assertEquals(JsonPrimitive("BASE_CHANGED"), result["draft_state"])
         assertEquals(JsonPrimitive("outcome_unknown"), result.getValue("review").jsonObject["state"])
         assertNull(result["files"])
-        val other = WorkspaceRequest(WorkspaceOwner("main", "other"), "turn", "call", 7) { true }
-        assertNull(ws.lastReview(index.draft, other))
+        val sameAssistant = WorkspaceRequest(WorkspaceOwner("main", "other"), "turn", "call", 7) { true }
+        assertEquals("outcome_unknown", ws.lastReview(index.draft, sameAssistant)?.state)
+        val otherAssistant = WorkspaceRequest(WorkspaceOwner("other", "one"), "turn", "call", 7) { true }
+        assertNull(ws.lastReview(index.draft, otherAssistant))
     }
 
     @Test fun allWarningsReachUserAndTruncatedDiagnosticsAreRetrievable() = runBlocking {

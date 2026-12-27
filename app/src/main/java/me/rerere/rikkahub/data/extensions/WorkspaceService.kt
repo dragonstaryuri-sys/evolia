@@ -174,7 +174,7 @@ internal class WorkspaceService(
             if (draft.appId.isBlank() || draft.name.isBlank() ||
                 draft.appId in installedApps && draft.appId !in modifiable ||
                 draft.baseAppId != null && draft.baseAppId !in modifiable) continue
-            val owned = try { disk.task(draft.draftId)?.owner == agent.owner }
+            val owned = try { disk.task(draft.draftId)?.owner?.assistant == agent.owner.assistant }
                 catch (_: WorkspaceException) { continue }
             val base = installedApps[draft.appId]
             val current = if (draft.baseAppId == null) base == null else
@@ -289,12 +289,15 @@ internal class WorkspaceService(
     private fun owner(id: String, agent: WorkspaceRequest, activate: Boolean = false) {
         agent.check()
         val task = disk.task(id)
-        workspaceCheck(task?.owner == agent.owner && (activate || disk.active(agent.owner) == id), WorkspaceError.DENIED)
+        // 信任跟随主助手跨会话共享（2026-12-26 仓库决定）：同一主助手的任何会话都视为归属方，
+        // conversation 仅作展示与审计元数据。不同主助手仍被拒绝。
+        workspaceCheck(task?.owner?.assistant == agent.owner.assistant &&
+            (activate || disk.active(agent.owner) == id), WorkspaceError.DENIED)
         clean(id)
     }
 
     private fun takeoverKey(owner: WorkspaceOwner, request: String) =
-        workspaceKey("takeover", owner.assistant, owner.conversation, request)
+        workspaceKey("takeover", owner.assistant, request)
 
     private fun WorkspaceTakeover.recordState(state: String) =
         disk.recordDecision(takeoverKey(owner, requestId), HostDecisionReceipt(requestId, state, expires))
@@ -303,7 +306,7 @@ internal class WorkspaceService(
     suspend fun takeoverState(request: String, agent: WorkspaceRequest) = locked {
         agent.check()
         val live = pending.value.values.singleOrNull {
-            it.owner == agent.owner && it.requestId == request && it.epoch == agent.epoch
+            it.owner.assistant == agent.owner.assistant && it.requestId == request && it.epoch == agent.epoch
         }
         val receipt = disk.decision(takeoverKey(agent.owner, request))
         agent.check()
@@ -319,7 +322,7 @@ internal class WorkspaceService(
         if (agent == null) return load(id)
         agent.check()
         disk.recover(id)
-        if (requestAccess && disk.task(id)?.owner != agent.owner) {
+        if (requestAccess && disk.task(id)?.owner?.assistant != agent.owner.assistant) {
             clean(id)
             val snapshot = load(id, verify = false)
             // A remembered ID must not open an editor approval for a stale or now protected base.
@@ -330,7 +333,7 @@ internal class WorkspaceService(
             val now = nowMs()
             val request = if (old != null && old.epoch == agent.epoch && old.rev == snapshot.rev &&
                 old.digest == digest && old.expires > now) {
-                workspaceCheck(old.owner == agent.owner, WorkspaceError.TAKEOVER_BUSY)
+                workspaceCheck(old.owner.assistant == agent.owner.assistant, WorkspaceError.TAKEOVER_BUSY)
                 old
             } else {
                 WorkspaceTakeover(id, agent.owner, agent.epoch, snapshot.rev, digest, now + DECISION_TTL_MS)
@@ -341,7 +344,7 @@ internal class WorkspaceService(
         owner(id, agent, activate = requestAccess)
         val snapshot = load(id)
         val task = disk.task(id)
-        workspaceCheck(task?.owner == agent.owner && task.rev == snapshot.rev &&
+        workspaceCheck(task?.owner?.assistant == agent.owner.assistant && task.rev == snapshot.rev &&
             task.digest == snapshot.meta.fileDigest, WorkspaceError.DENIED)
         agent.check()
         if (requestAccess) disk.activate(checkNotNull(task))
@@ -811,8 +814,10 @@ internal class WorkspaceService(
 
     suspend fun lastReview(id: String, agent: WorkspaceRequest) = locked {
         agent.check()
-        val pending = reviewQueue.value[id]?.takeIf { it.task.owner == agent.owner && it.epoch == agent.epoch }
-        val last = disk.review(id)?.takeIf { it.owner == agent.owner }
+        val pending = reviewQueue.value[id]?.takeIf {
+            it.task.owner.assistant == agent.owner.assistant && it.epoch == agent.epoch
+        }
+        val last = disk.review(id)?.takeIf { it.owner.assistant == agent.owner.assistant }
         if (pending == null) last else pending.receipt(when {
             pending.expires <= nowMs() -> "expired"
             pending.install && last?.request == pending.id && last.state == "interrupted" -> "awaiting_data_decision"
@@ -1188,16 +1193,11 @@ internal class WorkspaceService(
     }
 
     private val sources = mutableMapOf<String, AssetSource>()
-    private val fileRequests = MutableStateFlow<Map<String, FileDecision>>(emptyMap())
-    val decisions = fileRequests.asStateFlow()
-    private val fileAnswers = mutableMapOf<String, Pair<FileDecision, Boolean>>()
 
     private fun task(id: String) = disk.task(id) ?: throw WorkspaceException(WorkspaceError.DENIED)
     private fun invalidate(id: String) {
         pending.value -= id
         reviewQueue.value -= id
-        fileRequests.value -= id
-        fileAnswers.remove(id)
         runs.values.removeAll { it.draft == id }
         candidates.invalidate(id)
     }
@@ -1308,21 +1308,11 @@ internal class WorkspaceService(
 
     suspend fun status(id: String, agent: WorkspaceRequest) = locked {
         val current = authorized(id, agent)
-        val answer = fileAnswers[id]
-        val request = (fileRequests.value[id] ?: answer?.first)?.takeIf {
-            it.epoch == agent.epoch && it.task == task(id) && it.expires > nowMs()
-        }
-        val state = when {
-            request == null -> null
-            request != answer?.first -> "pending"
-            answer.second -> "approved"
-            else -> "declined"
-        }
         val checked = candidates.current(current)
         val runnable = checked?.takeIf { it.level == CheckLevel.PASS || it.level == CheckLevel.WARN }
         val tests = runnable?.let { coverage(it) } ?: disk.testArchive(id).pending()
         val trials = checked?.let { disk.trials(it.index) }.orEmpty()
-        WorkspaceStatus(current, available(id, agent), checked, request, state,
+        WorkspaceStatus(current, available(id, agent), checked,
             tests?.copy(pendingTrials = trials.any { it.needsReview }), trials)
     }
 
@@ -1334,41 +1324,6 @@ internal class WorkspaceService(
             disk.file(dir, path).workspaceText()?.let { JsonInstant.parseToJsonElement(it) as? JsonObject }
         }
         return testCoverage(checked, manifest, tools, reports, disk.testArchive(checked.index.draft))
-    }
-
-    suspend fun decideFile(request: FileDecision, accept: Boolean, currentEpoch: () -> Long?): Boolean = locked {
-        val id = request.draft
-        if (fileRequests.value[id] != request) return@locked false
-        fileRequests.value -= id
-        val current = load(id)
-        if (request.epoch != currentEpoch() || request.expires <= nowMs() ||
-            task(id) != request.task || disk.active(request.task.owner) != id ||
-            current.rev != request.task.rev || current.meta.fileDigest != request.task.digest
-        ) return@locked false
-        clean(id)
-        fileAnswers[id] = request to accept
-        true
-    }
-
-    private fun confirm(
-        id: String, agent: WorkspaceRequest, action: FileAction, path: String, input: String, source: AssetSource?,
-    ) {
-        val now = nowMs()
-        val task = task(id)
-        fun current(d: FileDecision) = d.task == task && d.epoch == agent.epoch && now < d.expires
-        // Only one operation may occupy the editor dialog. Preserve a positive answer until its exact retry.
-        fileAnswers[id]?.takeIf { it.second && current(it.first) }?.let { answer ->
-            workspaceCheck(answer.first.input == input, WorkspaceError.CONFIRMATION_BUSY)
-            fileAnswers.remove(id)
-            return
-        }
-        val request = fileRequests.value[id]?.takeIf(::current)
-            ?: FileDecision(id, task, agent.epoch, action, path, input, source?.expires ?: (now + DECISION_TTL_MS),
-                sourceAlias = source?.alias)
-        workspaceCheck(request.input == input, WorkspaceError.CONFIRMATION_BUSY)
-        fileAnswers.remove(id)
-        fileRequests.value += id to request
-        throw WorkspaceException(WorkspaceError.CONFIRMATION_REQUIRED, requestId = request.id)
     }
 
     suspend fun changeFile(
@@ -1407,7 +1362,8 @@ internal class WorkspaceService(
             disk.record(WorkspaceReceipt(agent.invocation, input, id, current.rev))
             return@locked current
         }
-        if (!transfer && old != null && old.size > 0) confirm(id, agent, action, path, input, source)
+        // 信任草稿内的删除/覆盖直接放行（2026-12-26 仓库决定）：能走到这里说明归属主助手已通过
+        // authorized 校验，逐文件确认不再需要；幂等回执与修订校验保持不变。
         val next = current.meta.copy(rev = current.rev + 1, fileDigest = tree.digest(),
             lastValidation = null, updatedAt = nowMs())
         val staged = when (action) {

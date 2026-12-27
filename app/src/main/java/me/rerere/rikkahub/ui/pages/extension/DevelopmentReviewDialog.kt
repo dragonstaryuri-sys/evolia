@@ -62,8 +62,11 @@ internal fun DevelopmentReviewDialog(
         return
     }
     val requests by workspace.reviews.collectAsStateWithLifecycle()
+    // 归属已提升到主助手级（2026-12-26 仓库决定）：审阅弹窗跟随发起请求的授权代次，
+    // 在同一主助手的任何会话中可见，跨会话继续开发不再受最初绑定会话限制。
     val review = requests.values.firstOrNull {
-        it.task.owner.conversation == conversation.toString() && it.epoch == grant.epoch && permitted(it.task.owner, it.epoch)
+        it.task.owner.assistant == grant.mainId?.toString() && it.epoch == grant.epoch &&
+            permitted(it.task.owner, it.epoch)
     }
     if (review == null) {
         val previous = viewed ?: return
@@ -328,4 +331,50 @@ private fun ReviewChoice(label: String, checked: Boolean, enabled: Boolean, onCh
         Checkbox(checked, onCheckedChange = onChange, enabled = enabled)
         Text(label)
     }
+}
+
+/** Agent 发起的接管请求：直接在当前会话弹窗确认，无需前往草稿编辑页或拓展市场。
+ *  同一主助手跨会话共享信任（2026-12-26 仓库决定），仅在打开未绑定草稿等场景出现。 */
+@Composable
+internal fun WorkspaceAgentRequestDialogs(
+    permitted: (WorkspaceOwner, Long) -> Boolean,
+) {
+    val store = koinInject<SettingsStore>()
+    val grant by store.extensionDevAccess.grant.collectAsStateWithLifecycle()
+    if (!grant.enabled) return
+    val workspace = koinInject<ExtensionCreator>().workspace
+    val requests by workspace.requests.collectAsStateWithLifecycle()
+    val now = System.currentTimeMillis()
+    val takeover = requests.values.firstOrNull {
+        it.owner.assistant == grant.mainId?.toString() && it.epoch == grant.epoch &&
+            permitted(it.owner, it.epoch) && it.expires > now
+    }
+    takeover?.let { request ->
+        TakeoverRequestContent(request) {
+            grant.takeIf { g -> g.enabled && g.mainId?.toString() == request.owner.assistant }?.epoch
+        }
+    }
+}
+
+@Composable
+private fun TakeoverRequestContent(request: WorkspaceTakeover, epoch: () -> Long?) {
+    val workspace = koinInject<ExtensionCreator>().workspace
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(request.requestId) {
+        delay((request.expires - System.currentTimeMillis()).coerceAtLeast(0L))
+        runCatching { workspace.expireTakeover(request) }
+    }
+    fun decide(approve: Boolean) {
+        scope.launch {
+            // 过期/冲突由服务层复核（decide 返回 false），请求随后随 expires 自然消失
+            workspace.decide(request, approve, epoch)
+        }
+    }
+    AlertDialog(
+        onDismissRequest = { decide(false) },
+        title = { Text(stringResource(R.string.workspace_takeover)) },
+        text = { Text(stringResource(R.string.workspace_takeover_info, request.owner.conversation, request.rev)) },
+        confirmButton = { TextButton(onClick = { decide(true) }) { Text(stringResource(R.string.workspace_allow)) } },
+        dismissButton = { TextButton(onClick = { decide(false) }) { Text(stringResource(R.string.workspace_keep)) } },
+    )
 }

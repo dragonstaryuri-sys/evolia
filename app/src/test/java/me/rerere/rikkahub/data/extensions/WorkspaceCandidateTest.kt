@@ -239,7 +239,10 @@ class WorkspaceCandidateTest {
         assertEquals(first.id, ws.fromInstalled("budget", actor("copy")).id)
         assertEquals("1.0.1", first.meta.version)
         assertEquals(CheckLevel.PASS, ws.checkCandidate(first.id, 1, actor()).level)
-        fails(WorkspaceError.TAKEOVER_REQUIRED) { ws.fromInstalled("budget", actor("copy", "other")) }
+        assertEquals(first.id, ws.fromInstalled("budget", actor("copy", "other")).id)
+        fails(WorkspaceError.TAKEOVER_REQUIRED) {
+            ws.fromInstalled("budget", WorkspaceRequest(WorkspaceOwner("other", "one"), "turn", "copy2", 3) { allowed })
+        }
         ws.write(first.id, "README.md", "new", 1, actor("write"))
         assertEquals(files["README.md"], File(dir, "README.md").readText())
         File(dir, "README.md").writeText("changed")
