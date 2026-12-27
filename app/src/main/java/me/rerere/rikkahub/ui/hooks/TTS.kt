@@ -25,7 +25,8 @@ import me.rerere.rikkahub.data.datastore.getSelectedTTSProvider
 import me.rerere.rikkahub.data.datastore.isMuteTime
 import java.util.concurrent.atomic.AtomicBoolean
 import me.rerere.rikkahub.service.ChatService
-import me.rerere.rikkahub.utils.stripMarkdown
+import me.rerere.rikkahub.tts.TtsTextPreprocessor
+import me.rerere.rikkahub.tts.TtsStreamingTextProcessor
 import me.rerere.tts.model.TTSVoice
 import me.rerere.tts.provider.TTSManager
 import me.rerere.tts.provider.TTSProviderSetting
@@ -37,13 +38,6 @@ import org.koin.core.component.inject
 import kotlin.uuid.Uuid
 
 private const val TAG = "TTS"
-
-// 只匹配 emoji 实际所在的 Unicode 区块。
-// 注意：不要写成 [\uD83C-\uDBFF\uDC00-\uDFFF]——JDK/Android 正则会把该字符类解析成
-// [\uD83C-\uFFFF]，从而误删全角标点（U+FF00–FFEF）、全角字母数字与生僻字。
-internal val EMOJI_REGEX = Regex(
-    "[\\x{1F000}-\\x{1FAFF}]|[\\u2600-\\u27BF]|[\\u2B00-\\u2BFF]|[\\uFE0F\\u20E3]|[\\x{E0020}-\\x{E007F}]"
-)
 
 /**
  * Composable function to remember and manage custom TTS state.
@@ -179,6 +173,9 @@ class CustomTtsStateImpl(
     private val autoReadMutex = Mutex()
     private var lastProcessedMessageId: Uuid? = null
     private var lastProcessedIndex = 0
+    // 流式安全分句状态：每条消息一个实例，保存「已确认安全提交」的游标与 pending 文本。
+    // 切换消息 / 重新生成 / 停止朗读时重建或重置，不同消息之间不共享 pending 内容。
+    private var streamProcessor: TtsStreamingTextProcessor? = null
     // 记录最后一次检测到生成任务活跃的时间戳。
     // 用于区分"打开已有会话时的历史 assistant 消息"（应跳过）和
     // "新生成但 collect 时 job 已恰好变 null 的 assistant 消息"（应朗读）。
@@ -211,11 +208,16 @@ class CustomTtsStateImpl(
     override fun speak(text: String, flushCalled: Boolean, overrideSetting: TTSProviderSetting?) {
         Log.d(TAG, "[Speak] Raw input: \"$text\"")
 
-        // Step 1: Apply TTS filters (Robust matching for all bracket types)
-        val filtered = applyTtsTextFilters(text)
-
-        // Step 2: Strip Markdown syntax
-        val processed = filtered.stripMarkdown()
+        // 统一预处理：用户规则 + Emoji + Markdown 剥壳 + 机器信息过滤（URL/路径/UUID/文件名）+ 收尾清理。
+        // 自动朗读与手动朗读共用本入口，保证清洗规则一致；清洗后为空则跳过合成。
+        val displaySetting = settingsStore.settingsFlow.value.displaySetting
+        val processed = TtsTextPreprocessor.preprocess(
+            text,
+            TtsTextPreprocessor.Config(
+                filterRules = displaySetting.ttsTextFilterRules,
+                filterEmojis = displaySetting.filterEmojis
+            )
+        )
 
         if (processed.isBlank()) {
             Log.d(TAG, "[Speak] Text fully filtered, nothing to speak")
@@ -229,115 +231,6 @@ class CustomTtsStateImpl(
             Log.d(TAG, "[Speak] Speaking: \"$processed\"")
             controller.speak(processed, flushCalled)
         }
-    }
-
-    /**
-     * Apply TTS text filter rules to the text.
-     */
-    private fun applyTtsTextFilters(text: String): String {
-        Log.d(TAG, "[Filter] Start. Input: \"$text\"")
-        val settings = settingsStore.settingsFlow.value
-        val rules = settings.displaySetting.ttsTextFilterRules.filter { it.enabled }
-        val filterEmojis = settings.displaySetting.filterEmojis
-
-        var result = text
-
-        // Helper to get flexible regex pattern for single char or escaped string
-        fun toFlex(s: String): String {
-            return when (val trimmed = s.trim()) {
-                "(", "（" -> "[\\(\\（]"
-                ")", "）" -> "[\\)\\）]"
-                "[", "【" -> "[\\[\\【]"
-                "]", "】" -> "[\\]\\】]"
-                "{", "｛" -> "[\\{\\｛]"
-                "}", "｝" -> "[\\}\\｝]"
-                "<", "《" -> "[\\<\\《]"
-                ">", "》" -> "[\\>\\》]"
-                else -> Regex.escape(trimmed)
-            }
-        }
-
-        // Helper to resolve start/end patterns intelligently
-        fun resolvePatterns(rule: me.rerere.rikkahub.data.datastore.TtsTextFilterRule): Pair<String, String> {
-            val p = rule.pattern.trim()
-            val ep = rule.endPattern?.trim()?.takeIf { it.isNotBlank() }
-
-            var startPart = p
-            var endPart = ep ?: p
-
-            if (ep == null) {
-                // If single bracket char, find its pair
-                if (p.length == 1) {
-                    endPart = when (p) {
-                        "(" -> ")"; "（" -> "）"; "[" -> "]"; "【" -> "】"
-                        "{" -> "}"; "｛" -> "｝"; "<" -> ">"; "《" -> "》"
-                        else -> p
-                    }
-                }
-                // If pair string like "()" or "（ ）" or "( )"
-                else if (p.contains(" ") || p.length == 2) {
-                    val parts = if (p.contains(" ")) p.split(Regex("\\s+")) else listOf(p[0].toString(), p[1].toString())
-                    if (parts.size == 2) {
-                        startPart = parts[0]
-                        endPart = parts[1]
-                    }
-                }
-            }
-
-            return toFlex(startPart) to toFlex(endPart)
-        }
-
-        // 1. Apply ONLY_READ rules first (while brackets are still present)
-        val onlyReadRules = rules.filter { it.mode == me.rerere.rikkahub.data.datastore.TtsFilterMode.ONLY_READ }
-        if (onlyReadRules.isNotEmpty()) {
-            val extracted = StringBuilder()
-            for (rule in onlyReadRules) {
-                val (s, e) = resolvePatterns(rule)
-                val regex = Regex("$s(.*?)$e", RegexOption.DOT_MATCHES_ALL)
-                val matches = regex.findAll(result).toList()
-                Log.d(TAG, "[Filter] ONLY_READ Rule '${rule.pattern}': matched ${matches.size} times")
-                matches.forEach { match ->
-                    if (extracted.isNotEmpty()) extracted.append(" ")
-                    extracted.append(match.groupValues[1])
-                }
-            }
-            if (extracted.isNotEmpty()) {
-                result = extracted.toString()
-                Log.d(TAG, "[Filter] Result after ONLY_READ: \"$result\"")
-            } else if (onlyReadRules.any { it.enabled }) {
-                result = ""
-                Log.d(TAG, "[Filter] ONLY_READ matched nothing, clearing text")
-            }
-        }
-
-        // 2. Apply SKIP rules (while brackets are still present)
-        val skipRules = rules.filter { it.mode == me.rerere.rikkahub.data.datastore.TtsFilterMode.SKIP }
-        for (rule in skipRules) {
-            val (s, e) = resolvePatterns(rule)
-            val regex = Regex("$s.*?$e", RegexOption.DOT_MATCHES_ALL)
-            var lastResult: String
-            var count = 0
-            do {
-                lastResult = result
-                result = result.replace(regex, "")
-                if (result != lastResult) count++
-            } while (result != lastResult)
-            if (count > 0) {
-                Log.d(TAG, "[Filter] SKIP Rule '${rule.pattern}': applied $count times. Current result: \"$result\"")
-            }
-        }
-
-        // 3. Filter emojis LAST. This ensures brackets are intact for rules matching above.
-        if (filterEmojis) {
-            val beforeEmoji = result
-            result = result.replace(EMOJI_REGEX, "")
-            if (beforeEmoji != result) {
-                Log.d(TAG, "[Filter] After Emoji removal: \"$result\"")
-            }
-        }
-
-        Log.d(TAG, "[Filter] Final output: \"${result.trim()}\"")
-        return result.trim()
     }
 
     override fun stop() {
@@ -415,6 +308,7 @@ class CustomTtsStateImpl(
         autoReadJob?.cancel()
         lastProcessedMessageId = null
         lastProcessedIndex = 0
+        streamProcessor = null
         lastJobActiveTimeMs = 0L
 
         val convFlow = chatService.getConversationFlow(conversationId)
@@ -465,9 +359,11 @@ class CustomTtsStateImpl(
                             .joinToString("\n") { it.text }
                         lastProcessedMessageId = lastMsg.id
                         lastProcessedIndex = rawContent.length
+                        streamProcessor = TtsStreamingTextProcessor().also { it.reset(rawContent.length) }
                     } else {
                         lastProcessedMessageId = null
                         lastProcessedIndex = 0
+                        streamProcessor = null
                     }
                     return@collect
                 }
@@ -485,32 +381,33 @@ class CustomTtsStateImpl(
                             Log.i(TAG, "[AutoRead] SKIP opening message (treated as history): id=${lastMsg.id}")
                             lastProcessedMessageId = lastMsg.id
                             lastProcessedIndex = rawContent.length
+                            streamProcessor = TtsStreamingTextProcessor().also { it.reset(rawContent.length) }
                         } else {
                             Log.i(TAG, "[AutoRead] NEW message detected: id=${lastMsg.id}, recentlyGenerating=$recentlyGenerating")
                             lastProcessedMessageId = lastMsg.id
                             lastProcessedIndex = 0
+                            streamProcessor = TtsStreamingTextProcessor()
                         }
-                    }
-                    val terminators = charArrayOf('。', '！', '？', '；', '\n', '.', '!', '?', ';')
-                    var i = lastProcessedIndex
-                    while (i < rawContent.length) {
-                        if (rawContent[i] in terminators) {
-                            val sentence = rawContent.substring(lastProcessedIndex, i + 1).trim()
-                            if (sentence.isNotEmpty()) {
-                                Log.d(TAG, "[AutoRead] SPEAK sentence: \"${sentence.take(30)}\"")
-                                scope.launch {
-                                    autoReadMutex.withLock {
-                                        speak(sentence, flushCalled = false)
-                                    }
-                                }
-                            }
-                            lastProcessedIndex = i + 1
-                        }
-                        i++
                     }
 
-                    if (job == null && lastProcessedIndex < rawContent.length) {
-                        val remaining = rawContent.substring(lastProcessedIndex).trim()
+                    val processor = streamProcessor ?: TtsStreamingTextProcessor().also { streamProcessor = it }
+
+                    // Token-aware 安全分句：URL / 文件名 / 路径 / 版本号内部的标点不提交，
+                    // 流式末尾的不完整 Token（如 https://exam）留在 pending 等下一轮更新。
+                    val sentences = processor.process(rawContent, generationDone = job == null)
+                    for (sentence in sentences) {
+                        Log.d(TAG, "[AutoRead] SPEAK sentence: \"${sentence.take(30)}\"")
+                        scope.launch {
+                            autoReadMutex.withLock {
+                                speak(sentence, flushCalled = false)
+                            }
+                        }
+                    }
+                    lastProcessedIndex = processor.committedIndex
+
+                    // 生成结束：对剩余 pending 做最终判断并 Flush（speak 内部仍会完整清洗）。
+                    if (job == null) {
+                        val remaining = processor.flush(rawContent)
                         if (remaining.isNotEmpty()) {
                             Log.d(TAG, "[AutoRead] SPEAK remaining: \"${remaining.take(30)}\"")
                             scope.launch {
@@ -524,6 +421,7 @@ class CustomTtsStateImpl(
                 } else {
                     lastProcessedMessageId = null
                     lastProcessedIndex = 0
+                    streamProcessor = null
                 }
             }
         }
@@ -534,6 +432,7 @@ class CustomTtsStateImpl(
         autoReadJob = null
         lastProcessedMessageId = null
         lastProcessedIndex = 0
+        streamProcessor = null
         lastJobActiveTimeMs = 0L
     }
 

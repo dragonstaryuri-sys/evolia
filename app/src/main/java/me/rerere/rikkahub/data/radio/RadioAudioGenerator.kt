@@ -11,6 +11,7 @@ import me.rerere.tts.model.TTSRequest
 import me.rerere.tts.provider.TTSManager
 import me.rerere.tts.provider.TTSProviderSetting
 import me.rerere.tts.controller.TextChunker
+import me.rerere.tts.text.TtsMachineTextFilter
 import java.io.File
 
 /**
@@ -68,7 +69,10 @@ class RadioAudioGenerator(
         onPhaseChange: suspend (phase: String) -> Unit = {}
     ): Result {
         return withContext(Dispatchers.IO) {
-            val chunks = TextChunker(maxChunkLength).split(content)
+            // 朗读前统一过滤机器信息（URL / 绝对路径 / UUID / 传输语境文件名），再分句。
+            // 过滤幂等；同一版本内过滤+分句结果确定，chunk 断点续传决策不受影响。
+            val speakable = TtsMachineTextFilter.filterForSpeech(content)
+            val chunks = TextChunker(maxChunkLength).split(speakable)
             if (chunks.isEmpty()) {
                 cleanupWorkDir(workDir)
                 return@withContext Result.Failure("文字稿没有可朗读的内容")

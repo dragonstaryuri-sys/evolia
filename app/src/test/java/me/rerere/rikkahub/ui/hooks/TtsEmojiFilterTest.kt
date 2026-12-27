@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.ui.hooks
 
+import me.rerere.rikkahub.tts.EMOJI_REGEX
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -8,6 +9,8 @@ import org.junit.Test
  *
  * 回归背景：旧规则 `[\uD83C-\uDBFF\uDC00-\uDFFF]` 会被正则解析成 `[\uD83C-\uFFFF]`，
  * 导致 `，！？：；`、全角字母数字等被误删。
+ *
+ * 注：EMOJI_REGEX 已自 TTS.kt 迁移至 TtsTextPreprocessor（行为不变），本测试继续作为回归守护。
  */
 class TtsEmojiFilterTest {
 

@@ -87,6 +87,8 @@ import me.rerere.rikkahub.ui.components.chat.CallTranscriptEntry
 import me.rerere.rikkahub.ui.hooks.CustomTtsState
 import me.rerere.tts.controller.TtsController
 import me.rerere.tts.model.PlaybackStatus
+import me.rerere.tts.text.TtsMachineTextFilter
+import me.rerere.tts.text.TtsTokens
 import kotlin.uuid.Uuid
 import kotlin.collections.set
 import java.util.concurrent.ConcurrentHashMap
@@ -2693,6 +2695,10 @@ class VoiceCallManager(
         // 12. 多余的空行压缩
         result = result.replace(Regex("\\n{3,}"), "\n\n")
 
+        // 13. 机器信息过滤（URL / 绝对路径 / UUID / 传输语境文件名），复用 tts 模块统一规则。
+        //     (xxx) 语气标签占位符（\u0000TTSTAG n \u0000）不含特殊字符，不会被过滤或清理改动。
+        result = TtsMachineTextFilter.filterForSpeech(result)
+
         // Step Z: 还原被保护的 TTS 标签
         result = result.replace(Regex("\u0000TTSTAG(\\d+)\u0000")) { match ->
             val idx = match.groupValues[1].toInt()
@@ -2712,25 +2718,30 @@ class VoiceCallManager(
         if (fedLen >= fullText.length) return false
         var newPart = fullText.substring(fedLen)
         val sentenceEnd = Regex("[。！？!?；;\n]")
+        // Token-aware：URL / 文件名 / 版本号等保护区间内部的标点不触发切句
+        //（例如 URL 查询串里的 ?、example.com 里的英文句点附近的 ?）
+        val protectedRanges = TtsTokens.findProtectedRanges(newPart)
         var lastCut = 0
         var actuallySpokenAny = false
         var match: MatchResult? = sentenceEnd.find(newPart)
         while (match != null) {
             val end = match.range.last + 1
-            val sentence = newPart.substring(lastCut, end).trim().stripMarkdownForTts()
-            if (sentence.isNotEmpty()) {
-                // 身份仍然有效才喂
-                if (expectGenId == null || identity.generationId == expectGenId) {
-                    ttsController.speak(sentence, flush = false)
-                    lastTtsPlayingAtMs = System.currentTimeMillis()
-                    actuallySpokenAny = true
-                    // spokenPartsPerNode: 记录该节点已播报长度（用于总 spokenTextLen 计算）
-                    val nodeSpokenEnd = (fedLen + end).coerceAtMost(fullText.length)
-                    spokenPartsPerNode[node.id] = nodeSpokenEnd
-                    spokenTextLen = spokenPartsPerNode.values.sum()
+            if (!TtsTokens.isIndexProtected(protectedRanges, match.range.last)) {
+                val sentence = newPart.substring(lastCut, end).trim().stripMarkdownForTts()
+                if (sentence.isNotEmpty()) {
+                    // 身份仍然有效才喂
+                    if (expectGenId == null || identity.generationId == expectGenId) {
+                        ttsController.speak(sentence, flush = false)
+                        lastTtsPlayingAtMs = System.currentTimeMillis()
+                        actuallySpokenAny = true
+                        // spokenPartsPerNode: 记录该节点已播报长度（用于总 spokenTextLen 计算）
+                        val nodeSpokenEnd = (fedLen + end).coerceAtMost(fullText.length)
+                        spokenPartsPerNode[node.id] = nodeSpokenEnd
+                        spokenTextLen = spokenPartsPerNode.values.sum()
+                    }
                 }
+                lastCut = end
             }
-            lastCut = end
             match = sentenceEnd.find(newPart, end)
         }
         fedLengthPerNode[node.id] = fedLen + lastCut

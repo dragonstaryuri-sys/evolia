@@ -6,8 +6,10 @@ package me.rerere.rikkahub.utils
  */
 fun String.stripMarkdown(): String {
     return this
-        // 移除代码块 (```...``` 和 `...`)
-        .replace(Regex("```[\\s\\S]*?```|`[^`]*?`"), "")
+        // 移除代码块（```...```）：整块内容不朗读
+        .replace(Regex("```[\\s\\S]*?```"), "")
+        // 行内代码（`...`）：去掉反引号、保留内容，保留有意义的技术信息（如 config.json）
+        .replace(Regex("`([^`]+)`"), "$1")
         // 移除图片和链接，但保留其文本内容
         .replace(Regex("!?\\[([^\\]]+)\\]\\([^\\)]*\\)"), "$1")
         // 移除加粗和斜体 (先处理两个星号的)
