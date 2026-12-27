@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -173,7 +172,7 @@ private enum class MemorySortOrder(val displayNameRes: Int) {
  * 共用同一套区块实现，任何已有功能都不丢失：
  * - [SETTINGS] 记忆设置：记忆开关、检索策略、RAG 参数、检索调试器 —— 配置记忆系统规则与参数；
  * - [MASTER] 关系档案管理：关系档案的查看、更新与提示词；
- * - [MANAGE] 记忆管理：已存储记忆的列表、增删改、优化与重新生成。
+ * - [MANAGE] 记忆管理：已存储记忆的列表、增删改、优化、重新生成与手动归档。
  */
 enum class AssistantMemorySection {
     SETTINGS,
@@ -590,30 +589,6 @@ fun AssistantMemorySettings(
                                                         },
                                                         valueRange = 10f..50f, steps = 3
                                                     )
-
-                                                    Spacer(Modifier.height(8.dp))
-
-                                                    if (isArchivingL1) {
-                                                        Row(
-                                                            modifier = Modifier.fillMaxWidth(),
-                                                            horizontalArrangement = Arrangement.Center,
-                                                            verticalAlignment = Alignment.CenterVertically
-                                                        ) {
-                                                            InlineSpinner(size = 16.dp, strokeWidth = 2.dp)
-                                                            Spacer(Modifier.width(8.dp))
-                                                            Text(stringResource(R.string.manual_archive_l1_loading), style = MaterialTheme.typography.bodySmall)
-                                                        }
-                                                    } else {
-                                                        Button(
-                                                            onClick = { assistantDetailVM.performManualL1Archive() },
-                                                            modifier = Modifier.fillMaxWidth(),
-                                                            shape = MaterialTheme.shapes.medium
-                                                        ) {
-                                                            Icon(Icons.Rounded.Inventory, null, modifier = Modifier.size(18.dp))
-                                                            Spacer(Modifier.width(8.dp))
-                                                            Text(stringResource(R.string.manual_archive_l1))
-                                                        }
-                                                    }
                                                 }
                                             }
                                         }
@@ -677,6 +652,39 @@ fun AssistantMemorySettings(
                         memories = memories,
                         estimatedMemoryCapacity = estimatedMemoryCapacity
                     )
+                }
+            }
+        }
+
+        // 手动归档（L1）：从「记忆设置」移到「记忆管理」页面的统计卡片下方
+        if (section == AssistantMemorySection.MANAGE) {
+            item {
+                AnimatedVisibility(
+                    visible = assistant.enableMemory,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically()
+                ) {
+                    if (isArchivingL1) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            InlineSpinner(size = 16.dp, strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.manual_archive_l1_loading), style = MaterialTheme.typography.bodySmall)
+                        }
+                    } else {
+                        Button(
+                            onClick = { assistantDetailVM.performManualL1Archive() },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.medium
+                        ) {
+                            Icon(Icons.Rounded.Inventory, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.manual_archive_l1))
+                        }
+                    }
                 }
             }
         }

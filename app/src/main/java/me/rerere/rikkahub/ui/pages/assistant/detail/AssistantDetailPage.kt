@@ -576,6 +576,7 @@ fun AssistantDetailPage(
             composable(AssistantDetailRoutes.MEMORY_MANAGE) {
                 val estimatedMemoryCapacity by vm.estimatedMemoryCapacity.collectAsStateWithLifecycle()
                 val needsEmbeddingRegeneration by vm.needsEmbeddingRegeneration.collectAsStateWithLifecycle()
+                val retrievalResults by vm.retrievalResults.collectAsStateWithLifecycle()
                 AssistantMemorySettings(
                     assistant = assistant,
                     memories = memories,
@@ -585,6 +586,8 @@ fun AssistantDetailPage(
                     onUpdateMemory = { vm.updateMemory(it) },
                     onRegenerateSegment = { memory, requirement -> vm.regenerateSegment(memory, requirement) },
                     onRegenerateEmbeddings = { vm.regenerateEmbeddings() },
+                    onTestRetrieval = { vm.testRetrieval(it) },
+                    retrievalResults = retrievalResults,
                     assistantDetailVM = vm,
                     estimatedMemoryCapacity = estimatedMemoryCapacity,
                     needsEmbeddingRegeneration = needsEmbeddingRegeneration,
