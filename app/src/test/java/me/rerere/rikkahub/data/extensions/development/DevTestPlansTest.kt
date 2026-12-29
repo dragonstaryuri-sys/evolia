@@ -376,6 +376,85 @@ class DevTestPlansTest {
         assertTrue(workspace.reviews.value.isEmpty())
     }
 
+    @Test fun failedExpectedShapeSurvivesHistoryWithoutLeakingText() = runBlocking {
+        val dev = session()
+        val ref = dev.setup()
+        val cases = """[{"input":{},"expect":{"equals":"私密🎈"}},{"input":{},"expect":{"equals":{"secret":1}}},{"input":{},"expect":{"equals":[1,2]}}]"""
+        val answer = dev.call("test", """$ref,"rev":1,"tool_id":"my_tool","cases":$cases""").body
+        fun verify(result: JsonObject) {
+            val items = result.getValue("cases").jsonArray.map { it.jsonObject }
+            assertEquals(listOf("string", "object", "array"), items.map { it.getValue("expected_type").jsonPrimitive.content })
+            assertEquals(listOf(3, 1, 2), items.map { it.getValue("expected_length").jsonPrimitive.int })
+            assertTrue(items.all { it["expected"] == JsonPrimitive("[redacted]") })
+            assertFalse(result.toString().contains("私密") || result.toString().contains("secret"))
+        }
+        verify(answer)
+        val history = session().call("report", """$ref,"run_id":${answer["run_id"]}""").body
+        verify(history)
+    }
+
+    @Test fun onlyMatchingChangedExpectationOnNewRevisionOffersRetirementForUserReview() = runBlocking {
+        val dev = session()
+        val ref = dev.setup()
+        suspend fun test(rev: Int, n: Int, input: String) =
+            dev.call("test", """$ref,"rev":$rev,${group(n, input).drop(1).dropLast(1)}""").body
+        val failure = test(1, 41, "before")
+        val suite = failure.getValue("suite_id")
+        val write = dev.call("write", """$ref,"rev":1,"path":"tools/my_tool.js","content":"42"""").body
+        assertEquals(JsonPrimitive(2), write["rev"])
+        dev.call("check", """$ref,"rev":2""")
+        val other = test(2, 42, "other")
+        assertFalse("proposal_if_obsolete" in other.getValue("progress").jsonObject)
+        val matched = test(2, 42, "before")
+        val progress = matched.getValue("progress").jsonObject
+        val hint = progress.getValue("first_failed_suite").jsonObject
+        assertEquals(JsonPrimitive(true), hint["suspected_obsolete"])
+        assertEquals(JsonPrimitive("EXPECTATION_CHANGED"), hint["reason"])
+        val proposal = progress.getValue("proposal_if_obsolete").jsonObject.getValue("args").jsonObject
+        assertEquals(JsonArray(listOf(suite)), proposal["retire_suites"])
+        assertTrue(dev.workspace!!.reviews.value.isEmpty())
+        assertEquals(JsonPrimitive("pending"), dev.call("request_install", proposal.toString().drop(1).dropLast(1)).body["status"])
+        val review = dev.workspace.reviews.value.values.single()
+        assertTrue("retire:" + suite.jsonPrimitive.content in review.acknowledgements)
+        dev.workspace.decline(review)
+        val repeated = test(2, 41, "before").getValue("progress").jsonObject
+        assertEquals(JsonPrimitive("review_stopped"), repeated["state"])
+        assertFalse("proposal_if_obsolete" in repeated)
+        val tests = dev.call("status", ref).body.getValue("tests").jsonObject
+        val stillFailing = tests.getValue("failed_suites").jsonArray.single().jsonObject
+        assertEquals(suite, stillFailing["suite_id"])
+        assertFalse("suspected_obsolete" in stillFailing)
+
+        // After restart the original failure is pinned and the repeated failure is only in recent.
+        val restarted = session()
+        restarted.call("check", """$ref,"rev":2""")
+        restarted.call("test", """$ref,"rev":2,${group(42, "before").drop(1).dropLast(1)}""")
+        val archived = restarted.call("status", ref).body.getValue("tests").jsonObject
+        val failureAfterRestart = archived.getValue("failed_suites").jsonArray.single().jsonObject
+        assertEquals(suite, failureAfterRestart["suite_id"])
+        assertFalse("suspected_obsolete" in failureAfterRestart)
+    }
+
+    @Test fun pageEditGuidesIncrementalRetestAndReturnsOriginalToolRunInStatus() = runBlocking {
+        val dev = session()
+        val opened = dev.call("open", """"type":"mini_app","name":"Ledger","template":"mixed_miniapp"""").body
+        val ref = """"draft":${opened.getValue("draft")}"""
+        dev.call("check", """$ref,"rev":1""")
+        val passed = dev.call("test", """$ref,"rev":1,${group(42).drop(1).dropLast(1)}""").body
+        val write = dev.call("write", """$ref,"rev":1,"path":"web/app.js","content":"const color = 'blue';"""").body
+        assertEquals(JsonPrimitive(2), write["rev"])
+        val check = dev.call("check", """$ref,"rev":2""").body
+        assertTrue("reused_suites" in check.getValue("hint").jsonPrimitive.content)
+        val status = dev.call("status", ref).body
+        val tests = status.getValue("tests").jsonObject
+        val reused = tests.getValue("reused_suites").jsonObject
+        assertEquals(passed.getValue("run_id"), reused[passed.getValue("suite_id").jsonPrimitive.content])
+        assertEquals(JsonPrimitive(1), status.getValue("progress").jsonObject["reused_suite_count"])
+        assertFalse("rerun_options" in tests)
+        assertEquals(JsonPrimitive(false), tests["complete"])
+        assertEquals(1, calls.get())
+    }
+
     @Test fun newPassingSuiteCannotHideOriginalFailureOrReplaceItWithoutReview() = runBlocking {
         val dev = session()
         val ref = dev.setup()

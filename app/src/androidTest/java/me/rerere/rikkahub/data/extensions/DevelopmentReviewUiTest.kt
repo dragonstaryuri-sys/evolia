@@ -26,6 +26,8 @@ import me.rerere.rikkahub.ui.components.ui.rememberAppToasterState
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.pages.extension.DevelopmentReviewDialog
+import me.rerere.rikkahub.ui.pages.extension.ExtensionDataUpgradeDialog
+import me.rerere.rikkahub.ui.pages.extension.PendingDataUpgrade
 import me.rerere.rikkahub.ui.pages.miniapp.MiniAppPage
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
@@ -102,6 +104,55 @@ internal fun findAppWebView(view: View): WebView? {
 class DevelopmentReviewUiTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val host = instrumentation.targetContext
+
+    @Test fun destructiveReinstallRequiresExpansionAndASeparateConfirmation() = runBlocking(Dispatchers.IO) {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("reviewUi") == "true")
+        val activity = instrumentation.startActivitySync(Intent(host, RouteActivity::class.java).addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as RouteActivity
+        try {
+            val identity = UpgradeIdentity("fixture", "Fixture", "2.0", "1.0", 5L, "old", "new", null, 2, 3L)
+            val delivered = CompletableDeferred<DataUpgradeApproval>()
+            val request = PendingDataUpgrade(DataUpgradeReview(identity, null, emptyList())) { delivered.complete(it) }
+            val installer = GlobalContext.get().get<ExtensionInstaller>()
+            withContext(Dispatchers.Main) {
+                activity.setContent { ExtensionDataUpgradeDialog(request, installer) {} }
+            }
+            val advanced = host.getString(R.string.extension_show_advanced)
+            val danger = host.getString(R.string.extension_reinstall_choose)
+            val confirm = host.getString(R.string.extension_reinstall_confirm)
+            suspend fun checkScreen(present: String, absent: String) {
+                var labels = emptyList<String>()
+                withTimeoutOrNull(8000) {
+                    while (isActive) {
+                        val automation = instrumentation.uiAutomation
+                        if (Build.VERSION.SDK_INT >= 34) automation.clearCache()
+                        labels = automation.rootInActiveWindow?.reviewNodes().orEmpty()
+                            .filter { it.isVisibleToUser }.mapNotNull { it.text?.toString()?.trim() }
+                        if (present in labels) {
+                            assertFalse(absent in labels)
+                            return@withTimeoutOrNull true
+                        }
+                        delay(100)
+                    }
+                    false
+                } ?: error("Missing $present in $labels")
+            }
+            checkScreen(advanced, danger)
+            clickReviewAction(advanced)
+            checkScreen(danger, confirm)
+            clickReviewAction(host.getString(R.string.extension_hide_advanced))
+            checkScreen(advanced, danger)
+            clickReviewAction(advanced)
+            clickReviewAction(danger)
+            checkScreen(host.getString(R.string.extension_reinstall_impact), danger)
+            assertFalse(delivered.isCompleted)
+            clickReviewAction(confirm)
+            assertTrue(withTimeout(3000) { delivered.await() }.clearing)
+        } finally {
+            withContext(Dispatchers.Main) { activity.finish() }
+            instrumentation.waitForIdleSync()
+        }
+    }
 
     @Test fun offlinePreviewInstallLaunchAndDeclineExport() = runBlocking(Dispatchers.IO) {
         assumeTrue(InstrumentationRegistry.getArguments().getString("reviewUi") == "true")
@@ -251,6 +302,10 @@ class DevelopmentReviewUiTest {
                 assertEquals(if (filtered) listOf("20.00", "12.50", "20.00") else listOf("20.00"), totals)
                 val preview = workspace.requestReview(id, rev, null, actor())
                 clickReviewAction(host.getString(R.string.extension_cd_preview))
+                clickReviewAction(host.getString(R.string.extension_preview_chat))
+                clickReviewAction(host.getString(R.string.extension_preview_resume),
+                    host.getString(R.string.extension_preview_running, rev))
+                assertEquals("pending", workspace.lastReview(id, actor())?.state)
                 clickReviewAction(host.getString(R.string.extension_dev_end_preview))
                 waitFor("viewed")
                 return preview

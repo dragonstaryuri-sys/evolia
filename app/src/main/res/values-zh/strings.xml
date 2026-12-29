@@ -3007,4 +3007,23 @@ Agent 保存的未发布节目会出现在这里</string>
   <string name="extension_backup_unavailable">备份中的扩展包未通过校验，请选择可信的 ZIP 文件。</string>
   <string name="extension_migration_expired">审阅已过期或授权已撤销，原数据未更改。请取消并重新打开安装审阅。</string>
   <string name="extension_backup_collision">本机扩展与备份冲突，或有安装尚未完成。请先完成安装恢复，或导出冲突的扩展并卸载后再试。</string>
+  <string name="extension_show_advanced">高级选项</string>
+  <string name="extension_hide_advanced">收起高级选项</string>
+  <string name="extension_preview_chat">返回聊天</string>
+  <string name="extension_preview_resume">继续预览</string>
+  <string name="extension_preview_running">正在预览修订 %1$d</string>
+  <string name="extension_obsolete_tool">疑似过时。当前版本已移除此工具。</string>
+  <string name="extension_obsolete_frontend">疑似过时。当前版本已移除页面。</string>
+  <string name="extension_obsolete_schema">疑似过时。工具的输入结构已改变。</string>
+  <string name="extension_obsolete_assertion">疑似过时。相同输入和目标的另一组测试更改了预期值，现已通过。</string>
+  <string name="extension_decision_auto">操作结束后发送结果并继续对话（会消耗模型额度）</string>
+  <string name="extension_decision_send">发送并继续</string>
+  <string name="extension_decision_installed">扩展已安装</string>
+  <string name="extension_decision_viewed">预览已结束</string>
+  <string name="extension_decision_approved">已同意请求</string>
+  <string name="extension_decision_declined">已取消请求</string>
+  <string name="extension_decision_unknown">结果未知，请先核实。</string>
+  <string name="extension_decision_incomplete">操作未完成</string>
+  <string name="extension_decision_summary">%1$s · %2$s</string>
+  <string name="extension_decision_message">扩展审阅结果为“%1$s”。\n%2$s\n请根据结果继续，已取消或结果未知的操作不要重试。</string>
 </resources>

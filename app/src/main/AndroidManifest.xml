@@ -94,9 +94,8 @@
     <activity
         android:name=".data.extensions.runtime.DraftPageActivity"
         android:process=":draft_web"
-        android:excludeFromRecents="true"
+        android:autoRemoveFromRecents="true"
         android:taskAffinity=""
-        android:noHistory="true"
         android:exported="false"
         android:theme="@android:style/Theme.Material.Light.NoActionBar" />
 

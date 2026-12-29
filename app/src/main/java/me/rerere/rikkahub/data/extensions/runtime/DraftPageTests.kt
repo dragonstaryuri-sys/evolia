@@ -5,6 +5,8 @@ import me.rerere.rikkahub.common.JsonInstant
 import me.rerere.rikkahub.data.extensions.*
 
 internal interface DraftPageEngine {
+    fun resumePreview(candidate: String): Boolean = false
+
     suspend fun run(
         candidate: FrozenCandidate, entry: String, steps: JsonArray, sdk: ScriptSdk,
         count: suspend (String) -> Int, authorize: () -> Unit,
@@ -195,6 +197,7 @@ internal object DraftPageTests {
                 action = action,
                 collections = if (action == "assert") writes else emptySet(),
                 expected = testSummary((step?.get("equals") ?: step?.get("confirm"))?.jsonPrimitive?.content),
+                expectedShape = if (result.passed) null else expectedShape(step?.get("equals") ?: step?.get("confirm")),
                 actual = result.actual.takeUnless { sdk.external },
                 scenario = if (result.scenario == "interaction" && action in setOf("count", "assert") &&
                     (0 until i).any { j ->
@@ -207,6 +210,7 @@ internal object DraftPageTests {
         if (toolId == null || page.isEmpty() || page.any { !it.passed || !it.executed }) return run
         require(cases != null && cases.size == 1)
         val tool = DraftToolTests.run(candidate, toolId, cases, script, storage, authorize)
-        return run.copy(cases = page + if (sdk.external) tool.cases.map { it.copy(actual = null) } else tool.cases)
+        return run.copy(inputSchemaKey = tool.inputSchemaKey,
+            cases = page + if (sdk.external) tool.cases.map { it.copy(actual = null) } else tool.cases)
     }
 }

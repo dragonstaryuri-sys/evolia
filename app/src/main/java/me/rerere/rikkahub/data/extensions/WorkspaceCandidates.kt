@@ -48,6 +48,8 @@ internal data class TestCoverage(
     val differences: Map<String, Set<CaseChange>> = emptyMap(),
     // Diagnostic only. Archived failures must never supply passing coverage.
     val failures: Map<String, ArchivedRun> = emptyMap(),
+    val reused: Map<String, String> = emptyMap(),
+    val obsoleteHints: Map<String, String> = emptyMap(),
 ) {
     private val basics get() = sections.isNotEmpty() && sections.values.all { it == "PASS" }
     // Replacements require approval but are attached automatically. They are not retired suites.
@@ -152,8 +154,15 @@ internal fun testCoverage(
         }
         if (basic) "PASS" else relevant.lastOrNull()?.sections?.get(section)?.takeIf { it != "PASS" } ?: "NOT_RUN"
     }
+    // An attempted rerun on this revision still matters after a process restart or
+    // live-run eviction. Archived results may suppress a hint, never supply coverage.
+    val retested = archive.recent.filter { it.rev == checked.index.rev }.mapTo(hashSetOf()) { it.report.suite }
+    val obsoleteHints = missing.filterNot { it in retested }.mapNotNull { suite ->
+        suspectedObsolete(archive.failures[suite], checked.index, manifest, byId, latest.values)?.let { suite to it }
+    }.toMap()
+    val reused = latest.values.filter { it.candidate != checked.index.id }.associate { it.suite to it.runId }
     return TestCoverage(sections, missing, missingScenarios, exemptible, archive.history, changes, evidence,
-        differences = differences, failures = archive.failures)
+        differences = differences, failures = archive.failures, reused = reused, obsoleteHints = obsoleteHints)
 }
 
 @Serializable

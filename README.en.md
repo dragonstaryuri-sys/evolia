@@ -55,6 +55,9 @@ We have designed a rigorous memory hierarchy to help the AI understand you bette
 - **Diary**: Peek into their little thoughts... 🤦(/ω＼*)
 - **Token Consumption Audit**: Visual rankings of token usage by assistant and daily usage reports for total transparency.
 
+### 5. Local Tools
+- **Extension development** — Work with your main assistant to build and test mini apps and tools. Switch to chat and resume a manual preview, then choose whether to share the review result with your assistant.
+
 ## 🛠️ Tech Stack
 - **Language**: Kotlin (utilizing cutting-edge features like `kotlin.uuid.Uuid`)
 - **UI**: Jetpack Compose (Material 3 Expressive)

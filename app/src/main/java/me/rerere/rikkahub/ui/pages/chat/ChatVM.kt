@@ -49,6 +49,7 @@ import me.rerere.rikkahub.core.data.repository.FavoriteRepository
 import me.rerere.rikkahub.core.data.repository.CallRecordRepository
 import me.rerere.rikkahub.core.data.db.entity.CallRecordEntity
 import me.rerere.rikkahub.service.ChatService
+import me.rerere.rikkahub.data.extensions.DevelopmentNotice
 import me.rerere.rikkahub.data.extensions.development.DevOrigin
 import me.rerere.rikkahub.service.voice.VoiceCallManager
 import me.rerere.rikkahub.service.voice.VoiceMessagePlayer
@@ -1019,6 +1020,30 @@ class ChatVM(
         answer: Boolean = true
     ): MessageSendResult = sendMessageInternal(content, answer)
 
+    /** Explicit one-off user action. Don't cancel a generation or fold a decision into a voice turn. */
+    internal suspend fun sendDevelopmentNotice(
+        notice: DevelopmentNotice, text: String, claim: () -> Boolean,
+    ): Boolean = withSendGuard {
+        val target = _currentActiveId.value
+        fun available() = target == _currentActiveId.value && target.toString() == notice.owner.conversation &&
+            canReviewDevelopment(notice.owner, notice.epoch) &&
+            browseWindow.value == ChatBrowseWindow.Latest && !chatService.isGenerating(target) &&
+            voiceReplies.answerNow(target, true)
+        if (!available()) return@withSendGuard MessageSendResult.Rejected(MessageSendRejectReason.DUPLICATE)
+        val ready = when (val preparation = prepareSend()) {
+            is SendPreparation.Refused -> return@withSendGuard rejectSend(preparation.reason)
+            is SendPreparation.Ready -> preparation
+        }
+        if (ready.targetId != target || !available() || !claim()) {
+            return@withSendGuard MessageSendResult.Rejected(MessageSendRejectReason.DUPLICATE)
+        }
+        dispatchSend(target, listOf(UIMessagePart.Text(text)), true, DevOrigin.USER_EXPLICIT_RESUME)?.let {
+            return@withSendGuard rejectSend(MessageSendRejectReason.SEND_FAILED)
+        }
+        showSentMessage(target, ready.switchedFromHistory)
+        MessageSendResult.Accepted(ready.switchedFromHistory)
+    } is MessageSendResult.Accepted
+
     private suspend fun sendMessageInternal(
         content: List<UIMessagePart>,
         answer: Boolean
@@ -1143,11 +1168,12 @@ class ChatVM(
     private fun dispatchSend(
         targetId: Uuid,
         content: List<UIMessagePart>,
-        answer: Boolean
+        answer: Boolean,
+        origin: DevOrigin = DevOrigin.USER_CHAT,
     ): Exception? = try {
         chatService.sendMessage(
             conversationId = targetId,
-            devOrigin = DevOrigin.USER_CHAT,
+            devOrigin = origin,
             content = content,
             answer = answer,
             includeSkipContextMessages = true

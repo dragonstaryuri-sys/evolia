@@ -66,7 +66,7 @@ eligible = currentMainId == requestingAssistantId
 
 `help` 的主题包括 `manifest`、`mini_app.sdk`、`tool.sdk`、`storage`、`network`、`migration`、`assets` 和具体动作。示例与内置模板同源校验。文件夹由父路径按需创建。二进制通过生成或导入新内容替换，复制、移动和删除均按文件处理。`source_ref` 由用户在编辑器选择文件后签发，绑定任务、内容和有效期。通过 `status(draft).assets` 读取。`alias` 对应用户看到的临时标识，不能作为来源路径或替代 `source_ref`。生成图片仍须用户选择文件才可作为资产导入。多项变更首版顺序执行，每项返回新修订，不能把相同旧修订的并发请求合并成最后一次写入。
 
-**用户审阅**　`request_export` 返回 `pending` 后通过 `status(app_id,version)` 读取进度。`preview`、`request_install` 和带 `access` 的 `test` 返回 `pending`。结束本轮，用户操作后在下一轮读取 `status.review`。请求由同一主助手的会话审阅，十分钟后失效。该会话的 `installed` 回执只代表当时成功，当前可用性由正式目录重新判断。`viewed` 仅表示用户已体验。反馈沿用原会话输入，修改后重测。没有模型可调用的批准参数。
+**用户审阅**　`request_export` 返回 `pending` 后可通过 `status(app_id,version)` 读取进度。`preview`、`request_install` 和带 `access` 的 `test` 返回 `pending` 后结束本轮。同一主助手的任意会话均可审阅，请求十分钟后失效。审阅结果仅通知发起本次请求的会话。用户可在该会话手动发送结果，也可在本次预览、安装或授权试跑时选择完成后发送并继续。回执包含操作、请求号、结果、完成时间 `completed_at_ms`，以及适用的修订和安装时可用性。无需轮询。必要时在下一轮用 `status.review` 核实，同一主助手的其他会话也能查询。`installed` 只代表当时成功，当前可用性由正式目录重新判断。`viewed` 仅表示用户已体验。没有模型可调用的批准参数。
 
 接管请求返回 `next=wait_for_user`，待确认弹窗在当前聊天会话与草稿编辑器展示。获准后重试原操作；接管完成前没有查看草稿状态的权限。用 `status(request_id)` 查询该请求，同一主助手的会话均可读取。文件删除/覆盖不再逐次确认，也不返回 `CONFIRMATION_REQUIRED`/`CONFIRMATION_BUSY`。接管和导出在本机共用最近 128 条结果。服务重建后，未完成的导出会显示 `outcome_unknown`，不得凭回执自动重试。不要将这类确认与聊天内的安装审阅混用。
 
@@ -76,6 +76,10 @@ eligible = currentMainId == requestingAssistantId
 
 **当前自测参数**　页面接受 1–24 步。`wait/click/read` 使用 CSS `selector`，`input/select` 另传字符串 `value`。每次至少一个 `assert`，按表单值或去除首尾空白的文本比较字符串 `equals`。`{"action":"reload"}` 重载同一入口，保留本次临时存储，重载后应再 `assert` 检查读回。`count` 按 `collection` 核对宿主临时集合的整数条数。纯工具测试支持 1–8 例，`input` 为对象，`expect` 使用 `equals` 和可选的点分 `path`，或预期错误 `code`。`help(test)` 从执行端枚举生成允许值，参数错误使用 `INVALID_ARGUMENTS`。用 `synthetic={url,method?,status,body:{...}}` 提供固定离线响应，未匹配时拒绝请求。混合测试同时传 `steps`、`tool_id` 和一条 `cases`，页面通过后工具在同一临时存储中运行。
 
+**预览与聊天**　手动预览加载完毕才可返回聊天，再从原会话恢复同一预览。返回聊天不代表预览结束，暂存记录与三分钟总时限不变。修改草稿、撤销授权或过期后不能继续旧预览。自动测试只允许停止。
+
+**增量复测**　每次编辑后仍要 `check`。校验通过后，`status.tests.reused_suites` 按套件 ID 列出仍适用的原运行 ID，`progress.reused_suite_count` 为复用数量。只限同一进程、任务、授权代次、基础版本和校验策略下的独立离线工具通过记录。整个清单、当前工具入口、外部输入和存储 Schema 都必须相同。文件实际依赖优先于目录名。页面、联合用例、联网包、模拟网络、授权试跑和曾失败的套件仍需复测。归档不提供通过凭证。
+
 **覆盖判定**　一次测试通过仅表示该组预期与结果相符。发布前读取 `status.tests`，按 `missing_scenarios` 补齐当前候选缺项。
 
 - 页面至少完成一次 DOM 断言。交互还要在点击、输入或选择后断言相对操作前发生变化的结果，可用 DOM 值或临时记录数。同一个输入或选择节点用另一选择器读取仍属回显。静态标题或直接回读输入框不足以证明交互。未检测到交互控件的只读页面可提议豁免交互项。
@@ -83,9 +87,11 @@ eligible = currentMainId == requestingAssistantId
 - 每个工具分别核对正常结果、参数错误及执行异常。`INVALID_ARGUMENTS` 只有在 Schema 拦截且脚本未执行时计作错误参数。`EXECUTION_FAILED` 必须由脚本实际抛出，SDK 拒绝和超时单独记录。若工具无可触发拒绝的参数约束，或不存在适合测试的异常路径，先核对 `exemptible` 再提议豁免。不得为通过测试专门制造异常分支。
 - 混合包逐项核对页面及所有工具。对具备页面写入和工具读取条件的包，需在同一次运行中证明工具在自身写入前读取到页面创建的记录。两侧没有共享业务数据时可提议豁免。已观察到同一集合的读写时必须联合复测。
 
-**失败与复测**　`missing_suites` 列出当前候选尚未通过的既有失败。修代码后原样复跑可直接匹配旧 ID。若错误在预期或选择器，重测时显式传原 `suite_id`，同一目标通过后出现 `replace` 审阅项。删除工具等使原场景失效时可提议 `retire_suites`。两种操作都保留失败，直到用户逐项批准并完成安装。更改修订、重启进程后必须重新校验和测试。当任一提议清单超过 64 项且都可由用户裁定时，分页核查后可用 `status.tests.review_ref` 引用当前候选的两份完整清单。任何一项变化都会使引用失效，每一项仍需用户批准。
+**失败与复测**　`missing_suites` 列出当前候选尚未通过的既有失败。修代码后原样复跑可直接匹配旧 ID。若错误在预期或选择器，重测时显式传原 `suite_id`，同一目标通过后出现 `replace` 审阅项。删除工具等使原场景失效时可提议 `retire_suites`。两种操作都保留失败，直到用户逐项批准并完成安装。更改修订后须重新校验，按增量复测规则补齐测试。重启进程后须重新校验和测试。当任一提议清单超过 64 项且都可由用户裁定时，分页核查后可用 `status.tests.review_ref` 引用当前候选的两份完整清单。任何一项变化都会使引用失效，每一项仍需用户批准。
 
-**脱敏摘要**　`status.tests.history` 从场景 ID 指向可查询的 `run_id`，失败场景优先指向最初失败。宿主在不参与备份的目录保存最近 64 次普通测试的摘要及每个失败场景的首次失败。摘要保留动作、类别、错误码、短数值与布尔值，隐藏自由文本、输入和响应正文。敏感试跑独立记录授权范围与验证状态。安装成功或删除草稿时清理对应记录。
+**疑似过时**　`failed_suites` 中的 `suspected_obsolete` 只作提示。依据为组件移除、工具输入结构变化，或同输入同目标下修改失败断言预期的另一组测试通过。当前候选已复测仍失败时不提示。仅在全部缺失套件均疑似过时、普通覆盖已达标、其余场景可提议豁免且两份清单各不超过 8 条时，`progress.proposal_if_obsolete` 提供完整建议参数。审阅时逐条核对，不自动批准。
+
+**脱敏摘要**　`status.tests.history` 从场景 ID 指向可查询的 `run_id`，失败场景优先指向最初失败。宿主在不参与备份的目录保存最近 64 次普通测试的摘要及每个失败场景的首次失败。摘要保留动作、类别、错误码、短数值与布尔值，隐藏自由文本、输入和响应正文。普通断言失败的 `expected_type` 给出 JSON 类型，`expected_length` 统计字符串的 Unicode 码点、数组元素或对象字段。适用于即时、批量、跨页首错及归档报告。敏感试跑独立记录授权范围与验证状态。安装成功或删除草稿时清理对应记录。
 
 **保留数据升级**　为每个结构版本提供 `migrations/N_to_N+1.js`，例如 `1_to_2.js`。在真实记录副本上预演前由用户授权。新版声明 `storage.read`，小应用在入口页用 `<script src="readback.js"></script>` 引入同目录的独立读取函数，纯工具扩展在恰好一个有读取权限的工具入口内定义该函数。预演以隔离脚本执行，无 DOM 或网络。每批最多 32 条，按序列化后的 UTF-8 大小拆批。记录本身上限 256 KiB。仅迁移和读取脚本可用有界只读共享内存传送较大的记录。宿主按目标记录逐条调用，必须返回布尔值 true。工具入口使用以下模式隔开正常调用与读回。
 
@@ -190,7 +196,7 @@ stateDiagram-v2
 | `WorkspaceMeta` | 原有 version、baseAppId、baseVersion、updatedAt、lastValidation，新增格式版本、固定 appId、类型、rev、来源指纹 | 保持旧字段可读。旧草稿首次载入核对清单与安装态，未能确定来源时只读待接管。不能由模型修改元数据。 |
 | `WorkspaceTask` | taskId、draft、owner.assistant、owner.conversation、rev、digest | 本机私有记录，可恢复。不进入草稿、发布包或聊天正文。跨会话或换助手需显式接管。 |
 | `Candidate` | candidateId、draftId、rev、appId、类型、版本、baseFingerprint、fileDigest、policyVersion、manifest 摘要 | 本机只读候选。摘要相同可复用内容。授权必须匹配全部身份。文件丢失后重新生成并校验。 |
-| `RunEvidence` | runId、候选、runnerVersion、SDK 版本、环境标签、用例摘要、预期、实际、耗时、状态、截断 | 本机只存脱敏结果。用例或环境变化按分项失效。源码变化令全部运行和旧确认失效。 |
+| `RunEvidence` | runId、候选、runnerVersion、SDK 版本、环境标签、用例摘要、预期、实际、耗时、状态、截断 | 本机只存脱敏结果。用例或环境变化按分项失效。源码变化后旧确认失效，独立工具按上述规则重新核对依赖。 |
 | `PendingDecision` | requestId、种类、请求来源、候选、资源范围、授权代次、过期时间、消费状态 | UI 宿主生成。持久化待处理事实，不落密钥、可重放许可或敏感原始值。进程重启尚未提交的决定重新确认。 |
 | `OperationReceipt` | invocationId、请求指纹、目标修订、效果摘要、operationId、阶段 | 写前记录意图，完成后记录结果。发布结果还查正式事务标记。重复请求返回相同结果或状态未知，不盲目重试。 |
 

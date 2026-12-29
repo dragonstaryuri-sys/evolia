@@ -3029,4 +3029,23 @@ It will show here once you play an episode</string>
   <string name="extension_backup_unavailable">Could not verify the backup copy. Select a trusted ZIP file.</string>
   <string name="extension_migration_expired">This review expired or access was revoked. Your data is unchanged. Cancel and reopen the installation review to continue.</string>
   <string name="extension_backup_collision">Local extensions conflict with the backup or have unfinished installs. Finish recovery or export the affected extensions before removing them and retrying.</string>
+  <string name="extension_show_advanced">Advanced options</string>
+  <string name="extension_hide_advanced">Hide advanced options</string>
+  <string name="extension_preview_chat">Back to chat</string>
+  <string name="extension_preview_resume">Resume preview</string>
+  <string name="extension_preview_running">Previewing revision %1$d</string>
+  <string name="extension_obsolete_tool">Possibly obsolete. This tool was removed.</string>
+  <string name="extension_obsolete_frontend">Possibly obsolete. This page was removed.</string>
+  <string name="extension_obsolete_schema">Possibly obsolete. The tool input schema changed.</string>
+  <string name="extension_obsolete_assertion">Possibly obsolete. A new test passed with the same input and target but a different expectation.</string>
+  <string name="extension_decision_auto">Send this result to the assistant and continue (uses model quota)</string>
+  <string name="extension_decision_send">Send and continue</string>
+  <string name="extension_decision_installed">Extension installed</string>
+  <string name="extension_decision_viewed">Preview finished</string>
+  <string name="extension_decision_approved">Request approved</string>
+  <string name="extension_decision_declined">Request declined</string>
+  <string name="extension_decision_unknown">Result unknown. Check before retrying.</string>
+  <string name="extension_decision_incomplete">Operation incomplete</string>
+  <string name="extension_decision_summary">%1$s · %2$s</string>
+  <string name="extension_decision_message">Extension review — %1$s\n%2$s\nContinue from this result. Do not retry a declined or uncertain operation.</string>
 </resources>

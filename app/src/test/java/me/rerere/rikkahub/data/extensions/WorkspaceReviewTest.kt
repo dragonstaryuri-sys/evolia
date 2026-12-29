@@ -167,6 +167,81 @@ class WorkspaceReviewTest {
         assertTrue(export.list().isEmpty())
     }
 
+    @Test fun unchangedToolProofIsRecheckedAtInstallAndNeverRenamesTheOldRun() = runBlocking {
+        val first = setup()
+        val id = first.draft
+        val next = ws.write(id, "README.md", "Documentation", first.index.rev, actor("doc"))
+        assertFalse(id in ws.reviews.value)
+        val checked = ws.checkCandidate(id, next.rev, actor())
+        val review = ws.requestReview(id, next.rev, checked.index.id, actor("review"), exemptions = exemptions)
+        assertNotEquals(first.index.id, review.index.id)
+        assertEquals(first.runs, review.runs)
+        assertEquals(first.index.id, ws.report(id, first.runs.single(), actor()).second.candidate)
+        assertEquals(first.runs.single(), ws.status(id, actor()).tests!!.reused.values.single())
+        fails(WorkspaceError.DENIED) { ws.publish(first, true, { true }, first.acknowledgements.toSet()) { _, _ -> error("stale") } }
+        ws.publish(review, true, { true }, review.acknowledgements.toSet()) { _, guard ->
+            assertEquals(checked.index, guard.index)
+            guard.authorize()
+            "READY"
+        }
+        assertEquals("installed", ws.lastReview(id, actor())?.state)
+    }
+
+    @Test fun decisionNotificationIsScopedOneShotAndDoesNotSurviveRestart() = runBlocking {
+        val review = setup()
+        assertTrue(ws.notices.value.isEmpty())
+        now = 12345
+        ws.decline(review)
+        ws.decline(review)
+        val notice = ws.notices.value.single()
+        assertEquals(review.task.owner, notice.owner)
+        assertEquals(review.id, notice.request)
+        assertEquals(review.epoch, notice.epoch)
+        assertEquals("declined", notice.state)
+        assertEquals(now, notice.atMs)
+        assertEquals(now, ws.lastReview(review.draft, actor())!!.completedAtMs)
+        assertEquals("declined", ws.lastReview(review.draft, actor(chat = "other"))?.state)
+        assertFalse(notice.payload().contains(review.task.owner.assistant))
+        assertFalse(ws.takeNotice(notice.copy(), notice.owner, notice.epoch))
+        assertTrue(ws.takeNotice(notice, notice.owner, notice.epoch))
+        assertFalse(ws.takeNotice(notice, notice.owner, notice.epoch))
+        assertTrue(service().notices.value.isEmpty())
+    }
+
+    @Test fun sharedDraftKeepsReviewStatusSharedButOnlyRequestingChatCanClaimTheNotice() = runBlocking {
+        val creator = actor("create", "original")
+        val requester = actor("preview", "second")
+        val id = ws.create("Budget", "mini_app", ExtensionTemplates.TEMPLATE_MIXED, creator).id
+        ws.checkCandidate(id, 1, requester)
+        val review = ws.requestReview(id, 1, null, requester)
+        assertEquals(creator.owner, review.task.owner)
+        assertEquals(requester.owner, review.requester)
+        assertSame(review, ws.requestReview(id, 1, null, actor("again", "third")))
+        ws.preview(review) { true }
+        assertEquals("viewed", ws.lastReview(id, creator)?.state)
+        assertEquals("viewed", ws.lastReview(id, actor(chat = "third"))?.state)
+        val notice = ws.notices.value.single()
+        assertEquals(requester.owner, notice.owner)
+        assertFalse(ws.takeNotice(notice, creator.owner, requester.epoch))
+        assertFalse(ws.takeNotice(notice, requester.owner.copy(assistant = "other"), requester.epoch))
+        assertFalse(ws.takeNotice(notice, requester.owner, requester.epoch + 1))
+        assertTrue(ws.takeNotice(notice, requester.owner, requester.epoch))
+        assertTrue(ws.notices.value.isEmpty())
+    }
+
+    @Test fun installedReceiptSurvivesRemovalOfDraftButCannotBeSentAfterExpiry() = runBlocking {
+        val review = setup()
+        ws.publish(review, true, { true }, review.acknowledgements.toSet()) { _, _ -> "NOT_SELECTED" }
+        val notice = ws.notices.value.single()
+        assertEquals("installed", notice.state)
+        assertEquals("NOT_SELECTED", notice.availability)
+        assertTrue(notice.canAutoSend)
+        assertFalse(notice.copy(state = "outcome_unknown").canAutoSend)
+        now += 600_000L
+        assertFalse(ws.takeNotice(notice, notice.owner, notice.epoch))
+        assertTrue(ws.notices.value.isEmpty())
+    }
+
     @Test fun userPreviewIsNotATest() = runBlocking {
         val id = ws.create("Budget", "mini_app", ExtensionTemplates.TEMPLATE_MIXED, actor("new")).id
         val result = ws.checkCandidate(id, 1, actor())

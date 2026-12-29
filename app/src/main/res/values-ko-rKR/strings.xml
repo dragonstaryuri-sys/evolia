@@ -1546,4 +1546,23 @@
   <string name="extension_backup_unavailable">백업의 확장 패키지를 확인할 수 없습니다. 신뢰할 수 있는 ZIP 파일을 선택하세요.</string>
   <string name="extension_migration_expired">검토 시간이 만료되었거나 권한이 취소되었습니다. 기존 데이터는 변경되지 않았습니다. 취소한 후 설치 검토 화면을 다시 여세요.</string>
   <string name="extension_backup_collision">기기의 확장과 백업이 충돌하거나 설치가 끝나지 않았습니다. 복구를 완료하거나 충돌하는 확장을 내보내고 제거한 후 다시 시도하세요.</string>
+  <string name="extension_show_advanced">고급 옵션</string>
+  <string name="extension_hide_advanced">고급 옵션 접기</string>
+  <string name="extension_preview_chat">채팅으로 돌아가기</string>
+  <string name="extension_preview_resume">미리보기 계속</string>
+  <string name="extension_preview_running">리비전 %1$d 미리보기 중</string>
+  <string name="extension_obsolete_tool">도구가 삭제되어 테스트가 더 이상 유효하지 않을 수 있습니다.</string>
+  <string name="extension_obsolete_frontend">페이지가 삭제되어 테스트가 더 이상 유효하지 않을 수 있습니다.</string>
+  <string name="extension_obsolete_schema">입력 스키마가 변경되어 테스트가 더 이상 유효하지 않을 수 있습니다.</string>
+  <string name="extension_obsolete_assertion">같은 입력과 대상에 다른 기댓값을 적용한 테스트가 통과했습니다. 기존 테스트를 검토하세요.</string>
+  <string name="extension_decision_auto">결과를 전송하고 대화 계속하기(모델 사용량 차감)</string>
+  <string name="extension_decision_send">보내고 계속</string>
+  <string name="extension_decision_installed">확장 설치 완료</string>
+  <string name="extension_decision_viewed">미리보기 종료</string>
+  <string name="extension_decision_approved">요청 승인됨</string>
+  <string name="extension_decision_declined">요청 취소됨</string>
+  <string name="extension_decision_unknown">결과를 알 수 없습니다. 재시도 전에 확인하세요.</string>
+  <string name="extension_decision_incomplete">작업 미완료</string>
+  <string name="extension_decision_summary">%1$s · %2$s</string>
+  <string name="extension_decision_message">확장 검토 결과는 ‘%1$s’입니다.\n%2$s\n결과에 따라 계속하세요. 취소되었거나 결과가 불확실한 작업을 재시도하지 마세요.</string>
 </resources>

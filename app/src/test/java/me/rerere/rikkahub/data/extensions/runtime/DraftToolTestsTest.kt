@@ -91,6 +91,93 @@ class DraftToolTestsTest {
         assertFalse(File(temp.root, "local/regressions/$id.json").exists())
     }
 
+    @Test fun pageEditsReuseOnlyLiveIndependentToolEvidenceOnNewCheckedCandidate() = runBlocking {
+        val id = service.create("Budget", "mini_app", ExtensionTemplates.TEMPLATE_MIXED, actor("new")).id
+        service.checkCandidate(id, 1, actor())
+        val original = service.testTool(id, 1, "my_tool", cases(42), actor("run"))
+        service.write(id, "web/app.js", "const color = 'blue';", 1, actor("page"))
+        assertNull(service.status(id, actor()).checked)
+        val checked = service.checkCandidate(id, 2, actor())
+        assertNotEquals(original.candidate, checked.index.id)
+        val current = service.status(id, actor()).tests!!
+        assertEquals("PASS", current.sections["tool:my_tool"])
+        assertEquals("NOT_RUN", current.sections["frontend"])
+        assertEquals(mapOf(original.suite to original.runId), current.reused)
+        assertEquals(1, count.get())
+        assertTrue(service.rerunOptions(id, 2, actor()).isEmpty())
+        assertEquals(1L, service.report(id, original.runId, actor()).first)
+        denied(WorkspaceError.TEST_REQUIRED) { service.requestReview(id, 2, checked.index.id, actor()) }
+
+        service.write(id, "tools/my_tool.js", "({items: []})", 2, actor("tool"))
+        service.checkCandidate(id, 3, actor())
+        val changed = service.status(id, actor()).tests!!
+        assertTrue(changed.reused.isEmpty())
+        assertEquals("NOT_RUN", changed.sections["tool:my_tool"])
+        assertEquals(original.runId, service.rerunOptions(id, 3, actor()).single().runId)
+    }
+
+    @Test fun toolEvidenceMatchesExactFilesEvenWhenEntryAndSchemasAreInWeb() = runBlocking {
+        val id = service.create("Budget", "tool", agent = actor("new")).id
+        val index = service.checkCandidate(id, 1, actor()).index
+        val run = service.testTool(id, 1, "my_tool", cases(42), actor("run"))
+        val tool = ManifestTool("my_tool", entry = "web/code.js", schema = JsonPrimitive("web/input.json"))
+        val manifest = ExtensionManifest(tools = listOf(tool), storage = ManifestStorage(
+            collections = listOf(ManifestCollection("items", JsonPrimitive("web/rows.json")))))
+        val files = listOf("manifest.json", "web/code.js", "web/input.json", "web/rows.json")
+            .associateWith { WorkspaceFile(20, it) }
+        val base = index.copy(files = files)
+        val task = WorkspaceTask(actor().owner, id, 1, "digest")
+        fun reused(next: CandidateIndex = base, owner: WorkspaceTask = task, epoch: Long = 8,
+            report: ToolRun = run, pkg: ExtensionManifest = manifest): Boolean {
+            val evidence = OfflineToolEvidence()
+            evidence.remember(base, task, 8, pkg, report)
+            return evidence.applicable(next.copy(id = "next"), owner, epoch).isNotEmpty()
+        }
+        assertTrue(reused())
+        for (path in files.keys) {
+            assertFalse(path, reused(base.copy(files = files + (path to WorkspaceFile(20, "different")))))
+            assertFalse(path, reused(base.copy(files = files - path)))
+        }
+        assertFalse(reused(base.copy(policy = 8)))
+        assertFalse(reused(base.copy(baseFingerprint = "upgraded")))
+        assertFalse(reused(owner = task.copy(taskId = "changed")))
+        assertFalse(reused(epoch = 9))
+        assertFalse(reused(report = run.copy(frontend = true)))
+        assertFalse(reused(report = run.copy(simulated = true)))
+        assertFalse(reused(pkg = manifest.copy(permissions = listOf(ExtensionPermissions.NETWORK_REQUEST))))
+    }
+
+    @Test fun schemaChangesAndRemovedTargetsAreAdvisoryAndRequireANewerRevision() = runBlocking {
+        val id = service.create("Budget", "tool", agent = actor("new")).id
+        val index = service.checkCandidate(id, 1, actor()).index
+        val failed = service.testTool(id, 1, "my_tool", cases(3), actor("failed"))
+        val archive = ArchivedRun(1, failed)
+        val pkg = service.open(id, actor()).manifest!!
+        val original = ManifestValidator.resolveTools(pkg) { null }.single()
+        val reordered = original.copy(schema = obj("""{"properties":{},"type":"object"}"""))
+        val changed = original.copy(schema = obj("""{"type":"object","required":["value"]}"""))
+        fun hint(tool: ResolvedTool?, rev: Long = 2) = suspectedObsolete(archive, index.copy(rev = rev), pkg,
+            listOfNotNull(tool).associateBy { it.toolId }, emptyList())
+        assertNull(hint(reordered))
+        assertNull(hint(changed, 1))
+        assertEquals("INPUT_SCHEMA_CHANGED", hint(changed))
+        assertEquals("TOOL_REMOVED", hint(null))
+        assertEquals(setOf(failed.suite), service.status(id, actor()).tests!!.missingSuites)
+    }
+
+    @Test fun sameScopeCannotCarryAnOldFailureOrRevisedAssertionAcrossEdits() = runBlocking {
+        val id = service.create("Budget", "tool", agent = actor("new")).id
+        service.checkCandidate(id, 1, actor())
+        val failed = service.testTool(id, 1, "my_tool", cases(4), actor("failed"))
+        service.testTool(id, 1, "my_tool", cases(42), actor("fixed"), suiteId = failed.suite)
+        service.write(id, "README.md", "change", 1, actor("edit"))
+        service.checkCandidate(id, 2, actor())
+        val state = service.status(id, actor()).tests!!
+        assertTrue(state.reused.isEmpty())
+        assertEquals(setOf(failed.suite), state.missingSuites)
+        assertTrue(state.obsoleteHints.isEmpty())
+    }
+
     @Test fun negativeOnlyDoesNotProveSuccessfulExecution() = runBlocking {
         val id = service.create("Weather", "tool", "weather_tool", actor("new")).id
         service.checkCandidate(id, 1, actor())

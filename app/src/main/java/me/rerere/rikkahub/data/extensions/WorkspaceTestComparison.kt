@@ -21,6 +21,9 @@ private fun JsonElement.canonical(): JsonElement = when (this) {
     else -> this
 }
 
+/** Compare the resolved contract, independent of object key order and inline versus file storage. */
+internal fun ResolvedTool.schemaKey() = workspaceKey("input-schema", schema?.canonical().toString())
+
 /** Only for synthetic candidate tests. Never use with a private access trial. */
 internal fun compareInputs(
     cases: JsonArray?, steps: JsonArray?, fixture: JsonObject?, digest: (String) -> String,

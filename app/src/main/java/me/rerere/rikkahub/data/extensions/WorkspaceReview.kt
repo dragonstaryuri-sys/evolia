@@ -9,12 +9,15 @@ import me.rerere.rikkahub.data.extensions.runtime.PrivateToolTest
 internal data class WorkspaceReview(
     val task: WorkspaceTask, val epoch: Long, val expires: Long, val install: Boolean,
     val checked: CandidateResult, val manifest: ExtensionManifest, val previous: ExtensionManifest?,
+    // A shared draft can be reviewed from any chat. Only the requesting chat gets a notification.
+    val requester: WorkspaceOwner,
     val changes: List<String> = emptyList(),
     val retireSuites: Set<String> = emptySet(),
     val exemptions: Set<String> = emptySet(),
     val trials: List<TrialEvidence> = emptyList(),
     val evidence: Map<String, String> = emptyMap(),
     val differences: Map<String, Set<CaseChange>> = emptyMap(),
+    val obsoleteHints: Map<String, String> = emptyMap(),
     val simulated: Set<String> = emptySet(),
     val runs: List<String>, val privateTest: PrivateToolTest? = null, val id: String = UUID.randomUUID().toString(),
 ) {
@@ -98,10 +101,29 @@ internal data class ReviewReceipt(
     val owner: WorkspaceOwner, val draft: String, val rev: Long, val request: String, val op: String,
     val candidate: String, val appId: String, val version: String, val state: String,
     val availability: String? = null,
+    val completedAtMs: Long? = null,
 )
 
+/** A one-shot notification for the originating chat, never a capability. Only machine
+ * codes and host-generated IDs can cross into the message sent by an explicit user action. */
+internal data class DevelopmentNotice(
+    val owner: WorkspaceOwner, val epoch: Long, val request: String, val op: String,
+    val state: String, val atMs: Long, val rev: Long? = null, val availability: String? = null,
+) {
+    val canAutoSend get() = state in setOf("installed", "verified", "viewed", "declined", "assertion_failed")
+
+    fun payload() = buildJsonObject {
+        put("op", op)
+        put("request_id", request)
+        put("state", state)
+        put("completed_at_ms", atMs)
+        rev?.let { put("rev", it) }
+        availability?.let { put("availability_at_install", it) }
+    }.toString()
+}
+
 internal fun WorkspaceReview.receipt(state: String, availability: String? = null) =
-    ReviewReceipt(task.owner, draft, index.rev, id, operation, index.id, index.appId, index.version, state, availability)
+    ReviewReceipt(requester, draft, index.rev, id, operation, index.id, index.appId, index.version, state, availability)
 
 /** Guard rechecked after taking the installer lock and before committing any change. */
 internal class InstallGuard(val index: CandidateIndex, val authorize: () -> Unit, val checkBase: suspend () -> Unit)

@@ -355,14 +355,20 @@ class WorkspaceEditorTest {
             assertTrue(editor.refreshIfClean())
             assertEquals(3L, editor.rev)
             assertEquals("manifest.json", editor.document?.path)
-            // 不同主助手仍需接管，待决请求进入编辑器刷新跟踪。
+            // 删除后编辑器已在修订 3。先产生尚未显示的新修订，再由另一位主助手请求接管。
+            ws.write(draft, "notes.md", "initial", 3, actor("setup"))
             val takeover = runCatching { ws.open(draft, actor("switch", "other", "other"), true) }.exceptionOrNull()
             assertEquals(WorkspaceError.TAKEOVER_REQUIRED, (takeover as? WorkspaceException)?.code)
             val request = ws.requests.value.getValue(draft)
+            assertEquals(4L, request.rev)
+            assertEquals(3L, editor.rev)
             assertTrue(editor.refreshIfClean())
             assertEquals(request.rev, editor.rev)
+            assertFalse(editor.refreshIfClean())
             assertTrue(ws.decide(request, false) { 3L })
-            ws.write(draft, "notes.md", "initial", 3, actor("setup"))
+            val notice = ws.notices.value.single { it.request == request.requestId }
+            assertEquals(request.owner, notice.owner)
+            assertEquals("declined", notice.state)
             editor.load("notes.md")
             ws.write(draft, "notes.md", "another update", 4, actor("update"))
             // Start on Main and suspend on IO. The user types before the read can resume on Main.
